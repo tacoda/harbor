@@ -8,6 +8,7 @@ app and the CLI never see a vendor model.
 import re
 import shlex
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 
 # owner/name only: the value goes into a shell script.
@@ -55,6 +56,9 @@ class Box:
     state: str
     live: bool  # can run agents right now
     details: tuple[tuple[str, object], ...] = ()
+    issue: str | None = None  # why it needs a person: an error, degraded health, failed setup
+    cost: float | None = None  # dollars this month, when the backend reports it
+    stops_at: datetime | None = None  # when it stops by itself, when it will
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,7 @@ class Agent:
     running: bool
     preview: str = ""
     prompts: int | None = None
+    last_active: datetime | None = None
 
 
 @dataclass(frozen=True)

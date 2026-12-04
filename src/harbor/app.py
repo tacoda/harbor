@@ -2,7 +2,7 @@
 
 import subprocess
 import webbrowser
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 
 from rich.text import Text
@@ -13,64 +13,14 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label, RichLog, Static
 
-from harbor.config import Workspace
-from harbor.core import Agent, Backend, Box, Line, Order
+from harbor.core import Agent, Box, Line, Order
+from harbor.dashboard import Dashboard
 from harbor.dispatch import Choices, Dispatch
 from harbor.find import Navigate
-from harbor.local import DEFAULT_KEY, list_repos, pin, public_key, ssh_command
+from harbor.local import pin, public_key, ssh_command
+from harbor.view import Pick, Space, agent_label, box_label, picks, space_label
 
-STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "warm": "green",
-               "error": "red"}
 LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow")}
-
-
-@dataclass(frozen=True)
-class Space:
-    """A workspace as the app sees it: connected, or the reason it is not."""
-
-    name: str
-    title: str
-    backend: Backend | None
-    error: str = ""
-    workspace: Workspace | None = None
-
-    @classmethod
-    def of(cls, workspace: Workspace) -> "Space":
-        try:
-            return cls(workspace.name, workspace.title, workspace.connect(), workspace=workspace)
-        except ValueError as error:
-            return cls(workspace.name, workspace.title, None, str(error), workspace)
-
-    @property
-    def key(self) -> str:
-        return self.workspace.key if self.workspace else DEFAULT_KEY
-
-    def repos(self) -> list[str]:
-        if not self.workspace:
-            return []
-        return list_repos(self.workspace.repo_owners, self.workspace.gh_user)
-
-
-@dataclass(frozen=True)
-class Pick:
-    """What a tree row points at: a workspace, a box in it, or an agent in that box."""
-
-    space: Space
-    box: Box | None = None
-    agent: Agent | None = None
-
-    @property
-    def key(self) -> tuple[str, str | None, str | None]:
-        return (self.space.name, self.box and self.box.id, self.agent and self.agent.id)
-
-    @property
-    def path(self) -> tuple[str, ...]:
-        return tuple(part for part in self.key if part)
-
-    @property
-    def shell(self) -> bool:
-        """A sandbox row (not an agent) that is up, so `ssh` can reach it."""
-        return self.agent is None and bool(self.box and self.box.live)
 
 
 class Ask(ModalScreen[str | None]):
@@ -90,23 +40,6 @@ class Ask(ModalScreen[str | None]):
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.dismiss(event.value.strip() or None)
-
-
-def space_label(space: Space) -> Text:
-    if space.error:
-        return Text.assemble(("▲ ", "red"), (space.title, "bold"), (f"  {space.error}", "red"))
-    return Text.assemble(("◆ ", "magenta"), (space.title, "bold"))
-
-
-def box_label(box: Box) -> Text:
-    style = STATE_STYLE.get(box.state, "dim")
-    return Text.assemble(("■ ", style), box.name, (f"  {box.state}", style))
-
-
-def agent_label(agent: Agent) -> Text:
-    dot = ("● ", "cyan") if agent.running else ("○ ", "dim")
-    preview = agent.preview or "(no prompt yet)"
-    return Text.assemble(dot, (agent.harness or "agent", "bold"), "  ", (preview, "dim"))
 
 
 def describe(pick: Pick) -> Text:
@@ -138,9 +71,6 @@ def render_line(line: Line) -> Text:
     return Text(line.text, style="dim" if line.kind == "info" else "")
 
 
-HINT = "Press ctrl+p or / to find a workspace, sandbox, agent, or shell."
-
-
 def related(item: Pick, pick: Pick | None) -> bool:
     """True when `item` contains `pick` or sits inside it. Everything is, with no pick."""
     if pick is None:
@@ -163,23 +93,18 @@ def overview(fleet, pick: Pick | None) -> list[Text]:
     return [row(item) for item in picks(fleet) if related(item, pick)]
 
 
-def picks(fleet) -> list[Pick]:
-    """Every workspace, sandbox, and agent in the fleet, in display order."""
-    found = []
-    for space, boxes in fleet:
-        found.append(Pick(space))
-        for box, agents in boxes:
-            found.append(Pick(space, box))
-            found += [Pick(space, box, agent) for agent in agents]
-    return found
-
-
 class Harbor(App):
     TITLE = "Harbor"
     COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
     #detail { height: auto; padding: 0 1; border-bottom: solid $panel-lighten-2; }
     #log { padding: 0 1; }
+    #dashboard { height: 1fr; }
+    #metrics { height: 5; }
+    .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
+              content-align: center middle; }
+    #panels { height: 1fr; }
+    #running, #attention { width: 1fr; border: round $panel-lighten-2; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
     Dispatch { align: center middle; }
@@ -202,6 +127,7 @@ class Harbor(App):
         Binding("c", "ssh", "SSH"),
         Binding("o", "desktop", "Open"),
         Binding("slash", "command_palette", "Find"),
+        Binding("escape", "back", "Back"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
@@ -218,6 +144,7 @@ class Harbor(App):
     def compose(self) -> ComposeResult:
         yield Header()
         yield Static("Loading workspaces…", id="detail")
+        yield Dashboard(id="dashboard")
         yield RichLog(id="log", wrap=True)
         yield Footer()
 
@@ -268,8 +195,16 @@ class Harbor(App):
         self.select(fresh or (everything[0] if everything else None))
 
     def select(self, pick: Pick | None) -> None:
+        """Make `pick` current. A workspace (or nothing) shows the dashboard."""
         self.current = pick
-        self.query_one("#detail", Static).update(describe(pick) if pick else HINT)
+        self.sub_title = pick.space.title if pick else ""
+        board = pick is None or pick.box is None
+        self.query_one("#dashboard").display = board
+        self.query_one("#detail").display = self.query_one("#log").display = not board
+        if board:
+            self.query_one(Dashboard).show(self.fleet, pick)
+            return
+        self.query_one("#detail", Static).update(describe(pick))
         log = self.query_one(RichLog)
         log.clear()
         if pick and pick.agent:
@@ -277,6 +212,15 @@ class Harbor(App):
             return
         for line in overview(self.fleet, pick):
             log.write(line)
+
+    def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
+        self.select(message.pick)
+
+    def action_back(self) -> None:
+        """Step out: from an agent to its sandbox, from a sandbox to its workspace."""
+        pick = self.current
+        if pick and pick.box:
+            self.select(Pick(pick.space, pick.box) if pick.agent else Pick(pick.space))
 
     def entries(self) -> list[tuple[str, str, object]]:
         """What search offers: (text, help, action) for every pick and every live shell."""

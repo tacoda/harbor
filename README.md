@@ -69,8 +69,9 @@ rest keep working.
 | Key | Action |
 |---|---|
 | `ctrl+p` or `/` | Find a workspace, sandbox, agent, or shell |
+| `escape` | Step back: agent to sandbox, sandbox to workspace |
 | `a` | Task on the selected sandbox: repo, provider, model, prompt |
-| `d` | Same form, on a new sandbox in the selected workspace |
+| `d` | Same form in the selected workspace: a new sandbox, or pick a running one |
 | `n` | New empty sandbox in the selected workspace |
 | `s` / `r` / `f` | Stop, resume, or fork the selected sandbox |
 | `e` | Rename the sandbox |
@@ -85,9 +86,19 @@ Search matches as you type: `sandbox web`, `agent codex`, `shell web`, or
 one, and every key acts on it. Picking a shell opens SSH straight away. Search
 reads the last refresh, so it doesn't wait on the network.
 
-With a workspace or sandbox current, the screen lists what's inside it. With an
-agent current, it shows the agent's prompts and output. Everything refreshes
-every 5 seconds.
+A workspace shows its dashboard: four numbers (sandboxes up, agents running,
+agents waiting on you, and cost this month), then two lists. **Running** has
+working agents and the sandboxes that are up. **Needs attention** has, most
+urgent first:
+
+- sandboxes in error, with degraded health, or with a failed setup
+- sandboxes that stop by themselves within 15 minutes while an agent works
+- agents that finished and are waiting for you to prompt them
+- sandboxes that are up with nothing running, which still cost money
+
+Press Enter on any row to open it. A sandbox shows its details and its agents,
+an agent shows its prompts and output, and `escape` steps back out.
+Everything refreshes every 5 seconds.
 
 In the form, the repo field is the workspace's gh repo list, labeled
 `name · owner`. Open it and type `har` to jump to `harbor`. If gh isn't

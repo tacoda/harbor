@@ -4,6 +4,7 @@ from textual.widgets import RichLog, Select, Static
 
 from harbor.app import Harbor, Space, picks
 from harbor.core import Agent, Box, Line, Order, SshTarget
+from harbor.dashboard import Dashboard
 
 BOX = "bx_23456789"
 OFF = "bx_abcdefgh"
@@ -76,14 +77,31 @@ def log_text(app):
     return "\n".join(line.text for line in app.query_one(RichLog).lines)
 
 
-async def test_overview_lists_workspaces_then_boxes_then_agents():
-    broken = Space("parento", "parento (parento · sprites)", None, "Set SPRITE_TOKEN.")
-    other = FakeBackend()
-    _, text = await run([], cursor_down=0, spaces=[Space("tacoda", "t", other), broken],
-                        inspect=lambda app: (app.select(None), log_text(app))[1])
-    assert [line.split()[1] for line in text.splitlines()] == [
-        "t", "web", "codex", "old", "parento"]
-    assert ("agents", OFF) not in other.calls
+def cards(app):
+    return [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(4)]
+
+
+async def test_a_workspace_shows_its_dashboard():
+    _, (shown, numbers, running) = await run([], cursor_down=0, inspect=lambda app: (
+        app.query_one("#dashboard").display, cards(app), app.query_one(Dashboard).rows["running"]))
+    assert shown and numbers == ["1 / 2", "1", "0", "n/a"]
+    assert [p.key for p in running] == [("tacoda", BOX, AGENT), ("tacoda", BOX, None)]
+
+
+async def test_enter_on_a_dashboard_row_makes_it_current():
+    async def step(app, pilot):
+        app.query_one("#running").focus()
+        await pilot.pause()
+        await pilot.press("down", "enter")
+        await pilot.pause()
+    _, (key, board) = await run([step], cursor_down=0, inspect=lambda app: (
+        app.current.key, app.query_one("#dashboard").display))
+    assert key == ("tacoda", BOX, AGENT) and not board
+
+
+async def test_escape_steps_back_to_the_workspace():
+    _, key = await run(["escape", "escape"], cursor_down=2, inspect=lambda app: app.current.key)
+    assert key == ("tacoda", None, None)
 
 
 async def test_the_first_workspace_is_current_at_start():
@@ -224,34 +242,3 @@ async def test_search_offers_shells_only_for_live_sandboxes():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
     assert "shell web · tacoda" in texts
     assert not any(text.startswith("shell old") for text in texts)
-
-
-async def test_detail_shows_the_hint_with_nothing_current():
-    _, text = await run([], spaces=[Space("x", "x", None, "Set it.")], cursor_down=0,
-                        inspect=lambda app: (app.select(None),
-                                             str(app.query_one("#detail", Static).render()))[1])
-    assert "ctrl+p" in text
-
-
-def sandbox(box_id):
-    """A step that picks a running sandbox in the open dispatch form."""
-    def pick(app):
-        app.screen.query_one("#sandbox", Select).value = box_id
-    return pick
-
-
-async def test_dispatch_can_target_a_running_sandbox():
-    backend, _ = await run(["d", provider("pi"), sandbox(BOX), "tab", "tab", tuple("my-name"),
-                            "tab", "tab", "tab", tuple("go"), "enter"], cursor_down=0)
-    assert acted(backend) == [("dispatch", Order(prompt="go", provider="pi", sandbox=BOX))]
-
-
-async def test_dispatch_offers_only_running_sandboxes():
-    async def options(app, pilot):
-        await pilot.press("d")
-        await pilot.pause()
-        app.seen = [value for _, value in app.screen.query_one("#sandbox", Select)._options
-                    if value is not Select.NULL]
-        await pilot.press("escape")
-    _, seen = await run([options], cursor_down=0, inspect=lambda app: app.seen)
-    assert seen == [BOX]

@@ -51,16 +51,28 @@ def create_request(order: Order, labels: dict[str, str] | None,
     )
 
 
+def issue(s: Sandbox) -> str | None:
+    """The first thing about a sandbox that needs a person, if any."""
+    problems = [
+        (s.state in ("error", "cancelled"), f"{s.state}: {s.error}"),
+        (s.health == "degraded", f"degraded: {s.health_reason}"),
+        (s.setup_status == "failed", f"setup failed: {s.setup_error}"),
+    ]
+    return next((text for found, text in problems if found), None)
+
+
 def to_box(s: Sandbox) -> Box:
     details = (("sandbox", s.name), ("id", s.id), ("state", s.state), ("type", s.type),
                ("environment", s.environment), ("auto-stop", s.archive_after),
                ("desktop", s.desktop_available), ("error", s.error))
-    return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details)
+    return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details,
+               issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after)
 
 
 def to_agent(c: Conversation) -> Agent:
     return Agent(id=c.id, harness=c.last_harness, model=c.last_model, running=c.running,
-                 preview=c.last_prompt_preview or "", prompts=c.prompts)
+                 preview=c.last_prompt_preview or "", prompts=c.prompts,
+                 last_active=c.last_prompt_at)
 
 
 def to_line(event: SandboxEvent) -> Line:

@@ -78,7 +78,12 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
    workspaces, sandboxes, agents, and shells from the last refresh. The pick
    becomes current; the screen shows what is inside it, or the agent's output.
    Verify: pilot tests type into the palette and check the current pick.
-10. **Finish.** Desktop open (`o`), error notifications, README.
+10. **Workspace dashboard.** A workspace opens on metrics (sandboxes up,
+    agents running, waiting on you, cost this month), a Running list, and a
+    Needs attention list. Enter opens a row; escape steps back. The d form can
+    target a running sandbox.
+    Verify: rule tests for the attention order; pilot tests for Enter and escape.
+11. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals
