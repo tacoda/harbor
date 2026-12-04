@@ -1,0 +1,66 @@
+# Harbor plan
+
+Harbor is a terminal UI that manages Boat sandboxes and the agents that run in
+them, from one screen, with one-key shortcuts.
+
+## Terms
+
+- **Sandbox**: a Boat cloud machine (`boat_sdk` `Sandbox`).
+- **Agent**: a Boat conversation inside a sandbox (`boat_sdk` `Conversation`).
+  Each conversation runs one harness (`claude`, `codex`, `pi`, and so on).
+
+## Design
+
+- One seam: `harbor/boat.py` wraps `BoatApi`. The app talks only to that
+  class. Tests swap in a fake with the same methods.
+- The SDK is synchronous. The app calls it from Textual thread workers and
+  updates widgets with `call_from_thread`.
+- Layout: a tree on the left (sandboxes, with their agents as children), a
+  detail panel and an event log on the right, and a footer with every key.
+- Shortcuts are single keys with no prefix. herdr uses a `ctrl+b` prefix
+  chord for most actions; Harbor does not.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| `d` | Dispatch: new sandbox, repo, provider, model, prompt in one form |
+| `n` | New sandbox |
+| `s` | Stop sandbox |
+| `r` | Resume sandbox |
+| `f` | Fork sandbox |
+| `e` | Rename sandbox |
+| `x` | Delete sandbox (type the id to confirm) |
+| `a` | New agent (new conversation) in the sandbox |
+| `p` | Prompt the selected agent |
+| `t` | Steer the running turn of the selected agent |
+| `i` | Interrupt the selected agent |
+| `o` | Open the sandbox desktop in a browser |
+| `g` | Refresh now |
+| `q` | Quit |
+
+## Phases
+
+1. **Scaffold.** `uv` package, MIT license, git remote, ruff, pytest.
+   Verify: `uv run pytest` and `uv run harbor --help` pass.
+2. **Boat seam.** `Boat` class over `BoatApi`, built from `BOAT_API_KEY` and
+   `BOAT_BASE_URL`. A fake for tests.
+   Verify: unit tests for the seam calls against a stub `BoatApi`.
+3. **Sandboxes.** Tree of sandboxes with state, detail panel, auto-refresh,
+   and the lifecycle keys `n s r f e x`.
+   Verify: Textual pilot tests drive each key against the fake.
+4. **Agents.** Conversations under each sandbox, event log for the selected
+   agent, and the keys `a p t i`.
+   Verify: pilot tests for new agent, prompt, steer, interrupt.
+5. **Dispatch.** One form for repo, provider, model, and prompt. The repo is
+   cloned by a per-sandbox setup script, so the account environment stays
+   untouched.
+   Verify: unit tests for the order and the dispatch flow; pilot tests for the form.
+6. **Finish.** Desktop open (`o`), error notifications, README.
+   Verify: full test suite, ruff, CodeScene safeguard, then commit.
+
+## Non-goals
+
+- No local terminal panes. herdr already does that well.
+- No secrets, environments, snapshots, or webhooks screens.
+- No config file. Two environment variables cover setup.
