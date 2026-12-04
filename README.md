@@ -4,8 +4,8 @@
 
 Harbor runs one workflow fast: do this task, on this repo, in this sandbox,
 with this provider and this model. It works with [Boat](https://boat.dev)
-sandboxes and fly.io [Sprites](https://sprites.dev), and it shows every
-workspace on one screen with single-key shortcuts. A command line with flags
+sandboxes and fly.io [Sprites](https://sprites.dev). You find any workspace,
+sandbox, agent, or shell by search, then act on it with single-key shortcuts. A command line with flags
 or an order file does the same work without the TUI.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
@@ -68,6 +68,7 @@ rest keep working.
 
 | Key | Action |
 |---|---|
+| `ctrl+p` or `/` | Find a workspace, sandbox, agent, or shell |
 | `a` | Task on the selected sandbox: repo, provider, model, prompt |
 | `d` | Same form, on a new sandbox in the selected workspace |
 | `n` | New empty sandbox in the selected workspace |
@@ -79,8 +80,14 @@ rest keep working.
 | `o` | Open the sandbox's desktop (Boat) or URL (Sprites) |
 | `g` / `q` | Refresh or quit |
 
-The tree goes workspace, then sandboxes, then agents. Select an agent and its
-prompts and output show on the right. The tree refreshes every 5 seconds.
+Search matches as you type: `sandbox web`, `agent codex`, `shell web`, or
+`workspace tacoda`. Picking a sandbox, agent, or workspace makes it the current
+one, and every key acts on it. Picking a shell opens SSH straight away. Search
+reads the last refresh, so it doesn't wait on the network.
+
+With a workspace or sandbox current, the screen lists what's inside it. With an
+agent current, it shows the agent's prompts and output. Everything refreshes
+every 5 seconds.
 
 In the form, the repo field is the workspace's gh repo list, labeled
 `name · owner`. Open it and type `har` to jump to `harbor`. If gh isn't

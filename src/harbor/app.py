@@ -1,20 +1,22 @@
-"""Harbor: one screen for every workspace, its boxes, and the agents inside them."""
+"""Harbor: every workspace, its boxes, and the agents inside them, found by search."""
 
 import subprocess
 import webbrowser
 from dataclasses import dataclass, replace
+from functools import partial
 
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Header, Input, Label, RichLog, Static, Tree
+from textual.widgets import Footer, Header, Input, Label, RichLog, Static
 
 from harbor.config import Workspace
 from harbor.core import Agent, Backend, Box, Line, Order
 from harbor.dispatch import Choices, Dispatch
+from harbor.find import Navigate
 from harbor.local import DEFAULT_KEY, list_repos, pin, public_key, ssh_command
 
 STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "warm": "green",
@@ -60,6 +62,15 @@ class Pick:
     @property
     def key(self) -> tuple[str, str | None, str | None]:
         return (self.space.name, self.box and self.box.id, self.agent and self.agent.id)
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return tuple(part for part in self.key if part)
+
+    @property
+    def shell(self) -> bool:
+        """A sandbox row (not an agent) that is up, so `ssh` can reach it."""
+        return self.agent is None and bool(self.box and self.box.live)
 
 
 class Ask(ModalScreen[str | None]):
@@ -112,16 +123,61 @@ def describe(pick: Pick) -> Text:
     )
 
 
+def search_text(pick: Pick) -> str:
+    if pick.agent:
+        harness = pick.agent.harness or "agent"
+        return f"agent {harness}: {pick.agent.preview} · {pick.box.name}"
+    if pick.box:
+        return f"sandbox {pick.box.name} · {pick.space.name} · {pick.box.state}"
+    return f"workspace {pick.space.name}"
+
+
 def render_line(line: Line) -> Text:
     if line.kind in LINE_STYLE:
         return Text.assemble(LINE_STYLE[line.kind], line.text)
     return Text(line.text, style="dim" if line.kind == "info" else "")
 
 
+HINT = "Press ctrl+p or / to find a workspace, sandbox, agent, or shell."
+
+
+def related(item: Pick, pick: Pick | None) -> bool:
+    """True when `item` contains `pick` or sits inside it. Everything is, with no pick."""
+    if pick is None:
+        return True
+    a, b = item.path, pick.path
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
+
+
+def row(item: Pick) -> Text:
+    if item.agent:
+        return Text("      ") + agent_label(item.agent)
+    if item.box:
+        return Text("  ") + box_label(item.box)
+    return space_label(item.space)
+
+
+def overview(fleet, pick: Pick | None) -> list[Text]:
+    """The workspace or sandbox in view, with what is inside it."""
+    return [row(item) for item in picks(fleet) if related(item, pick)]
+
+
+def picks(fleet) -> list[Pick]:
+    """Every workspace, sandbox, and agent in the fleet, in display order."""
+    found = []
+    for space, boxes in fleet:
+        found.append(Pick(space))
+        for box, agents in boxes:
+            found.append(Pick(space, box))
+            found += [Pick(space, box, agent) for agent in agents]
+    return found
+
+
 class Harbor(App):
     TITLE = "Harbor"
+    COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
-    #fleet { width: 30%; min-width: 28; max-width: 56; border-right: solid $panel-lighten-2; }
     #detail { height: auto; padding: 0 1; border-bottom: solid $panel-lighten-2; }
     #log { padding: 0 1; }
     Ask { align: center middle; }
@@ -145,6 +201,7 @@ class Harbor(App):
         Binding("i", "interrupt", "Interrupt"),
         Binding("c", "ssh", "SSH"),
         Binding("o", "desktop", "Open"),
+        Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
@@ -155,20 +212,16 @@ class Harbor(App):
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.poll_seconds = poll_seconds
         self.repos: dict[str, list[str]] = {}  # workspace name -> owner/name, from gh
+        self.fleet: list = []  # [(space, [(box, [agent])])] from the last refresh
+        self.current: Pick | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with Horizontal():
-            yield Tree("fleet", id="fleet")
-            with Vertical():
-                yield Static("Loading workspaces…", id="detail")
-                yield RichLog(id="log", wrap=True)
+        yield Static("Loading workspaces…", id="detail")
+        yield RichLog(id="log", wrap=True)
         yield Footer()
 
     def on_mount(self) -> None:
-        tree = self.query_one(Tree)
-        tree.show_root = False
-        tree.focus()
         self.reload()
         self.load_repos()
         self.set_interval(self.poll_seconds, self.reload)
@@ -207,28 +260,37 @@ class Harbor(App):
         self.call_from_thread(self._show_fleet, fleet)
 
     def _show_fleet(self, fleet) -> None:
-        tree = self.query_one(Tree)
-        keep = self._pick().key if self._pick() else None
-        tree.clear()
-        for space, boxes in fleet:
-            space_node = tree.root.add(space_label(space), data=Pick(space), expand=True)
-            for box, agents in boxes:
-                box_node = space_node.add(box_label(box), data=Pick(space, box), expand=True)
-                for agent in agents:
-                    box_node.add_leaf(agent_label(agent), data=Pick(space, box, agent))
-        target = self._find(tree.root, keep) or (tree.root.children or [None])[0]
-        if target:
-            # Node line numbers exist only after the tree renders.
-            self.call_after_refresh(tree.move_cursor, target)
+        """Keep the current pick (with fresh data) if it still exists, else the first workspace."""
+        self.fleet = fleet
+        everything = picks(fleet)
+        keep = self.current.key if self.current else None
+        fresh = next((p for p in everything if p.key == keep), None)
+        self.select(fresh or (everything[0] if everything else None))
 
-    def _find(self, node, key):
-        for child in node.children:
-            if child.data.key == key:
-                return child
-            found = self._find(child, key)
-            if found:
-                return found
-        return None
+    def select(self, pick: Pick | None) -> None:
+        self.current = pick
+        self.query_one("#detail", Static).update(describe(pick) if pick else HINT)
+        log = self.query_one(RichLog)
+        log.clear()
+        if pick and pick.agent:
+            self.load_events(pick)
+            return
+        for line in overview(self.fleet, pick):
+            log.write(line)
+
+    def entries(self) -> list[tuple[str, str, object]]:
+        """What search offers: (text, help, action) for every pick and every live shell."""
+        found = []
+        for pick in picks(self.fleet):
+            found.append((search_text(pick), pick.space.title, partial(self.select, pick)))
+            if pick.shell:
+                text = f"shell {pick.box.name} · {pick.space.name}"
+                found.append((text, "SSH into this sandbox", partial(self.open_shell, pick)))
+        return found
+
+    def open_shell(self, pick: Pick) -> None:
+        self.select(pick)
+        self.action_ssh()
 
     @work(thread=True, exclusive=True, group="events")
     def load_events(self, pick: Pick) -> None:
@@ -242,20 +304,10 @@ class Harbor(App):
         for line in lines:
             log.write(render_line(line))
 
-    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
-        pick = event.node.data
-        if pick is None:  # the hidden root
-            return
-        self.query_one("#detail", Static).update(describe(pick))
-        self.query_one(RichLog).clear()
-        if pick.agent:
-            self.load_events(pick)
-
     # Selection
 
     def _pick(self) -> Pick | None:
-        node = self.query_one(Tree).cursor_node
-        return node.data if node else None
+        return self.current
 
     def _space(self) -> Space | None:
         pick = self._pick()
@@ -267,14 +319,14 @@ class Harbor(App):
     def _box(self) -> Pick | None:
         pick = self._pick()
         if not (pick and pick.box):
-            self.notify("Select a sandbox first.", severity="warning")
+            self.notify("Find a sandbox first (ctrl+p).", severity="warning")
             return None
         return pick
 
     def _agent(self) -> Pick | None:
         pick = self._pick()
         if not (pick and pick.agent):
-            self.notify("Select an agent first.", severity="warning")
+            self.notify("Find an agent first (ctrl+p).", severity="warning")
             return None
         return pick
 

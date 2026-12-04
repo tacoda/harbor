@@ -15,8 +15,8 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
   class. Tests swap in a fake with the same methods.
 - The SDK is synchronous. The app calls it from Textual thread workers and
   updates widgets with `call_from_thread`.
-- Layout: a tree on the left (sandboxes, with their agents as children), a
-  detail panel and an event log on the right, and a footer with every key.
+- Layout: one full-width view of the current pick (details, then contents or
+  agent output) and a footer with every key. Search (ctrl+p or /) moves the pick.
 - Shortcuts are single keys with no prefix. herdr uses a `ctrl+b` prefix
   chord for most actions; Harbor does not.
 
@@ -74,7 +74,11 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
    every box. Sidebar narrowed to 30%.
    Verify: unit tests plus a live Boat run (ssh with the pinned key, git email
    on the box).
-9. **Finish.** Desktop open (`o`), error notifications, README.
+9. **Search instead of a sidebar.** The tree is gone. ctrl+p or / searches
+   workspaces, sandboxes, agents, and shells from the last refresh. The pick
+   becomes current; the screen shows what is inside it, or the agent's output.
+   Verify: pilot tests type into the palette and check the current pick.
+10. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals

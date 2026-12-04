@@ -1,6 +1,8 @@
-from textual.widgets import RichLog, Select, Tree
+from inspect import iscoroutinefunction
 
-from harbor.app import Harbor, Space
+from textual.widgets import RichLog, Select, Static
+
+from harbor.app import Harbor, Space, picks
 from harbor.core import Agent, Box, Line, Order, SshTarget
 
 BOX = "bx_23456789"
@@ -38,9 +40,11 @@ async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None, repos=
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
-        await pilot.press(*["down"] * cursor_down)  # 0: workspace, 1: box, 2: agent
+        app.select(picks(app.fleet)[cursor_down])  # 0: workspace, 1: box, 2: agent
         for key in keys:
-            if callable(key):
+            if iscoroutinefunction(key):
+                await key(app, pilot)
+            elif callable(key):
                 key(app)
             elif isinstance(key, tuple):
                 await pilot.press(*key)
@@ -66,15 +70,23 @@ def acted(backend):
 TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
 
 
-async def test_tree_shows_workspaces_then_boxes_then_agents():
+def log_text(app):
+    return "\n".join(line.text for line in app.query_one(RichLog).lines)
+
+
+async def test_overview_lists_workspaces_then_boxes_then_agents():
     broken = Space("parento", "parento (parento · sprites)", None, "Set SPRITE_TOKEN.")
     other = FakeBackend()
-    _, shape = await run([], inspect=lambda app: [
-        (n.data.space.name, [(b.data.box.name, len(b.children)) for b in n.children])
-        for n in app.query_one(Tree).root.children],
-        spaces=[Space("tacoda", "t", other), broken])
-    assert shape == [("tacoda", [("web", 1), ("old", 0)]), ("parento", [])]
+    _, text = await run([], cursor_down=0, spaces=[Space("tacoda", "t", other), broken],
+                        inspect=lambda app: (app.select(None), log_text(app))[1])
+    assert [line.split()[1] for line in text.splitlines()] == [
+        "t", "web", "codex", "old", "parento"]
     assert ("agents", OFF) not in other.calls
+
+
+async def test_the_first_workspace_is_current_at_start():
+    _, name = await run([], cursor_down=0, inspect=lambda app: app.current.space.name)
+    assert name == "tacoda"
 
 
 async def test_lifecycle_keys_act_on_the_selected_sandbox():
@@ -150,8 +162,7 @@ async def test_agent_keys_act_on_the_selected_agent():
 
 
 async def test_selecting_an_agent_shows_its_events():
-    _, text = await run([], cursor_down=2, inspect=lambda app: "\n".join(
-        line.text for line in app.query_one(RichLog).lines))
+    _, text = await run([], cursor_down=2, inspect=log_text)
     assert "fix tests" in text and "done" in text
 
 
@@ -181,3 +192,40 @@ async def test_c_opens_ssh_to_the_selected_box(monkeypatch):
     await run(["c"], spaces=[space])
     assert backend.calls[-1] == ("ssh", BOX, "ssh-ed25519 AAAA me")
     assert ran and ran[0][-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in ran[0]
+
+
+async def find(app, pilot, query):
+    await pilot.press("slash")
+    await pilot.pause()
+    await pilot.press(*query)
+    await pilot.pause(0.3)
+    await pilot.press("enter")
+    await pilot.pause()
+
+
+async def test_search_finds_a_sandbox_and_makes_it_current():
+    async def step(app, pilot):
+        await find(app, pilot, "sandbox old")
+    _, key = await run([step], cursor_down=0, inspect=lambda app: app.current.key)
+    assert key == ("tacoda", OFF, None)
+
+
+async def test_search_finds_an_agent_and_shows_its_output():
+    async def step(app, pilot):
+        await find(app, pilot, "agent codex")
+    _, (key, text) = await run([step], cursor_down=0,
+                               inspect=lambda app: (app.current.key, log_text(app)))
+    assert key == ("tacoda", BOX, AGENT) and "done" in text
+
+
+async def test_search_offers_shells_only_for_live_sandboxes():
+    _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
+    assert "shell web · tacoda" in texts
+    assert not any(text.startswith("shell old") for text in texts)
+
+
+async def test_detail_shows_the_hint_with_nothing_current():
+    _, text = await run([], spaces=[Space("x", "x", None, "Set it.")], cursor_down=0,
+                        inspect=lambda app: (app.select(None),
+                                             str(app.query_one("#detail", Static).render()))[1])
+    assert "ctrl+p" in text
