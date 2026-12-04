@@ -1,4 +1,8 @@
-"""Harbor: every workspace, its boxes, and the agents inside them, found by search."""
+"""Harbor: a dashboard of Boat sandboxes and agents, with panes for shells and agents.
+
+The dashboard is home. Its highlighted row is what every key acts on. Enter
+opens a pane: a shell for a sandbox, a streaming conversation for an agent.
+"""
 
 import webbrowser
 from dataclasses import replace
@@ -10,17 +14,21 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Header, Input, Label, RichLog, Static
+from textual.widgets import Footer, Header, Input, Label
 
+from harbor.agent_form import AgentForm
+from harbor.agent_pane import AgentPane
+from harbor.boat import Boat
+from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Agent, Box, Line, Order
+from harbor.core import Agent, Box, Order
 from harbor.dashboard import Dashboard
-from harbor.dispatch import Choices, Dispatch
 from harbor.find import Navigate
 from harbor.local import pin, public_key, ssh_command
-from harbor.view import Pick, Space, agent_label, box_label, picks, space_label
+from harbor.panes import Panes
+from harbor.view import Pick, picks, search_text
 
-LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow")}
+NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
 
 
 class Ask(ModalScreen[str | None]):
@@ -39,66 +47,22 @@ class Ask(ModalScreen[str | None]):
             yield Input(value=self.value)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
         self.dismiss(event.value.strip() or None)
 
 
-def describe(pick: Pick) -> Text:
+def target_line(pick: Pick) -> Text:
+    """The dashboard's line about the highlighted row."""
     if pick.agent:
-        a = pick.agent
-        rows = (("agent", a.id), ("harness", a.harness), ("model", a.model),
-                ("prompts", a.prompts), ("running", a.running))
-    elif pick.box:
-        rows = pick.box.details
-    else:
-        rows = (("workspace", pick.space.title), ("error", pick.space.error or None))
-    return Text("\n").join(
-        Text.assemble((f"{name:>12}  ", "dim"), str(value)) for name, value in rows if value is not None
-    )
-
-
-def search_text(pick: Pick) -> str:
-    if pick.agent:
-        harness = pick.agent.harness or "agent"
-        return f"agent {harness}: {pick.agent.preview} · {pick.box.name}"
-    if pick.box:
-        return f"sandbox {pick.box.name} · {pick.space.name} · {pick.box.state}"
-    return f"workspace {pick.space.name}"
-
-
-def render_line(line: Line) -> Text:
-    if line.kind in LINE_STYLE:
-        return Text.assemble(LINE_STYLE[line.kind], line.text)
-    return Text(line.text, style="dim" if line.kind == "info" else "")
-
-
-def related(item: Pick, pick: Pick | None) -> bool:
-    """True when `item` contains `pick` or sits inside it. Everything is, with no pick."""
-    if pick is None:
-        return True
-    a, b = item.path, pick.path
-    n = min(len(a), len(b))
-    return a[:n] == b[:n]
-
-
-def row(item: Pick) -> Text:
-    if item.agent:
-        return Text("      ") + agent_label(item.agent)
-    if item.box:
-        return Text("  ") + box_label(item.box)
-    return space_label(item.space)
-
-
-def overview(fleet, pick: Pick | None) -> list[Text]:
-    """The workspace or sandbox in view, with what is inside it."""
-    return [row(item) for item in picks(fleet) if related(item, pick)]
+        return Text(search_text(pick))
+    values = [str(value) for name, value in pick.box.details if value is not None and name != "id"]
+    return Text(" · ".join(values))
 
 
 class Harbor(App):
     TITLE = "Harbor"
     COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
-    #detail { height: auto; padding: 0 1; border-bottom: solid $panel-lighten-2; }
-    #log { padding: 0 1; }
     #dashboard { height: 1fr; }
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
@@ -106,16 +70,14 @@ class Harbor(App):
     #panels { height: 1fr; }
     #sandboxes, #attention { width: 1fr; border: round $panel-lighten-2; }
     #target { height: 1; padding: 0 1; }
-    #consoles { height: 1fr; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
-    Dispatch { align: center middle; }
-    #dispatch { width: 80; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
-    #dispatch #title { text-style: bold; margin-bottom: 1; }
-    #dispatch .hint { color: $text-muted; margin-top: 1; }
+    AgentForm { align: center middle; }
+    #agent-form { width: 80; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
+    #agent-form #title { text-style: bold; margin-bottom: 1; }
+    #agent-form .hint { color: $text-muted; margin-top: 1; }
     """
     BINDINGS = [
-        Binding("d", "dispatch", "Dispatch"),
         Binding("a", "new_agent", "Agent"),
         Binding("n", "new_sandbox", "New"),
         Binding("s", "stop", "Stop"),
@@ -126,179 +88,183 @@ class Harbor(App):
         Binding("p", "prompt", "Prompt"),
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
-        Binding("c", "ssh", "SSH"),
+        Binding("c", "shell", "Shell"),
         Binding("o", "desktop", "Open"),
+        Binding("w", "panes", "Panes"),
+        Binding("f2", "next_pane", "Next pane"),
         Binding("slash", "command_palette", "Find"),
-        Binding("escape", "back", "Back"),
+        Binding("escape", "home", "Home"),
+        Binding("ctrl+right_square_bracket", "home", "Home", show=False),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, spaces: list[Space], poll_seconds: float = 5.0):
+    def __init__(self, boat: Boat, settings: Settings, poll_seconds: float = 5.0):
         super().__init__()
-        self.spaces = spaces
-        self.last = Order(prompt="", provider="")  # the form remembers your provider and model
+        self.boat = boat
+        self.settings = settings
         self.poll_seconds = poll_seconds
-        self.repos: dict[str, list[str]] = {}  # workspace name -> owner/name, from gh
-        self.fleet: list = []  # [(space, [(box, [agent])])] from the last refresh
-        self.current: Pick | None = None  # what the screen shows
-        self.target: Pick | None = None  # the dashboard row keys act on, when there is one
-        self.view = "board"  # board, detail, or console
-        self.consoles: dict[str, Console] = {}  # box id -> open shell
+        self.last = Order(prompt="", provider="")  # the form remembers your provider and model
+        self.repos: list[str] = []  # owner/name, from gh
+        self.fleet: list = []  # [(box, [agent])] from the last refresh
+        self.target: Pick | None = None  # the highlighted dashboard row
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static("Loading workspaces…", id="detail")
         yield Dashboard(id="dashboard")
-        yield RichLog(id="log", wrap=True)
-        yield Vertical(id="consoles")
+        yield Panes(id="panes")
         yield Footer()
 
     def on_mount(self) -> None:
+        self._show_panes(False)
         self.reload()
         self.load_repos()
         self.set_interval(self.poll_seconds, self.reload)
 
-    @work(thread=True, group="repos")
-    def load_repos(self) -> None:
-        for space in self.spaces:
-            ok, repos = self._call(space.repos)
-            self.repos[space.name] = repos if ok else []
+    def on_unmount(self) -> None:
+        for panes in self.query(Panes):  # gone already when the screen tore down first
+            panes.close_all()
 
     # Loading
 
     def _call(self, fn, *args):
-        """Run a backend call in a worker thread. Show failures instead of crashing."""
+        """Run a Boat call in a worker thread. Show failures instead of crashing."""
         try:
             return True, fn(*args)
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
             self.call_from_thread(self.notify, str(error)[:300], title="Harbor", severity="error")
             return False, None
 
-    def _load_space(self, space: Space):
-        if not space.backend:
-            return []
-        ok, boxes = self._call(space.backend.boxes)
-        return [(box, self._agents_of(space, box)) for box in boxes] if ok else []
+    @work(thread=True, group="repos")
+    def load_repos(self) -> None:
+        ok, repos = self._call(self.settings.repos)
+        self.repos = repos if ok else []
 
-    def _agents_of(self, space: Space, box: Box) -> list[Agent]:
+    def _agents_of(self, box: Box) -> list[Agent]:
         if not box.live:
             return []
-        ok, agents = self._call(space.backend.agents, box.id)
+        ok, agents = self._call(self.boat.agents, box.id)
         return agents if ok else []
 
     @work(thread=True, exclusive=True, group="load")
     def reload(self) -> None:
-        fleet = [(space, self._load_space(space)) for space in self.spaces]
-        self.call_from_thread(self._show_fleet, fleet)
+        ok, boxes = self._call(self.boat.boxes)
+        if ok:
+            self.call_from_thread(self._show_fleet, [(box, self._agents_of(box)) for box in boxes])
 
     def _show_fleet(self, fleet) -> None:
-        """Keep the current pick (with fresh data) if it still exists, else the first workspace."""
+        """New data everywhere: the dashboard, the target, and open agent panes."""
         self.fleet = fleet
-        everything = picks(fleet)
-        keep = self.current.key if self.current else None
-        fresh = next((p for p in everything if p.key == keep), None)
-        pick = fresh or (everything[0] if everything else None)
-        if self.view == "console":
-            self.current = pick  # a refresh never pulls you out of a shell
+        fresh = {pick.key: pick for pick in picks(fleet)}
+        self.target = fresh.get(self.target.key) if self.target else None
+        for key, pane in self.query_one(Panes).open.items():
+            if isinstance(pane, AgentPane) and key in fresh:
+                pane.pick = fresh[key]
+        self.query_one(Dashboard).show(fleet, set(self.query_one(Panes).open))
+
+    # Views
+
+    def _show_panes(self, shown: bool) -> None:
+        self.query_one(Dashboard).display = not shown
+        self.query_one(Panes).display = shown
+
+    def action_home(self) -> None:
+        """Back to the dashboard. Open panes keep running."""
+        self._show_panes(False)
+        self.query_one("#sandboxes").focus()
+
+    def action_panes(self) -> None:
+        panes = self.query_one(Panes)
+        key = panes.focused_key() or next(iter(panes.open), None)
+        if key is None:
+            self.notify("No panes open. Enter on a row opens one.", severity="warning")
             return
-        self.select(pick)
+        self._show_pane(key)
 
-    def select(self, pick: Pick | None) -> None:
-        """Make `pick` current. A workspace (or nothing) shows the dashboard."""
-        self.current = pick
-        self.sub_title = pick.space.title if pick else ""
-        if pick is None or pick.box is None:
-            self._show_board(pick)
-            return
-        self._show_view("detail")
-        self.query_one("#detail", Static).update(describe(pick))
-        log = self.query_one(RichLog)
-        log.clear()
-        if pick.agent:
-            self.load_events(pick)
-            return
-        for line in overview(self.fleet, pick):
-            log.write(line)
+    def action_next_pane(self) -> None:
+        if key := self.query_one(Panes).next_key():
+            self._show_pane(key)
 
-    def _show_board(self, pick: Pick | None) -> None:
-        """The dashboard. The target survives only while it is in the same workspace."""
-        self._show_view("board")
-        same_space = self.target and pick and self.target.space.name == pick.space.name
-        self.target = self.target if same_space else None
-        self.query_one(Dashboard).show(self.fleet, pick, set(self.consoles))
-
-    def _show_view(self, view: str) -> None:
-        self.view = view
-        self.query_one("#dashboard").display = view == "board"
-        self.query_one("#detail").display = self.query_one("#log").display = view == "detail"
-        self.query_one("#consoles").display = view == "console"
-
-    def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
-        self.select(message.pick)
+    def _show_pane(self, key: tuple) -> None:
+        self._show_panes(True)
+        self.query_one(Panes).show(key)
 
     def on_dashboard_targeted(self, message: Dashboard.Targeted) -> None:
         self.target = message.pick
-        self.query_one(Dashboard).show_target(Text(search_text(message.pick)))
+        self.query_one(Dashboard).show_target(target_line(message.pick))
 
-    def action_back(self) -> None:
-        """Step out: from an agent to its sandbox, from a sandbox to its workspace."""
-        pick = self.current
-        if pick and pick.box:
-            self.select(Pick(pick.space, pick.box) if pick.agent else Pick(pick.space))
+    def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
+        self.open_pane(message.pick)
+
+    def open_pane(self, pick: Pick) -> None:
+        """An agent pane for an agent, a shell pane for a sandbox."""
+        self.target = pick
+        if pick.agent:
+            self.open_agent(pick)
+        else:
+            self.action_shell()
+
+    def open_agent(self, pick: Pick) -> None:
+        panes = self.query_one(Panes)
+        if pick.key not in panes.open:
+            panes.add(pick.key, AgentPane(pick, self.boat))
+        self._show_pane(pick.key)
+
+    def on_agent_pane_closed(self, message: AgentPane.Closed) -> None:
+        self._close(message.pane)
+
+    def on_console_closed(self, message: Console.Closed) -> None:
+        self.notify("Shell closed.")
+        self._close(message.console)
+
+    def on_console_left(self) -> None:
+        self.action_home()
+
+    def _close(self, pane) -> None:
+        panes = self.query_one(Panes)
+        panes.drop(pane)
+        if not panes.open:
+            self.action_home()
 
     def entries(self) -> list[tuple[str, str, object]]:
-        """What search offers: (text, help, action) for every pick and every live shell."""
+        """What search offers: (text, help, action) for every row and every live shell."""
         found = []
         for pick in picks(self.fleet):
-            found.append((search_text(pick), pick.space.title, partial(self.select, pick)))
+            go = partial(self.open_agent, pick) if pick.agent else partial(self.focus_row, pick)
+            found.append((search_text(pick), "open" if pick.agent else "select", go))
             if pick.shell:
-                text = f"shell {pick.box.name} · {pick.space.name}"
-                found.append((text, "SSH into this sandbox", partial(self.open_shell, pick)))
+                text = f"shell {pick.box.name}"
+                found.append((text, "a shell inside Harbor", partial(self.open_pane, pick)))
         return found
 
-    def open_shell(self, pick: Pick) -> None:
-        self.target = pick
-        self.action_ssh()
+    def focus_row(self, pick: Pick) -> None:
+        self._show_panes(False)
+        self.query_one(Dashboard).highlight(pick.key)
 
-    @work(thread=True, exclusive=True, group="events")
-    def load_events(self, pick: Pick) -> None:
-        ok, lines = self._call(pick.space.backend.events, pick.box.id, pick.agent.id)
-        if ok:
-            self.call_from_thread(self._show_lines, lines)
-
-    def _show_lines(self, lines: list[Line]) -> None:
-        log = self.query_one(RichLog)
-        log.clear()
-        for line in lines:
-            log.write(render_line(line))
-
-    # Selection
+    # The target
 
     def _pick(self) -> Pick | None:
-        """On the dashboard, the highlighted row. Elsewhere, what the screen shows."""
-        if self.view == "board" and self.target:
-            return self.target
-        return self.current
+        """In the panes view, the focused pane's pick. On the dashboard, the highlighted row."""
+        panes = self.query_one(Panes)
+        if panes.display and (key := panes.focused_key()):
+            pane = panes.open[key]
+            return pane.pick if isinstance(pane, AgentPane) else Pick(self._box_by_id(key[0]))
+        return self.target
 
-    def _space(self) -> Space | None:
-        pick = self._pick()
-        if not (pick and pick.space.backend):
-            self.notify(pick.space.error if pick else "No workspace selected.", severity="warning")
-            return None
-        return pick.space
+    def _box_by_id(self, box_id: str) -> Box | None:
+        return next((box for box, _ in self.fleet if box.id == box_id), None)
 
     def _box(self) -> Pick | None:
         pick = self._pick()
         if not (pick and pick.box):
-            self.notify("Find a sandbox first (ctrl+p).", severity="warning")
+            self.notify(NO_TARGET, severity="warning")
             return None
         return pick
 
     def _agent(self) -> Pick | None:
         pick = self._pick()
         if not (pick and pick.agent):
-            self.notify("Find an agent first (ctrl+p).", severity="warning")
+            self.notify("Pick an agent first: highlight its row, or press /.", severity="warning")
             return None
         return pick
 
@@ -318,26 +284,25 @@ class Harbor(App):
         self.reload()
 
     def action_new_sandbox(self) -> None:
-        if space := self._space():
-            self._ask(f"Name for the new sandbox in {space.name}", lambda name: self._act(
-                f"Creating {name}", space.backend.create, name))
+        self._ask("Name for the new sandbox", lambda name: self._act(
+            f"Creating {name}", self.boat.create, name))
 
     def action_stop(self) -> None:
         if p := self._box():
-            self._act(f"Stopping {p.box.name}", p.space.backend.stop, p.box.id)
+            self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
 
     def action_resume(self) -> None:
         if p := self._box():
-            self._act(f"Resuming {p.box.name}", p.space.backend.resume, p.box.id)
+            self._act(f"Resuming {p.box.name}", self.boat.resume, p.box.id)
 
     def action_fork(self) -> None:
         if p := self._box():
-            self._act(f"Forking {p.box.name}", p.space.backend.fork, p.box.id)
+            self._act(f"Forking {p.box.name}", self.boat.fork, p.box.id)
 
     def action_rename(self) -> None:
         if p := self._box():
             self._ask("New name", lambda name: self._act(
-                f"Renamed to {name}", p.space.backend.rename, p.box.id, name), p.box.name)
+                f"Renamed to {name}", self.boat.rename, p.box.id, name), p.box.name)
 
     def action_delete(self) -> None:
         if p := self._box():
@@ -348,108 +313,66 @@ class Harbor(App):
         if typed != pick.box.id:
             self.notify("Delete canceled: the id did not match.", severity="warning")
             return
-        self._act(f"Deleting {pick.box.name}", pick.space.backend.delete, pick.box.id)
-
-    def _order(self, title: str, space: Space, new_sandbox: bool, then) -> None:
-        def remember(order: Order | None) -> None:
-            if order:
-                self.last = replace(self.last, provider=order.provider, model=order.model)
-                then(order)
-        running = self._live_boxes(space) if new_sandbox else []
-        choices = Choices(space.backend.providers, self.repos.get(space.name, []), new_sandbox,
-                          running)
-        form = Dispatch(title, self.last, choices)
-        self.push_screen(form, remember)
-
-    def _live_boxes(self, space: Space) -> list[tuple[str, str]]:
-        """(label, id) of the workspace's sandboxes that are up, from the last refresh."""
-        boxes = next((boxes for s, boxes in self.fleet if s.name == space.name), [])
-        return [(f"{box.name} · {box.state}", box.id) for box, _ in boxes if box.live]
-
-    def action_dispatch(self) -> None:
-        if not (space := self._space()):
-            return
-
-        def go(order: Order) -> None:
-            self.notify(f"Dispatching {order.provider} agent in {space.name}…")
-            self._act("Dispatched: agent started", space.backend.dispatch, order)
-        self._order(f"Dispatch in {space.name}", space, True, go)
+        self._act(f"Deleting {pick.box.name}", self.boat.delete, pick.box.id)
 
     def action_new_agent(self) -> None:
-        if p := self._box():
-            self._order(f"New agent on {p.box.name}", p.space, False, lambda order: self._act(
-                "Agent started", p.space.backend.dispatch, replace(order, sandbox=p.box.id)))
+        """A new agent on the highlighted sandbox: repo, provider, model, prompt."""
+        if not (p := self._box()):
+            return
+
+        def start(order: Order | None) -> None:
+            if order:
+                self.last = replace(self.last, provider=order.provider, model=order.model)
+                self._act("Agent started", self.boat.dispatch, replace(order, sandbox=p.box.id))
+        form = AgentForm(f"New agent on {p.box.name}", self.last, self.boat.providers, self.repos)
+        self.push_screen(form, start)
 
     def action_prompt(self) -> None:
         if p := self._agent():
             self._ask("Prompt", lambda text: self._act(
-                "Prompt sent", p.space.backend.prompt, p.box.id, p.agent, text))
+                "Prompt sent", self.boat.prompt, p.box.id, p.agent, text))
 
     def action_steer(self) -> None:
         if p := self._agent():
             self._ask("Steer the running turn", lambda text: self._act(
-                "Steer sent", p.space.backend.steer, p.box.id, p.agent.id, text))
+                "Steer sent", self.boat.steer, p.box.id, p.agent.id, text))
 
     def action_interrupt(self) -> None:
         if p := self._agent():
-            self._act("Interrupted", p.space.backend.interrupt, p.box.id, p.agent.id)
+            self._act("Interrupted", self.boat.interrupt, p.box.id, p.agent.id)
 
     @work(thread=True)
-    def action_ssh(self) -> None:
+    def action_shell(self) -> None:
         pick = self.call_from_thread(self._box)
         if not pick:
             return
         if not pick.box.live:
             self.call_from_thread(self.notify, "Resume it first (r).", severity="warning")
             return
-        if pick.box.id in self.consoles:
-            self.call_from_thread(self._show_console, pick.box.id)
+        key = Pick(pick.box).key
+        if key in self.query_one(Panes).open:
+            self.call_from_thread(self._show_pane, key)
             return
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
-            self.call_from_thread(self._attach, pick, argv)
+            self.call_from_thread(self._attach_shell, pick, argv)
 
-    @staticmethod
-    def _ssh_argv(pick: Pick) -> list[str]:
-        target = pick.space.backend.ssh(pick.box.id, public_key(pick.space.key))
-        return ssh_command(target, pick.space.key, pinned=pin(target))
+    def _ssh_argv(self, pick: Pick) -> list[str]:
+        key = self.settings.key
+        target = self.boat.ssh(pick.box.id, public_key(key))
+        return ssh_command(target, key, pinned=pin(target))
 
-    def _attach(self, pick: Pick, argv: list[str]) -> None:
-        console = Console(argv, f"shell {pick.box.name} · {pick.space.name}")
-        self.consoles[pick.box.id] = console
-        self.query_one("#consoles").mount(console)
-        self._show_console(pick.box.id)
-
-    def _show_console(self, box_id: str) -> None:
-        for shown, console in self.consoles.items():
-            console.display = shown == box_id
-        self._show_view("console")
-        self.consoles[box_id].focus()
-
-    def on_console_left(self) -> None:
-        """ctrl+]: back to the dashboard or detail. The shell keeps running."""
-        self.select(self.current)
-        if self.view == "board":
-            self.query_one("#sandboxes").focus()
-
-    def on_console_closed(self, message: Console.Closed) -> None:
-        box_id = next((k for k, c in self.consoles.items() if c is message.console), None)
-        self.consoles.pop(box_id, None)
-        message.console.remove()
-        self.notify("Shell closed.")
-        if self.view == "console":
-            self.on_console_left()
-
-    def on_unmount(self) -> None:
-        for console in self.consoles.values():
-            console.close()
+    def _attach_shell(self, pick: Pick, argv: list[str]) -> None:
+        key = Pick(pick.box).key
+        self.query_one(Panes).add(key, Console(argv, f"shell {pick.box.name}"))
+        self._show_pane(key)
 
     @work(thread=True)
     def action_desktop(self) -> None:
         pick = self.call_from_thread(self._box)
         if not pick:
             return
-        ok, url = self._call(pick.space.backend.desktop_url, pick.box.id)
+        ok, url = self._call(self.boat.desktop_url, pick.box.id)
         if ok and url:
             webbrowser.open(url)
         elif ok:

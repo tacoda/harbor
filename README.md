@@ -2,11 +2,10 @@
 
 <!-- voice-register: informational -->
 
-Harbor runs one workflow fast: do this task, on this repo, in this sandbox,
-with this provider and this model. It works with [Boat](https://boat.dev)
-sandboxes and fly.io [Sprites](https://sprites.dev). You find any workspace,
-sandbox, agent, or shell by search, then act on it with single-key shortcuts. A command line with flags
-or an order file does the same work without the TUI.
+Harbor is a terminal UI for [Boat](https://boat.dev) sandboxes and the coding
+agents that run in them. It opens on a dashboard of every sandbox and what
+needs you. From there, single keys act on the highlighted row, and panes give
+you a live shell or a streaming agent conversation without leaving Harbor.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
 edit Boat environments, secrets, or webhooks.
@@ -17,179 +16,114 @@ edit Boat environments, secrets, or webhooks.
 uv tool install git+ssh://git@github.com/tacoda/harbor.git
 cp config.example.toml ~/.config/harbor/config.toml   # then edit it
 export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
-export SPRITE_TOKEN=...    # https://sprites.dev/account
 harbor
 ```
 
-To run from a clone instead, use `uv run harbor`. Without a config file,
-Harbor shows one Boat workspace that uses `BOAT_API_KEY` and lists every
-sandbox.
+To run from a clone instead, use `uv run harbor`.
 
-## Accounts and workspaces
+## Config
 
-An account is a backend plus the name of the env var that holds its token.
-The config file never holds a secret. A workspace picks an account:
+Every key is optional, and the file never holds a secret:
 
 ```toml
-[accounts.tacoda]
-backend = "boat"            # token from BOAT_API_KEY
-
-[accounts.parento]
-backend = "sprites"         # token from SPRITE_TOKEN
-
-[workspaces.tacoda]
-account = "tacoda"
-git = "~/.gitconfig-tacoda"   # a gitconfig profile file
-repo_owners = ["tacoda"]      # where the repo list comes from
-
-[workspaces.parento]
-account = "parento"
-git = "~/.gitconfig-parento"
+token_env = "BOAT_API_KEY"      # the env var that holds your Boat API key
+git = "~/.gitconfig-tacoda"     # a gitconfig profile file
+repo_owners = ["tacoda"]        # where the repo list comes from
+# gh_user = "tacoda"            # gh account to list repos as
+# ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
+# base_url = "https://boat.dev/api/v1"
 ```
 
-A workspace's `git` profile does two things. Its `user.name` and `user.email`
-go onto every box before the agent starts, so commits carry the right identity.
-Its `core.sshCommand` key (`ssh -i ~/.ssh/id_tacoda`) is the key Harbor uses to
-SSH into the box. Set `ssh_key` to use a different key. Your private key never
-leaves your machine, and pushing from the box still uses the backend's GitHub
-access.
+The `git` profile does two things. Its `user.name` and `user.email` go onto a
+sandbox before an agent starts, so commits carry the right identity. Its
+`core.sshCommand` key (`ssh -i ~/.ssh/id_tacoda`) is the key Harbor uses for
+shells. Your private key never leaves your machine, and pushing from a sandbox
+still uses Boat's GitHub access.
 
 The repo list comes from `gh repo list` for each of `repo_owners`, or for your
-own account when the list is empty. Set `gh_user` to list as a gh account other
-than the active one.
+own gh account when the list is empty.
 
-A workspace owns the boxes that carry its label (`harbor/workspace` on Boat,
-`harbor-ws-NAME` on Sprites). So two workspaces on one account still show
-different boxes. A box you made outside Harbor shows up only after you add the
-label. If an account's token isn't set, its workspace shows that in red and the
-rest keep working.
+## The dashboard
 
-## The TUI
-
-| Key | Action |
-|---|---|
-| `ctrl+p` or `/` | Find a workspace, sandbox, agent, or shell |
-| `escape` | Step back: agent to sandbox, sandbox to workspace |
-| `a` | Task on the selected sandbox: repo, provider, model, prompt |
-| `d` | Same form in the selected workspace: a new sandbox, or pick a running one |
-| `n` | New empty sandbox in the selected workspace |
-| `s` / `r` / `f` | Stop, resume, or fork the selected sandbox |
-| `e` | Rename the sandbox |
-| `x` | Delete the sandbox for good. Type its id to confirm. |
-| `p` / `t` / `i` | Prompt, steer, or interrupt the selected agent |
-| `c` | Open a shell on the sandbox, inside Harbor (Boat) |
-| `ctrl+]` | Leave a shell. It keeps running, and `c` brings it back. |
-| `o` | Open the sandbox's desktop (Boat) or URL (Sprites) |
-| `g` / `q` | Refresh or quit |
-
-Search matches as you type: `sandbox web`, `agent codex`, `shell web`, or
-`workspace tacoda`. Picking a sandbox, agent, or workspace makes it the current
-one, and every key acts on it. Picking a shell opens SSH straight away. Search
-reads the last refresh, so it doesn't wait on the network.
-
-A workspace shows its dashboard: four numbers (sandboxes up, agents running,
-agents waiting on you, and cost this month), then two lists. **Sandboxes** has
-every sandbox with its agents under it. **Needs attention** has, most urgent
-first:
+Harbor opens on four numbers (sandboxes up, agents running, agents waiting on
+you, and cost this month), then two lists. **Sandboxes** has every sandbox with
+its agents under it. **Needs attention** has, most urgent first:
 
 - sandboxes in error, with degraded health, or with a failed setup
 - sandboxes that stop by themselves within 15 minutes while an agent works
-- agents that finished and are waiting for you to prompt them
+- agents that finished and are waiting for you
 - sandboxes that are up with nothing running, which still cost money
 
-The highlighted row is what every key acts on, so you can stop, resume, fork,
-dispatch to, or open a shell on a sandbox without leaving the dashboard. The
-line under the numbers says which row that is. Press Enter on a row to open it. A sandbox shows its details and its agents,
-an agent shows its prompts and output, and `escape` steps back out.
-Everything refreshes every 5 seconds.
+The highlighted row is what every key acts on, and the line under the numbers
+says which row that is. The dashboard refreshes every 5 seconds.
 
-In the form, the repo field is the workspace's gh repo list, labeled
-`name · owner`. Open it and type `har` to jump to `harbor`. If gh isn't
-available, the field takes `owner/name` as text instead.
+## Keys
 
-The form has no default provider, so you pick one each session. After that it
-remembers your provider and model. Leave the model blank to use the harness
-default.
+| Key | Action |
+|---|---|
+| `/` or `ctrl+p` | Search sandboxes, agents, and shells |
+| `n` | Create a sandbox |
+| `a` | Start an agent on the sandbox: repo, provider, model, prompt |
+| `Enter` | Open a pane: a shell for a sandbox, the conversation for an agent |
+| `c` | Open a shell pane on the sandbox |
+| `s` / `r` / `f` | Stop, resume, or fork the sandbox |
+| `e` | Rename the sandbox |
+| `x` | Delete the sandbox for good. Type its id to confirm. |
+| `p` / `t` / `i` | Prompt, steer, or interrupt the agent |
+| `o` | Open the sandbox's desktop in your browser |
+| `w` | Show the panes |
+| `F2` | Next pane |
+| `escape` | Back to the dashboard. Panes keep running. |
+| `g` / `q` | Refresh or quit |
+
+The agent form has no default provider, so you pick one the first time. After
+that it remembers your provider and model. Leave the model blank to use the
+harness default. The repo field is your gh repo list: open it and type `har` to
+jump to `harbor`.
+
+## Panes
+
+Panes tile: one fills the screen, and more sit two to a row. Each pane keeps
+running when you go back to the dashboard, and its row shows `▣ pane open`.
+
+**A shell pane** is a real terminal inside Harbor. Harbor authorizes your
+public key on the sandbox, writes the host key Boat reports to
+`~/.config/harbor/known_hosts`, and runs `ssh` with
+`StrictHostKeyChecking=yes`. Every key goes to the shell except `F2`, and
+`ctrl+]`, which takes you back to the dashboard. Exiting the shell closes the
+pane. A stopped sandbox needs `r` first.
+
+**An agent pane** streams the conversation as the model writes it, from Boat's
+event stream. The box under it talks back:
+
+| In an agent pane | What happens |
+|---|---|
+| `Enter` | Sends a prompt, or steers if the agent is mid-turn |
+| `F8` or `/stop` | Interrupts the agent |
+| `F4` or `/close` | Disconnects. The pane closes, and the agent keeps working on Boat. |
 
 ## The command line
 
+`harbor dispatch` starts agents without the TUI:
+
 ```bash
-harbor dispatch --workspace tacoda --sandbox web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
-gh issue view 42 | harbor dispatch --workspace parento --repo tacoda/harbor --provider claude -
-harbor dispatch --workspace tacoda --orders sprint.toml --provider claude
+harbor dispatch --sandbox web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
+gh issue view 42 | harbor dispatch --sandbox web --repo tacoda/harbor --provider claude -
+harbor dispatch --orders sprint.toml --provider claude
 ```
 
-`--workspace` is required when you have more than one. `--sandbox` takes an id
-or an exact name. Leave it out to create a new sandbox. Only a new sandbox
-takes `--name`, `--snapshot`, `--env`, and `--put REMOTE=LOCAL`. `--env KEY`
-without a value copies `KEY` from your shell, which keeps secrets out of your
-shell history.
-
-To run many tasks at once, list them in a TOML file. Each order can name its
-own workspace:
-
-```toml
-[[order]]
-workspace = "tacoda"
-sandbox = "web"
-repo = "tacoda/harbor"
-provider = "codex"
-model = "gpt-5"
-prompt = "Fix the flaky test in tests/test_app.py"
-
-[[order]]
-workspace = "parento"
-repo = "tacoda/keystone"
-provider = "claude"
-prompt_file = "issues/42.md"          # relative to this file
-env = { LOG_LEVEL = "debug" }
-files = { "/tmp/notes.md" = "notes.md" }   # absolute box path = local path
-```
-
-Flags act as defaults, and each `[[order]]` overrides them. Harbor runs up to
-8 orders at once and prints one line per order. It exits with 1 if any order
-failed, and with 2 if the input was bad. Harbor checks every order before it
-starts anything: an unknown key, a missing provider, a provider the workspace
-doesn't know, or a bad repo stops the run before any sandbox exists.
-
-## Boat and Sprites differ
-
-| | Boat | Sprites |
-|---|---|---|
-| Agent | A Boat conversation | A sprite service that runs the agent CLI once |
-| Providers | Boat's harness list | `claude`, `codex`, plus any in `[accounts.X.agents]` |
-| Prompt, steer | Yes | No: start another agent with `a` |
-| Stop, resume, fork, rename | Yes | No: sprites sleep and wake on their own |
-| Snapshot | Saved snapshots | Not supported |
-| Output | Boat events | The service log, last 200 lines |
-
-On Sprites, each agent service holds a Sprites task with a heartbeat, so the
-sprite stays awake while the agent works. When the CLI exits, the service
-releases the task and stops itself. A marker file keeps a restarted service
-from running the same task twice. The CLIs run with their permission prompts
-off (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`),
-because the sprite is the sandbox. The agent CLI must be signed in on the
-sprite, or you pass its API key with `env`.
-
-## SSH
-
-`c` authorizes the workspace's public key (`KEY.pub`) on the sandbox, then runs
-`ssh` in a terminal inside Harbor. `ctrl+]` takes you back to the dashboard and
-leaves the shell running; the sandbox's row shows `⌨ shell open`, and `c` on it
-returns to the same session. Exiting the shell closes it. Boat reports the
-sandbox's host key, and Harbor writes it to `~/.config/harbor/known_hosts`,
-so `ssh` checks the host on the first connection too
-(`StrictHostKeyChecking=yes`). A stopped sandbox needs `r` first. Sprites
-don't support `c`. Use `sprite console` from the sprite CLI instead.
+An order file lists many tasks as `[[order]]` tables with the same keys as the
+flags (`prompt` or `prompt_file`, `repo`, `sandbox`, `provider`, `model`).
+Flags act as defaults. Harbor checks every order before it starts anything,
+runs up to 8 at once, prints one line per order, and exits with 1 if any
+failed. Run `harbor dispatch --help` for every flag.
 
 ## How the repo gets there
 
-Harbor runs the git identity commands, then
-`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...`, on the box
-(on a new Boat sandbox, as its setup script). A second task on the same repo
-reuses the folder. Harbor waits for the clone before it starts the agent. If
-the clone fails, you get the error and no agent starts. A private repo needs
-GitHub access on the box.
+Before an agent starts, Harbor runs the git identity commands and then
+`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...` on the
+sandbox. A second task on the same repo reuses the folder. If the clone fails,
+you get the error and no agent starts.
 
 ## Develop
 
@@ -198,8 +132,8 @@ uv run pytest
 uv run ruff check .
 ```
 
-Tests drive the real UI with Textual's pilot against fake backends. Nothing in
-the suite touches the network.
+Tests drive the real UI with Textual's pilot against a fake Boat, and the shell
+tests run a local `bash` in a real pseudo-terminal. Nothing touches the network.
 
 ## License
 

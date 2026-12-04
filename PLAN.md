@@ -1,7 +1,7 @@
 # Harbor plan
 
-Harbor is a terminal UI that manages Boat and Sprites boxes and the agents that
-run in them, grouped by workspace, from one screen, with one-key shortcuts.
+Harbor is a terminal UI that manages Boat sandboxes and the agents that run in
+them, from one screen, with one-key shortcuts.
 
 ## Terms
 
@@ -15,30 +15,14 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
   class. Tests swap in a fake with the same methods.
 - The SDK is synchronous. The app calls it from Textual thread workers and
   updates widgets with `call_from_thread`.
-- Layout: one full-width view of the current pick (details, then contents or
-  agent output) and a footer with every key. Search (ctrl+p or /) moves the pick.
+- Layout: the dashboard is home; its highlighted row is the target of every
+  key. Panes (shells and agent conversations) tile in a second view.
 - Shortcuts are single keys with no prefix. herdr uses a `ctrl+b` prefix
   chord for most actions; Harbor does not.
 
 ## Keys
 
-| Key | Action |
-|---|---|
-| `d` | Dispatch: new sandbox, repo, provider, model, prompt in one form |
-| `n` | New sandbox |
-| `s` | Stop sandbox |
-| `r` | Resume sandbox |
-| `f` | Fork sandbox |
-| `e` | Rename sandbox |
-| `x` | Delete sandbox (type the id to confirm) |
-| `a` | Task on the selected sandbox: repo, provider, model, prompt |
-| `p` | Prompt the selected agent |
-| `t` | Steer the running turn of the selected agent |
-| `i` | Interrupt the selected agent |
-| `c` | SSH into the sandbox |
-| `o` | Open the sandbox desktop in a browser |
-| `g` | Refresh now |
-| `q` | Quit |
+The README's key table is the current list.
 
 ## Phases
 
@@ -87,8 +71,13 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
     dashboard row is the target of every key. `c` runs ssh in a pty-backed
     console widget (pyte) inside the TUI; ctrl+] leaves it running.
     Verify: pilot tests for targeting and a local bash in the console.
-12. **Finish.** Desktop open (`o`), error notifications, README.
-   Verify: full test suite, ruff, CodeScene safeguard, then commit.
+12. **Simplify to Boat.** Sprites, accounts, and workspaces are gone; the
+    config is flat. The dashboard is home over every sandbox. Panes replace
+    the detail screen: shell panes (pty + pyte) and agent panes that stream
+    Boat's events and take prompts, steers, interrupts (F8), and disconnects
+    (F4). The TUI no longer creates sandbox + agent in one step: n, then a.
+    Verify: pilot tests for panes, streaming, and keys; Code Health 10.0.
+13. **Finish.**
 
 ## Non-goals
 

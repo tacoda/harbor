@@ -2,8 +2,8 @@
 
 Every input becomes a plain dict (a spec) first. Flags are defaults, and each
 `[[order]]` in a file overrides them. `env` and `files` merge key by key.
-There is no default provider: every order names one. The backend of the
-order's workspace checks the provider before anything runs.
+There is no default provider: every order names one. Boat checks the provider
+before anything runs.
 """
 
 import os
@@ -12,8 +12,8 @@ from pathlib import Path
 
 from harbor.core import Order, parse_repo
 
-KEYS = {"prompt", "prompt_file", "repo", "sandbox", "workspace", "provider", "model", "name",
-        "snapshot", "env", "files"}
+KEYS = {"prompt", "prompt_file", "repo", "sandbox", "provider", "model", "name", "snapshot",
+        "env", "files"}
 NEW_SANDBOX_ONLY = ("name", "snapshot", "env", "files")
 
 
@@ -91,7 +91,7 @@ def build(spec: dict, base: Path) -> Order:
     files = {remote: resolve(local, base).read_bytes() for remote, local in spec["files"].items()}
     return Order(prompt=prompt.strip(), provider=provider, model=spec.get("model", ""),
                  repo=parse_repo(spec["repo"]) if spec.get("repo") else "",
-                 sandbox=spec.get("sandbox", ""), workspace=spec.get("workspace", ""),
+                 sandbox=spec.get("sandbox", ""),
                  name=spec.get("name", ""), snapshot=spec.get("snapshot", ""),
                  env={k: str(v) for k, v in spec["env"].items()}, files=files)
 
@@ -113,7 +113,7 @@ def read_prompt(text: str | None, prompt_file: str | None, stdin) -> str:
 
 def from_args(args, stdin) -> list[Order]:
     flags = {"prompt": read_prompt(args.prompt, args.prompt_file, stdin), "repo": args.repo,
-             "sandbox": args.sandbox, "workspace": args.workspace,
+             "sandbox": args.sandbox,
              "provider": args.provider, "model": args.model, "name": args.name,
              "snapshot": args.snapshot}
     defaults = {key: value for key, value in flags.items() if value}

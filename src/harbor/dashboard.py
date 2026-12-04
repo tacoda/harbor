@@ -1,4 +1,4 @@
-"""The workspace dashboard: metrics, what is running, and what needs you.
+"""The dashboard, Harbor's home: metrics, every sandbox, and what needs you.
 
 The rules are plain functions over picks, so they are easy to test. The widget
 only lays them out. The highlighted row is the target of every key, so you act
@@ -19,11 +19,6 @@ from harbor.view import Pick, agent_label, box_label, picks
 STOP_WARNING = timedelta(minutes=15)
 
 
-def in_scope(fleet, pick: Pick | None) -> list[Pick]:
-    """Everything in the current workspace, or in every workspace with no pick."""
-    return [p for p in picks(fleet) if pick is None or p.space.name == pick.space.name]
-
-
 def busy_boxes(items: list[Pick]) -> set[str]:
     """Ids of the boxes with at least one running agent."""
     return {p.box.id for p in items if p.agent and p.agent.running}
@@ -35,7 +30,7 @@ def waiting(items: list[Pick]) -> list[Pick]:
 
 
 def box_rows(items: list[Pick]) -> list[Pick]:
-    return [p for p in items if p.box and not p.agent]
+    return [p for p in items if not p.agent]
 
 
 def metrics(items: list[Pick]) -> list[tuple[str, str]]:
@@ -50,16 +45,17 @@ def metrics(items: list[Pick]) -> list[tuple[str, str]]:
     ]
 
 
-def sandbox_row(p: Pick, shells: set[str]) -> Text:
+def sandbox_row(p: Pick, open_panes: set) -> Text:
+    """A row, marked when it has a pane open."""
+    mark = Text("  ▣ pane open", "cyan") if p.key in open_panes else Text()
     if p.agent:
-        return Text("    ") + agent_label(p.agent)
-    mark = Text("  ⌨ shell open", "cyan") if p.box.id in shells else Text()
+        return Text("    ") + agent_label(p.agent) + mark
     return box_label(p.box) + mark
 
 
-def sandbox_rows(items: list[Pick], shells: set[str]) -> list[tuple[Text, Pick]]:
-    """Every sandbox in the workspace, each followed by its agents."""
-    return [(sandbox_row(p, shells), p) for p in items if p.box]
+def sandbox_rows(items: list[Pick], open_panes: set) -> list[tuple[Text, Pick]]:
+    """Every sandbox, each followed by its agents."""
+    return [(sandbox_row(p, open_panes), p) for p in items]
 
 
 def stops_soon(pick: Pick, now: datetime) -> bool:
@@ -114,14 +110,13 @@ class Dashboard(Vertical):
     def show_target(self, label: Text) -> None:
         self.query_one("#target", Static).update(Text.assemble(("keys act on  ", "dim"), label))
 
-    def show(self, fleet, pick: Pick | None, shells: set[str] = frozenset(),
-             now: datetime | None = None) -> None:
-        items = in_scope(fleet, pick)
+    def show(self, fleet, open_panes: set = frozenset(), now: datetime | None = None) -> None:
+        items = picks(fleet)
         for index, (label, value) in enumerate(metrics(items)):
             card = Text.assemble((value, "bold"), "\n", (label, "dim"))
             self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
-        self._fill("sandboxes", sandbox_rows(items, shells), "No sandboxes. Press d or n.")
+        self._fill("sandboxes", sandbox_rows(items, open_panes), "No sandboxes. Press n to create one.")
         self._fill("attention", attention_rows(items, now), "Nothing needs you.")
 
     def _fill(self, name: str, rows: list[tuple[Text, Pick]], empty: str) -> None:
@@ -136,6 +131,14 @@ class Dashboard(Vertical):
         keys = [pick.key for pick in self.rows[name]]
         if keep in keys:
             panel.highlighted = keys.index(keep)
+
+    def highlight(self, key: tuple) -> None:
+        """Highlight and focus the sandbox list row with this key (from search)."""
+        panel = self.query_one("#sandboxes", OptionList)
+        keys = [pick.key for pick in self.rows["sandboxes"]]
+        if key in keys:
+            panel.highlighted = keys.index(key)
+        panel.focus()
 
     def _row(self, event) -> Pick | None:
         rows = self.rows[event.option_list.id]

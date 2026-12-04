@@ -1,31 +1,10 @@
 # Copy to ~/.config/harbor/config.toml (or point HARBOR_CONFIG at it).
 # This file never holds a secret: token_env names the env var that does.
 
-[accounts.tacoda]
-backend = "boat"
-token_env = "BOAT_API_KEY"          # default for boat
+token_env = "BOAT_API_KEY"      # default
 # base_url = "https://boat.dev/api/v1"
 
-[accounts.parento]
-backend = "sprites"
-token_env = "SPRITE_TOKEN"          # default for sprites
-# base_url = "https://api.sprites.dev"
-
-# Sprites have no agent API, so Harbor runs each provider's CLI headless.
-# claude and codex are built in. Add or override providers here.
-# {model} becomes --model X (or nothing) and {prompt} becomes the task.
-[accounts.parento.agents]
-# gemini = "gemini -p {prompt} {model}"
-
-# A workspace picks an account and owns the boxes that carry its label.
-[workspaces.tacoda]
-account = "tacoda"
 git = "~/.gitconfig-tacoda"     # user.name/email for commits on the box; its -i key is the ssh key
 repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # gh_user = "tacoda"            # gh account to list as (default: the active gh account)
 # ssh_key = "~/.ssh/id_tacoda"  # override the key from the git profile
-
-[workspaces.parento]
-account = "parento"
-git = "~/.gitconfig-parento"
-# repo_owners = ["your-org"]    # default: the gh account's own repos

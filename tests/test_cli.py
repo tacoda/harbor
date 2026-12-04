@@ -22,21 +22,11 @@ class FakeBoat:
         return "bx_23456789", "c1"
 
 
-class FakeWorkspace:
-    def __init__(self, name, backend):
-        self.name = name
-        self.backend = backend
-
-    def connect(self):
-        return self.backend
-
-
-def run(argv, stdin="", boat=None, workspaces=None):
+def run(argv, stdin="", boat=None):
     boat = boat or FakeBoat()
     out, err = io.StringIO(), io.StringIO()
     args = parser().parse_args(["dispatch", *argv])
-    spaces = workspaces or [FakeWorkspace("tacoda", boat)]
-    code = dispatch(args, spaces, Streams(out=out, err=err, stdin=io.StringIO(stdin)))
+    code = dispatch(args, lambda: boat, Streams(out=out, err=err, stdin=io.StringIO(stdin)))
     return code, boat.orders, out.getvalue() + err.getvalue()
 
 
@@ -123,24 +113,3 @@ def test_unknown_keys_in_an_order_file_are_rejected(tmp_path):
     (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nrepository = "x/y"\n')
     code, _, out = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"])
     assert code == 2 and "repository" in out
-
-
-def test_orders_route_to_their_workspace(tmp_path):
-    tacoda, parento = FakeBoat(), FakeBoat()
-    spaces = [FakeWorkspace("tacoda", tacoda), FakeWorkspace("parento", parento)]
-    (tmp_path / "o.toml").write_text(
-        '[[order]]\nworkspace = "parento"\nprompt = "a"\n'
-        '[[order]]\nworkspace = "tacoda"\nprompt = "b"\n')
-    code, _, _ = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"],
-                     workspaces=spaces)
-    assert code == 0
-    assert [o.prompt for o in parento.orders] == ["a"]
-    assert [o.prompt for o in tacoda.orders] == ["b"]
-
-
-def test_several_workspaces_need_a_choice():
-    spaces = [FakeWorkspace("tacoda", FakeBoat()), FakeWorkspace("parento", FakeBoat())]
-    code, _, out = run(["--provider", "pi", "x"], workspaces=spaces)
-    assert code == 2 and "Choose a workspace" in out
-    code, _, _ = run(["--workspace", "parento", "--provider", "pi", "x"], workspaces=spaces)
-    assert code == 0

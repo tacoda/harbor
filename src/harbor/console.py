@@ -21,6 +21,7 @@ from textual.message import Message
 from textual.widget import Widget
 
 LEAVE = "ctrl+right_square_bracket"
+PASS_THROUGH = {"f2"}  # Harbor's next-pane key; never sent to the shell
 KEYS = {
     "enter": b"\r", "tab": b"\t", "shift+tab": b"\x1b[Z", "backspace": b"\x7f",
     "escape": b"\x1b", "up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C",
@@ -133,6 +134,8 @@ class Console(Widget, can_focus=True):
             self.process.send_signal(signal.SIGWINCH)  # ssh sends the new size on
 
     def on_key(self, event) -> None:
+        if event.key in PASS_THROUGH:
+            return
         event.stop()
         event.prevent_default()
         if event.key == LEAVE:

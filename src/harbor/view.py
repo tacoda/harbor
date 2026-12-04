@@ -1,69 +1,30 @@
-"""What the screens show: workspaces as spaces, picks inside them, and their labels."""
+"""What the screens show: picks (a sandbox, or an agent in one) and their labels."""
 
 from dataclasses import dataclass
 
 from rich.text import Text
 
-from harbor.config import Workspace
-from harbor.core import Agent, Backend, Box
-from harbor.local import DEFAULT_KEY, list_repos
+from harbor.core import Agent, Box, Line
 
-STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "warm": "green",
-               "error": "red"}
-
-@dataclass(frozen=True)
-class Space:
-    """A workspace as the app sees it: connected, or the reason it is not."""
-
-    name: str
-    title: str
-    backend: Backend | None
-    error: str = ""
-    workspace: Workspace | None = None
-
-    @classmethod
-    def of(cls, workspace: Workspace) -> "Space":
-        try:
-            return cls(workspace.name, workspace.title, workspace.connect(), workspace=workspace)
-        except ValueError as error:
-            return cls(workspace.name, workspace.title, None, str(error), workspace)
-
-    @property
-    def key(self) -> str:
-        return self.workspace.key if self.workspace else DEFAULT_KEY
-
-    def repos(self) -> list[str]:
-        if not self.workspace:
-            return []
-        return list_repos(self.workspace.repo_owners, self.workspace.gh_user)
+LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow")}
+STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "error": "red"}
 
 
 @dataclass(frozen=True)
 class Pick:
-    """What is in view: a workspace, a box in it, or an agent in that box."""
+    """A sandbox, or one agent in it."""
 
-    space: Space
-    box: Box | None = None
+    box: Box
     agent: Agent | None = None
 
     @property
-    def key(self) -> tuple[str, str | None, str | None]:
-        return (self.space.name, self.box and self.box.id, self.agent and self.agent.id)
-
-    @property
-    def path(self) -> tuple[str, ...]:
-        return tuple(part for part in self.key if part)
+    def key(self) -> tuple[str, str | None]:
+        return (self.box.id, self.agent and self.agent.id)
 
     @property
     def shell(self) -> bool:
         """A sandbox row (not an agent) that is up, so `ssh` can reach it."""
-        return self.agent is None and bool(self.box and self.box.live)
-
-
-def space_label(space: Space) -> Text:
-    if space.error:
-        return Text.assemble(("▲ ", "red"), (space.title, "bold"), (f"  {space.error}", "red"))
-    return Text.assemble(("◆ ", "magenta"), (space.title, "bold"))
+        return self.agent is None and self.box.live
 
 
 def box_label(box: Box) -> Text:
@@ -78,11 +39,22 @@ def agent_label(agent: Agent) -> Text:
 
 
 def picks(fleet) -> list[Pick]:
-    """Every workspace, sandbox, and agent in the fleet, in display order."""
+    """Every sandbox, each followed by its agents. `fleet` is [(box, [agent])]."""
     found = []
-    for space, boxes in fleet:
-        found.append(Pick(space))
-        for box, agents in boxes:
-            found.append(Pick(space, box))
-            found += [Pick(space, box, agent) for agent in agents]
+    for box, agents in fleet:
+        found.append(Pick(box))
+        found += [Pick(box, agent) for agent in agents]
     return found
+
+
+def search_text(pick: Pick) -> str:
+    if pick.agent:
+        harness = pick.agent.harness or "agent"
+        return f"agent {harness}: {pick.agent.preview} · {pick.box.name}"
+    return f"sandbox {pick.box.name} · {pick.box.state}"
+
+
+def render_line(line: Line) -> Text:
+    if line.kind in LINE_STYLE:
+        return Text.assemble(LINE_STYLE[line.kind], line.text)
+    return Text(line.text, style="dim" if line.kind == "info" else "")

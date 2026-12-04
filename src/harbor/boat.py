@@ -1,15 +1,20 @@
-"""The Boat backend: Boat sandboxes, with Boat conversations as agents."""
+"""Harbor's one seam with Boat: sandboxes, and Boat conversations as agents.
+
+Everything here turns Boat's SDK models into Harbor's small types (Box, Agent,
+Line), so the app and its tests never touch the SDK.
+"""
 
 import base64
 import time
+from collections.abc import Iterator
+from dataclasses import replace
 
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
-from boat_sdk.boat_helpers import exec_command
+from boat_sdk.boat_helpers import exec_command, stream_events
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.create_sandbox_request_files_inner import CreateSandboxRequestFilesInner
-from boat_sdk.models.fork_request import ForkRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
@@ -17,7 +22,7 @@ from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Box, GitIdentity, Line, Order, SshTarget
+from harbor.core import Agent, Box, GitIdentity, Line, Order, SshTarget, Update
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
@@ -25,9 +30,9 @@ SETUP_TIMEOUT_SECONDS = 600
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
+STREAM_WINDOW_SECONDS = 60  # reconnect this often, so a reader can stop
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
-WORKSPACE_LABEL = "harbor/workspace"
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -39,11 +44,9 @@ def file_entry(path: str, data: bytes) -> CreateSandboxRequestFilesInner:
         return CreateSandboxRequestFilesInner(path=path, content=content, encoding="base64")
 
 
-def create_request(order: Order, labels: dict[str, str] | None,
-                   identity: GitIdentity | None = None) -> CreateSandboxRequest:
+def create_request(order: Order, identity: GitIdentity | None = None) -> CreateSandboxRequest:
     return CreateSandboxRequest(
         name=order.name or None,
-        labels=labels,
         setup_script=order.prepare_command(identity),
         var_from=order.snapshot or None,
         env=order.env or None,
@@ -86,23 +89,58 @@ def to_line(event: SandboxEvent) -> Line:
     return Line("info", event.type)
 
 
+def event_cursor(event: SandboxEvent) -> str | None:
+    """Where the live stream picks up after this event (Boat's cursor format)."""
+    if event.timestamp is None or event.id is None:
+        return None
+    raw = f"{event.timestamp}:{event.id}".encode()
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def frame_update(frame: dict) -> Update | None:
+    """A stream frame as a transcript update. Text deltas grow their message."""
+    if frame.get("type") == "text_delta":
+        text = Line("response", frame.get("text") or "")
+        return Update(f"msg:{frame.get('messageId')}", text, append=True)
+    if frame.get("type") != "event":
+        return None
+    line = to_line(SandboxEvent.from_dict(frame["event"]))
+    if line.kind == "response" and frame.get("streamedMessageIds"):
+        return None  # its text already arrived as deltas
+    return Update(f"ev:{frame['event'].get('id')}", line)
+
+
+class Queued:
+    """Boat sends a prompt twice: queued (id `qp-...`), then with its real id.
+
+    This drops the queued line when the real one arrives, so each prompt shows once.
+    """
+
+    def __init__(self):
+        self.keys: dict[str, str] = {}  # prompt text -> key of its queued line
+
+    def __call__(self, update: Update | None) -> Update | None:
+        if not (update and update.line.kind == "prompt"):
+            return update
+        if update.key.startswith("ev:qp-"):
+            self.keys[update.line.text] = update.key
+            return update
+        queued = self.keys.pop(update.line.text, None)
+        return replace(update, drop=(queued,)) if queued else update
+
+
 class Boat:
-    name = "boat"
     providers = PROVIDERS
 
-    def __init__(self, api: BoatApi, workspace: str | None = None,
-                 identity: GitIdentity | None = None):
-        """With a workspace, Boat sees and makes only sandboxes labeled with it."""
+    def __init__(self, api: BoatApi, identity: GitIdentity | None = None):
         self.api = api
-        self.identity = identity
-        self.labels = {WORKSPACE_LABEL: workspace} if workspace else None
-        self.filter = [f"{WORKSPACE_LABEL}={workspace}"] if workspace else None
+        self.identity = identity  # set on every sandbox before an agent starts
 
     @classmethod
-    def connect(cls, token: str, base_url: str | None, workspace: str | None,
+    def connect(cls, token: str, base_url: str | None,
                 identity: GitIdentity | None = None) -> "Boat":
         config = Configuration(host=base_url or DEFAULT_URL, access_token=token)
-        return cls(BoatApi(ApiClient(config)), workspace, identity)
+        return cls(BoatApi(ApiClient(config)), identity)
 
     def check(self, order: Order) -> None:
         PromptRequest(provider=order.provider, prompt="check")  # rejects an unknown provider
@@ -110,10 +148,10 @@ class Boat:
     # Sandboxes
 
     def boxes(self) -> list[Box]:
-        return [to_box(s) for s in self.api.sandboxes(label=self.filter).sandboxes]
+        return [to_box(s) for s in self.api.sandboxes().sandboxes]
 
     def create(self, name: str) -> None:
-        self.api.create(create_sandbox_request=CreateSandboxRequest(name=name, labels=self.labels))
+        self.api.create(create_sandbox_request=CreateSandboxRequest(name=name))
 
     def stop(self, sandbox_id: str) -> None:
         self.api.stop(sandbox_id)
@@ -122,8 +160,7 @@ class Boat:
         self.api.resume(sandbox_id)
 
     def fork(self, sandbox_id: str) -> None:
-        # A fork never inherits labels, so it would leave the workspace without this.
-        self.api.fork(sandbox_id, fork_request=ForkRequest(labels=self.labels))
+        self.api.fork(sandbox_id)
 
     def rename(self, sandbox_id: str, name: str) -> None:
         self.api.update(sandbox_id, UpdateSandboxRequest(name=name))
@@ -151,6 +188,22 @@ class Boat:
         page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
         return [to_line(e) for e in reversed(page.events)]
 
+    def stream(self, sandbox_id: str, agent_id: str) -> Iterator[Update | None]:
+        page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
+        past, once = list(reversed(page.events)), Queued()
+        for event in past:
+            yield once(Update(f"ev:{event.id}", to_line(event)))
+        cursor = event_cursor(past[-1]) if past else None
+        while True:
+            try:
+                for frame in stream_events(self.api, sandbox_id, conversation=agent_id,
+                                           cursor=cursor, timeout_seconds=STREAM_WINDOW_SECONDS):
+                    cursor = frame.get("cursor") or cursor
+                    yield once(frame_update(frame))
+            except TimeoutError:
+                pass
+            yield None
+
     def new_agent(self, sandbox_id: str, order: Order) -> str | None:
         request = PromptRequest(
             provider=order.provider, model=order.model or None, prompt=order.task(), new=True)
@@ -169,13 +222,13 @@ class Boat:
         """A sandbox by id (`bx_...`) or by exact name."""
         if ref.startswith("bx_"):
             return self.api.get(ref).sandbox
-        matches = [s for s in self.api.sandboxes(name=ref, label=self.filter).sandboxes if s.name == ref]
+        matches = [s for s in self.api.sandboxes(name=ref).sandboxes if s.name == ref]
         if len(matches) != 1:
             raise ValueError(f"{len(matches)} sandboxes are named {ref!r}. Use the id.")
         return matches[0]
 
     def _into_new(self, order: Order) -> str:
-        request = create_request(order, self.labels, self.identity)
+        request = create_request(order, self.identity)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
         if request.setup_script:

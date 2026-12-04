@@ -1,4 +1,4 @@
-"""Search in the command palette (ctrl+p or /): workspaces, sandboxes, agents, shells.
+"""Search in the command palette (ctrl+p or /): sandboxes, agents, and shells.
 
 The palette reads the app's last refresh, so search never waits on the network.
 """

@@ -5,11 +5,10 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, create_request
-from harbor.core import Agent, GitIdentity, Line, Order, parse_repo
+from harbor.boat import Boat, Queued, create_request, frame_update
+from harbor.core import Agent, GitIdentity, Line, Order, Transcript, Update, parse_repo
 
 ID = "bx_23456789"
-LABEL = ["harbor/workspace=app"]
 
 
 def fake_api():
@@ -52,25 +51,6 @@ def test_check_rejects_an_unknown_provider():
         Boat(fake_api()).check(Order(prompt="x", provider="gpt"))
 
 
-def test_workspace_scopes_listing_creating_and_forking():
-    api = fake_api()
-    api.sandboxes.return_value.sandboxes = []
-    boat = Boat(api, workspace="app")
-    boat.boxes()
-    boat.create("web")
-    boat.fork(ID)
-    assert api.sandboxes.call_args.kwargs["label"] == LABEL
-    assert api.create.call_args.kwargs["create_sandbox_request"].labels == {"harbor/workspace": "app"}
-    assert api.fork.call_args.kwargs["fork_request"].labels == {"harbor/workspace": "app"}
-
-
-def test_without_a_workspace_nothing_is_filtered():
-    api = fake_api()
-    api.sandboxes.return_value.sandboxes = []
-    Boat(api).boxes()
-    assert api.sandboxes.call_args.kwargs["label"] is None
-
-
 def test_parse_repo_accepts_owner_name_and_urls():
     assert parse_repo("tacoda/harbor") == "tacoda/harbor"
     assert parse_repo("https://github.com/tacoda/harbor.git") == "tacoda/harbor"
@@ -82,12 +62,11 @@ def test_order_without_repo_has_a_plain_task():
     assert Order(prompt="hi", provider="codex").task() == "hi"
 
 
-def test_create_request_carries_snapshot_env_files_and_labels():
+def test_create_request_carries_snapshot_env_and_files():
     order = Order(prompt="x", provider="codex", snapshot="base", env={"A": "1"},
                   files={"/home/user/a.txt": b"hi", "/tmp/b.bin": b"\xff\x00"})
-    request = create_request(order, {"harbor/workspace": "app"})
+    request = create_request(order)
     assert (request.var_from, request.env, request.setup_script) == ("base", {"A": "1"}, None)
-    assert request.labels == {"harbor/workspace": "app"}
     text, binary = request.files
     assert (text.content, text.encoding) == ("hi", "utf8")
     assert (binary.content, binary.encoding) == ("/wA=", "base64")
@@ -165,10 +144,29 @@ def test_ssh_authorizes_the_key_and_reads_the_endpoint():
 
 def test_git_identity_runs_before_the_agent_on_new_and_existing_boxes():
     identity = GitIdentity("Ian Johnson", "tacoda@hey.com")
-    request = create_request(Order(prompt="x", provider="pi", repo="a/b"), None, identity)
+    request = create_request(Order(prompt="x", provider="pi", repo="a/b"), identity)
     assert request.setup_script.startswith("git config --global user.name 'Ian Johnson'")
     assert request.setup_script.endswith("git clone https://github.com/a/b.git ~/b")
 
     api = stub_live_api(state="running")
     Boat(api, identity=identity).dispatch(Order(prompt="go", provider="pi", sandbox="web"))
     assert api.command.call_args.args[1].command.startswith("git config --global")
+
+
+def test_a_prompt_shows_once_when_boat_sends_it_queued_then_real():
+    once, transcript = Queued(), Transcript()
+    for update in [Update("ev:qp-1", Line("prompt", "go")),
+                   Update("ev:p-1", Line("prompt", "go")),
+                   Update("msg:m", Line("response", "ok"), append=True)]:
+        transcript.apply(once(update))
+    assert transcript.lines() == [Line("prompt", "go"), Line("response", "ok")]
+
+
+def test_stream_frames_become_updates():
+    delta = {"type": "text_delta", "messageId": "m", "text": "hi"}
+    assert frame_update(delta) == Update("msg:m", Line("response", "hi"), append=True)
+    streamed = {"type": "event", "streamedMessageIds": ["m"],
+                "event": {"id": "e", "type": "response", "data": {"content": "hi"}}}
+    assert frame_update(streamed) is None  # already shown from the deltas
+    prompt = {"type": "event", "event": {"id": "e2", "type": "prompt", "data": {"prompt": "go"}}}
+    assert frame_update(prompt) == Update("ev:e2", Line("prompt", "go"))

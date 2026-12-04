@@ -1,22 +1,30 @@
 from inspect import iscoroutinefunction
 
-from textual.widgets import RichLog, Select, Static
+from textual.widgets import Input, RichLog, Select, Static
 
-from harbor.app import Harbor, Space, picks
-from harbor.core import Agent, Box, Line, Order, SshTarget
+from harbor.agent_pane import AgentPane
+from harbor.app import Harbor
+from harbor.config import Settings
+from harbor.console import Console
+from harbor.core import Agent, Box, Line, Order, SshTarget, Update
 from harbor.dashboard import Dashboard
+from harbor.panes import Panes
 
 BOX = "bx_23456789"
 OFF = "bx_abcdefgh"
 AGENT = "c0a8f6c2-0000-4000-8000-000000000001"
+RUNNING = Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)
+BASH = ["bash", "--norc", "--noprofile", "-i"]
 
 
-class FakeBackend:
-    """Same methods as a real backend. Records every call."""
+class FakeBoat:
+    """Same methods as harbor.boat.Boat. Records every call that changes something."""
 
-    def __init__(self, providers=("claude", "codex", "kimi", "pi")):
+    providers = ["claude", "codex", "kimi", "pi"]
+
+    def __init__(self, agent=RUNNING):
         self.calls = []
-        self.providers = list(providers)
+        self.agent = agent
 
     def __getattr__(self, name):
         def record(*args):
@@ -27,188 +35,203 @@ class FakeBackend:
         return [Box(BOX, "web", "ready", live=True), Box(OFF, "old", "archived", live=False)]
 
     def agents(self, box_id):
-        self.calls.append(("agents", box_id))
-        return [Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)]
+        return [self.agent]
 
-    def events(self, box_id, agent_id):
-        return [Line("prompt", "fix tests"), Line("response", "done")]
+    def stream(self, box_id, agent_id):
+        yield Update("ev:1", Line("prompt", "fix tests"))
+        yield Update("msg:1", Line("response", "do"), append=True)
+        yield Update("msg:1", Line("response", "ne"), append=True)
 
 
-async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None, repos=None):
-    backend = FakeBackend()
-    app = Harbor(spaces or [Space("tacoda", "tacoda (tacoda · boat)", backend)], poll_seconds=999)
-    app.load_repos = lambda: app.repos.update({"tacoda": repos or []})  # no gh in tests
+async def run(steps, inspect=lambda app: None, boat=None, repos=None):
+    boat = boat or FakeBoat()
+    app = Harbor(boat, Settings(), poll_seconds=999)
+    app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
-        app.select(picks(app.fleet)[cursor_down])  # 0: workspace, 1: box, 2: agent
-        for key in keys:
-            if iscoroutinefunction(key):
-                await key(app, pilot)
-            elif callable(key):
-                key(app)
-            elif isinstance(key, tuple):
-                await pilot.press(*key)
+        for step in steps:
+            if iscoroutinefunction(step):
+                await step(app, pilot)
+            elif callable(step):
+                step(app)
+            elif isinstance(step, tuple):
+                await pilot.press(*step)
             else:
-                await pilot.press(key)
+                await pilot.press(step)
             await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
-        return backend, inspect(app)
+        return boat, inspect(app)
 
 
-def provider(name):
-    """A step that picks a provider in the open form."""
-    def pick(app):
-        app.screen.query_one("#provider", Select).value = name
-    return pick
+def row(index):
+    """Highlight a row in the sandbox list: 0 web, 1 its agent, 2 old."""
+    async def step(app, pilot):
+        app.query_one("#sandboxes").focus()
+        app.query_one("#sandboxes").highlighted = index
+        await pilot.pause()
+    return step
 
 
-def acted(backend):
-    return [c for c in backend.calls if c[0] != "agents"]
+def choose(field, value):
+    """Set a Select in the open form."""
+    def step(app):
+        app.screen.query_one(f"#{field}", Select).value = value
+    return step
 
 
-TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
-# On `d` with a running sandbox: repo -> sandbox -> name -> provider -> model
-TO_MODEL_NEW = ["tab", "tab", "tab", "tab"]
-
-
-def log_text(app):
-    return "\n".join(line.text for line in app.query_one(RichLog).lines)
+def acted(boat):
+    return boat.calls
 
 
 def cards(app):
     return [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(4)]
 
 
-async def test_a_workspace_shows_its_dashboard():
-    _, (shown, numbers, running) = await run([], cursor_down=0, inspect=lambda app: (
-        app.query_one("#dashboard").display, cards(app), app.query_one(Dashboard).rows["sandboxes"]))
-    assert shown and numbers == ["1 / 2", "1", "0", "n/a"]
-    assert [p.key for p in running] == [("tacoda", BOX, None), ("tacoda", BOX, AGENT),
-                                        ("tacoda", OFF, None)]
+def log_text(app):
+    return "\n".join(line.text for line in app.query_one(AgentPane).query_one(RichLog).lines)
 
 
-async def test_enter_on_a_dashboard_row_makes_it_current():
-    _, (key, board) = await run([highlight(1), "enter"], cursor_down=0, inspect=lambda app: (
-        app.current.key, app.query_one("#dashboard").display))
-    assert key == ("tacoda", BOX, AGENT) and not board
+async def test_home_is_the_dashboard_with_every_sandbox():
+    _, (numbers, keys) = await run([], inspect=lambda app: (
+        cards(app), [p.key for p in app.query_one(Dashboard).rows["sandboxes"]]))
+    assert numbers == ["1 / 2", "1", "0", "n/a"]
+    assert keys == [(BOX, None), (BOX, AGENT), (OFF, None)]
 
 
-async def test_escape_steps_back_to_the_workspace():
-    _, key = await run(["escape", "escape"], cursor_down=2, inspect=lambda app: app.current.key)
-    assert key == ("tacoda", None, None)
+async def test_keys_act_on_the_highlighted_row():
+    boat, target = await run([row(0), "s", row(2), "r", "f"], inspect=lambda app: app.target.key)
+    assert acted(boat) == [("stop", BOX), ("resume", OFF), ("fork", OFF)]
+    assert target == (OFF, None)
 
 
-async def test_the_first_workspace_is_current_at_start():
-    _, name = await run([], cursor_down=0, inspect=lambda app: app.current.space.name)
-    assert name == "tacoda"
+async def test_box_keys_need_a_highlighted_row():
+    boat, _ = await run(["s", "a"])
+    assert acted(boat) == []
 
 
-async def test_lifecycle_keys_act_on_the_selected_sandbox():
-    backend, _ = await run(["s", "r", "f"])
-    assert acted(backend) == [("stop", BOX), ("resume", BOX), ("fork", BOX)]
-
-
-async def test_new_sandbox_from_the_workspace_row():
-    backend, _ = await run(["n", tuple("api"), "enter"], cursor_down=0)
-    assert acted(backend) == [("create", "api")]
-
-
-async def test_escape_cancels_the_question():
-    backend, _ = await run(["n", tuple("api"), "escape"])
-    assert acted(backend) == []
+async def test_new_sandbox_asks_for_a_name_and_escape_cancels():
+    boat, _ = await run(["n", tuple("api"), "enter", "n", tuple("x"), "escape"])
+    assert acted(boat) == [("create", "api")]
 
 
 async def test_delete_needs_the_exact_id():
-    backend, _ = await run(["x", tuple("nope"), "enter"])
-    assert acted(backend) == []
-    backend, _ = await run(["x", tuple(BOX), "enter"])
-    assert acted(backend) == [("delete", BOX)]
+    boat, _ = await run([row(0), "x", tuple("nope"), "enter", "x", tuple(BOX), "enter"])
+    assert acted(boat) == [("delete", BOX)]
 
 
-async def test_box_keys_need_a_box():
-    backend, _ = await run(["s", "a"], cursor_down=0)
-    assert acted(backend) == []
+TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
+
+
+async def test_agent_form_runs_a_task_on_the_highlighted_sandbox():
+    boat, _ = await run([row(0), "a", choose("provider", "codex"), tuple("tacoda/harbor"),
+                         "tab", "tab", tuple("gpt-5"), "tab", tuple("go"), "enter"])
+    assert acted(boat) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
+                                              repo="tacoda/harbor", sandbox=BOX))]
 
 
 async def test_agent_form_needs_a_provider():
-    backend, _ = await run(["a", *TO_PROMPT, tuple("hi"), "enter"])
-    assert acted(backend) == []
+    boat, _ = await run([row(0), "a", *TO_PROMPT, tuple("hi"), "enter"])
+    assert acted(boat) == []
 
 
-async def test_agent_form_runs_task_on_repo_in_selected_sandbox():
-    backend, _ = await run(["a", provider("codex"), tuple("tacoda/harbor"), "tab", "tab",
-                            tuple("gpt-5"), "tab", tuple("go"), "enter"])
-    assert acted(backend) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
-                                                 repo="tacoda/harbor", sandbox=BOX))]
+async def test_repo_comes_from_the_gh_list():
+    boat, _ = await run([row(0), "a", choose("repo", "tacoda/kiln"), choose("provider", "pi"),
+                         *TO_PROMPT, tuple("go"), "enter"], repos=["tacoda/harbor", "tacoda/kiln"])
+    assert acted(boat)[0][1].repo == "tacoda/kiln"
 
 
-async def test_dispatch_sends_repo_provider_model_and_prompt():
-    backend, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), *TO_MODEL_NEW,
-                            tuple("gpt-5"), "tab", tuple("fix it"), "enter"], cursor_down=0)
-    assert acted(backend) == [("dispatch", Order(prompt="fix it", provider="codex",
-                                                 model="gpt-5", repo="tacoda/harbor"))]
+async def test_agent_form_rejects_a_bad_repo():
+    boat, _ = await run([row(0), "a", choose("provider", "pi"), tuple("not a repo"), *TO_PROMPT,
+                         tuple("go"), "enter"])
+    assert acted(boat) == []
 
 
-async def test_dispatch_remembers_provider_and_model():
-    backend, _ = await run(["d", provider("kimi"), *TO_MODEL_NEW, tuple("m1"), "tab",
-                            tuple("one"), "enter", "a", *TO_PROMPT, tuple("two"), "enter"])
-    assert acted(backend)[-1] == ("dispatch", Order(prompt="two", provider="kimi", model="m1",
-                                                    sandbox=BOX))
+async def test_agent_keys_act_on_the_highlighted_agent():
+    boat, _ = await run([row(0), "i", row(1), "i", "p", tuple("go"), "enter",
+                         "t", tuple("stop"), "enter"])
+    assert acted(boat) == [("interrupt", BOX, AGENT), ("prompt", BOX, RUNNING, "go"),
+                           ("steer", BOX, AGENT, "stop")]
 
 
-async def test_dispatch_rejects_a_bad_repo():
-    backend, _ = await run(["d", provider("pi"), tuple("not a repo"), *TO_MODEL_NEW, "tab",
-                            tuple("go"), "enter"])
-    assert acted(backend) == []
+async def test_enter_on_an_agent_opens_a_streaming_pane():
+    _, (shown, text) = await run([row(1), "enter"], inspect=lambda app: (
+        app.query_one(Panes).display, log_text(app)))
+    assert shown and text == "› fix tests\ndone"
 
 
-async def test_agent_keys_need_an_agent_selected():
-    backend, _ = await run(["i"])
-    assert acted(backend) == []
+async def test_agent_pane_steers_a_running_agent_and_prompts_an_idle_one():
+    async def say(app, pilot):
+        await pilot.press(*"more", "enter")
+    boat, _ = await run([row(1), "enter", say])
+    assert acted(boat) == [("steer", BOX, AGENT, "more")]
+    idle = Agent(AGENT, "codex", None, running=False)
+    boat, _ = await run([row(1), "enter", say], boat=FakeBoat(idle))
+    assert acted(boat) == [("prompt", BOX, idle, "more")]
 
 
-async def test_agent_keys_act_on_the_selected_agent():
-    backend, _ = await run(["i", "p", tuple("go"), "enter", "t", tuple("stop"), "enter"],
-                           cursor_down=2)
-    agent = Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)
-    assert acted(backend) == [("interrupt", BOX, AGENT), ("prompt", BOX, agent, "go"),
-                              ("steer", BOX, AGENT, "stop")]
+async def test_agent_pane_stop_and_close():
+    async def say(app, pilot):
+        await pilot.press(*"/stop", "enter")
+        await pilot.pause()
+        await pilot.press(*"/close", "enter")
+    boat, (shown, open_panes) = await run([row(1), "enter", say], inspect=lambda app: (
+        app.query_one(Panes).display, dict(app.query_one(Panes).open)))
+    assert acted(boat) == [("interrupt", BOX, AGENT)]
+    assert not shown and open_panes == {}
 
 
-async def test_selecting_an_agent_shows_its_events():
-    _, text = await run([], cursor_down=2, inspect=log_text)
-    assert "fix tests" in text and "done" in text
+def bash_for_ssh(monkeypatch):
+    monkeypatch.setattr(Harbor, "_ssh_argv", lambda self, pick: BASH)
 
 
-def repo(name):
-    """A step that picks a repo in the open form's gh list."""
-    def pick(app):
-        app.screen.query_one("#repo", Select).value = name
-    return pick
+async def test_enter_on_a_sandbox_opens_a_shell_that_survives_going_home(monkeypatch):
+    bash_for_ssh(monkeypatch)
+
+    async def check(app, pilot):
+        await pilot.pause(0.5)
+        app.seen = [app.query_one(Panes).display, isinstance(app.focused, Console)]
+        await pilot.press("ctrl+right_square_bracket")
+        await pilot.pause()
+        app.seen += [app.query_one(Panes).display, list(app.query_one(Panes).open)]
+        await pilot.press("w")
+        await pilot.pause()
+        app.seen.append(isinstance(app.focused, Console))
+    _, seen = await run([row(0), "enter", check], inspect=lambda app: app.seen)
+    assert seen == [True, True, False, [(BOX, None)], True]
 
 
-async def test_repo_comes_from_the_gh_list_when_there_is_one():
-    backend, _ = await run(["a", repo("tacoda/kiln"), provider("pi"), *TO_PROMPT, tuple("go"),
-                            "enter"], repos=["tacoda/harbor", "tacoda/kiln"])
-    assert acted(backend) == [("dispatch", Order(prompt="go", provider="pi", repo="tacoda/kiln",
-                                                 sandbox=BOX))]
+async def test_f2_moves_between_panes(monkeypatch):
+    bash_for_ssh(monkeypatch)
+
+    async def cycle(app, pilot):
+        await pilot.pause(0.5)
+        app.seen = [type(app.focused).__name__]
+        await pilot.press("f2")
+        await pilot.pause()
+        app.seen.append(type(app.focused).__name__)
+    _, seen = await run([row(1), "enter", "escape", row(0), "enter", cycle],
+                        inspect=lambda app: app.seen)
+    assert seen == ["Console", "Input"]
 
 
-async def test_c_opens_ssh_to_the_selected_box(monkeypatch):
+async def test_shell_authorizes_the_key_and_pins_the_host(monkeypatch):
     monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
     monkeypatch.setattr("harbor.app.pin", lambda target: True)
     attached = []
-    monkeypatch.setattr(Harbor, "_attach", lambda self, pick, argv: attached.append((pick, argv)))
-    backend = FakeBackend()
-    backend.ssh = lambda box_id, key: (backend.calls.append(("ssh", box_id, key)) or
-                                       SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
-    space = Space("tacoda", "t", backend)
-    await run(["c"], spaces=[space])
-    assert backend.calls[-1] == ("ssh", BOX, "ssh-ed25519 AAAA me")
-    argv = attached[0][1]
-    assert argv[-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in argv
+    monkeypatch.setattr(Harbor, "_attach_shell", lambda self, pick, argv: attached.append(argv))
+    boat = FakeBoat()
+    boat.ssh = lambda box_id, key: (boat.calls.append(("ssh", box_id, key)) or
+                                    SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
+    await run([row(0), "c"], boat=boat)
+    assert boat.calls == [("ssh", BOX, "ssh-ed25519 AAAA me")]
+    assert attached[0][-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in attached[0]
+
+
+async def test_shell_needs_a_running_sandbox():
+    boat, _ = await run([row(2), "c"])
+    assert acted(boat) == []
 
 
 async def find(app, pilot, query):
@@ -220,54 +243,28 @@ async def find(app, pilot, query):
     await pilot.pause()
 
 
-async def test_search_finds_a_sandbox_and_makes_it_current():
+async def test_search_highlights_a_sandbox():
     async def step(app, pilot):
         await find(app, pilot, "sandbox old")
-    _, key = await run([step], cursor_down=0, inspect=lambda app: app.current.key)
-    assert key == ("tacoda", OFF, None)
+    _, target = await run([step], inspect=lambda app: app.target.key)
+    assert target == (OFF, None)
 
 
-async def test_search_finds_an_agent_and_shows_its_output():
+async def test_search_opens_an_agent_pane():
     async def step(app, pilot):
         await find(app, pilot, "agent codex")
-    _, (key, text) = await run([step], cursor_down=0,
-                               inspect=lambda app: (app.current.key, log_text(app)))
-    assert key == ("tacoda", BOX, AGENT) and "done" in text
+    _, (shown, focused) = await run([step], inspect=lambda app: (
+        app.query_one(Panes).display, isinstance(app.focused, Input)))
+    assert shown and focused
 
 
-async def test_search_offers_shells_only_for_live_sandboxes():
+async def test_search_offers_shells_only_for_running_sandboxes():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
-    assert "shell web · tacoda" in texts
-    assert not any(text.startswith("shell old") for text in texts)
+    assert "shell web" in texts and "shell old" not in texts
 
 
-def highlight(index):
-    """A step that highlights a row in the dashboard's sandbox list."""
-    async def step(app, pilot):
-        app.query_one("#sandboxes").focus()
-        await pilot.pause()
-        app.query_one("#sandboxes").highlighted = index
-        await pilot.pause()
-    return step
-
-
-async def test_keys_act_on_the_highlighted_dashboard_row():
-    backend, (view, target) = await run([highlight(0), "s", highlight(2), "r"], cursor_down=0,
-                                        inspect=lambda app: (app.view, app.target.key))
-    assert acted(backend) == [("stop", BOX), ("resume", OFF)]
-    assert view == "board" and target == ("tacoda", OFF, None)
-
-
-async def test_shell_opens_inside_the_tui_and_survives_leaving_it(monkeypatch):
-    monkeypatch.setattr(Harbor, "_ssh_argv", staticmethod(
-        lambda pick: ["bash", "--norc", "--noprofile", "-i"]))
-
-    async def check(app, pilot):
-        await pilot.pause(0.5)
-        app.seen = [app.view, list(app.consoles)]
-        await pilot.press("ctrl+right_square_bracket")
-        await pilot.pause()
-        app.seen += [app.view, list(app.consoles)]
-    _, seen = await run([highlight(0), "c", check], cursor_down=0,
-                              inspect=lambda app: app.seen)
-    assert seen == ["console", [BOX], "board", [BOX]]
+async def test_f8_interrupts_and_f4_disconnects_without_stopping_the_agent():
+    boat, (shown, open_panes) = await run([row(1), "enter", "f8", "f4"], inspect=lambda app: (
+        app.query_one(Panes).display, dict(app.query_one(Panes).open)))
+    assert acted(boat) == [("interrupt", BOX, AGENT)]  # f4 sent nothing to Boat
+    assert not shown and open_panes == {}

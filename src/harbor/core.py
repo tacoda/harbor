@@ -1,22 +1,16 @@
-"""What Harbor means by a box, an agent, and an order, whatever the backend.
+"""Harbor's own small types: a box (a Boat sandbox), an agent in it, and an order.
 
-A box is a sandbox (Boat) or a sprite (Sprites). An agent is one coding agent
-working in a box. Backends turn their own API objects into these types, so the
-app and the CLI never see a vendor model.
+The Boat module turns SDK models into these, so the app and the CLI never see
+a vendor model.
 """
 
 import re
 import shlex
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
 
 # owner/name only: the value goes into a shell script.
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-
-
-class NotSupported(Exception):
-    """The backend has no such operation. The message says what to do instead."""
 
 
 def parse_repo(text: str) -> str:
@@ -29,7 +23,7 @@ def parse_repo(text: str) -> str:
 
 @dataclass(frozen=True)
 class GitIdentity:
-    """Who commits on a box: the user.name and user.email of a workspace's git profile."""
+    """Who commits on a box: the user.name and user.email of a git profile."""
 
     name: str
     email: str
@@ -79,6 +73,35 @@ class Line:
 
 
 @dataclass(frozen=True)
+class Update:
+    """One change to a transcript: a new or changed line, or more text for a line."""
+
+    key: str  # the same key replaces (or, with append, extends) the same line
+    line: Line
+    append: bool = False
+    drop: tuple[str, ...] = ()  # lines this one supersedes
+
+
+class Transcript:
+    """An agent's conversation as it streams in, in arrival order."""
+
+    def __init__(self):
+        self.entries: dict[str, Line] = {}
+
+    def apply(self, update: Update) -> None:
+        for key in update.drop:
+            self.entries.pop(key, None)
+        old = self.entries.get(update.key)
+        if update.append and old:
+            self.entries[update.key] = Line(old.kind, old.text + update.line.text)
+        else:
+            self.entries[update.key] = update.line
+
+    def lines(self) -> list[Line]:
+        return list(self.entries.values())
+
+
+@dataclass(frozen=True)
 class Order:
     """Do this task, on this repo, in this box, with this provider and model."""
 
@@ -87,7 +110,6 @@ class Order:
     model: str = ""
     repo: str = ""
     sandbox: str = ""  # existing box id or name; blank creates a new one
-    workspace: str = ""  # which workspace runs it; blank when there is only one
     name: str = ""
     snapshot: str = ""  # Boat saved snapshot name, id, or share code to start from
     env: dict[str, str] = field(default_factory=dict)
@@ -113,25 +135,3 @@ class Order:
         if not self.repo:
             return self.prompt
         return f"The repository {self.repo} is cloned at {self.folder}. Work there.\n\n{self.prompt}"
-
-
-class Backend(Protocol):
-    name: str
-    providers: list[str]
-
-    def check(self, order: Order) -> None: ...
-    def boxes(self) -> list[Box]: ...
-    def create(self, name: str) -> None: ...
-    def stop(self, box_id: str) -> None: ...
-    def resume(self, box_id: str) -> None: ...
-    def fork(self, box_id: str) -> None: ...
-    def rename(self, box_id: str, name: str) -> None: ...
-    def delete(self, box_id: str) -> None: ...
-    def desktop_url(self, box_id: str) -> str | None: ...
-    def agents(self, box_id: str) -> list[Agent]: ...
-    def events(self, box_id: str, agent_id: str) -> list[Line]: ...
-    def dispatch(self, order: Order) -> tuple[str, str | None]: ...
-    def prompt(self, box_id: str, agent: Agent, text: str) -> None: ...
-    def steer(self, box_id: str, agent_id: str, text: str) -> None: ...
-    def interrupt(self, box_id: str, agent_id: str) -> None: ...
-    def ssh(self, box_id: str, public_key: str) -> SshTarget: ...
