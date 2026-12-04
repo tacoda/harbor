@@ -6,7 +6,9 @@ from rich.text import Text
 
 from harbor.core import Agent, Box, Line
 
-LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow")}
+LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow"),
+              "error": ("› ", "bold red")}
+TEXT_STYLE = {"info": "dim", "tool": "dim cyan", "error": "red"}
 STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "error": "red"}
 
 
@@ -56,5 +58,5 @@ def search_text(pick: Pick) -> str:
 
 def render_line(line: Line) -> Text:
     if line.kind in LINE_STYLE:
-        return Text.assemble(LINE_STYLE[line.kind], line.text)
-    return Text(line.text, style="dim" if line.kind == "info" else "")
+        return Text.assemble(LINE_STYLE[line.kind], (line.text, TEXT_STYLE.get(line.kind, "")))
+    return Text(line.text, style=TEXT_STYLE.get(line.kind, ""))

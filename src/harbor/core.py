@@ -6,7 +6,7 @@ a vendor model.
 
 import re
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 # owner/name only: the value goes into a shell script.
@@ -103,17 +103,13 @@ class Transcript:
 
 @dataclass(frozen=True)
 class Order:
-    """Do this task, on this repo, in this box, with this provider and model."""
+    """Start an agent: this task, on this repo, in this boat, with this provider and model."""
 
     prompt: str
     provider: str
     model: str = ""
     repo: str = ""
-    sandbox: str = ""  # existing box id or name; blank creates a new one
-    name: str = ""
-    snapshot: str = ""  # Boat saved snapshot name, id, or share code to start from
-    env: dict[str, str] = field(default_factory=dict)
-    files: dict[str, bytes] = field(default_factory=dict)  # box path -> contents
+    boat: str = ""  # the boat (sandbox) id or name; start_agent needs one
 
     @property
     def folder(self) -> str:
@@ -134,4 +130,5 @@ class Order:
     def task(self) -> str:
         if not self.repo:
             return self.prompt
-        return f"The repository {self.repo} is cloned at {self.folder}. Work there.\n\n{self.prompt}"
+        # The user's words come first, so previews show the task, not this note.
+        return f"{self.prompt}\n\n(The repository {self.repo} is cloned at {self.folder}.)"

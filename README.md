@@ -46,8 +46,9 @@ own gh account when the list is empty.
 ## The dashboard
 
 Harbor opens on four numbers (sandboxes up, agents running, agents waiting on
-you, and cost this month), then two lists. **Sandboxes** has every sandbox with
-its agents under it. **Needs attention** has, most urgent first:
+you, and cost this month), then two lists. **Sandboxes** fills the width, with
+every sandbox and its agents under it, one line each. **Needs attention** sits
+below it, most urgent first:
 
 - sandboxes in error, with degraded health, or with a failed setup
 - sandboxes that stop by themselves within 15 minutes while an agent works
@@ -66,7 +67,8 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
 | `Enter` | Open a pane: a shell for a sandbox, the conversation for an agent |
 | `c` | Open a shell pane on the sandbox |
-| `s` / `r` / `f` | Stop, resume, or fork the sandbox |
+| `r` / `s` | Start or stop the sandbox |
+| `f` | Fork the sandbox |
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good. Type its id to confirm. |
 | `p` / `t` / `i` | Prompt, steer, or interrupt the agent |
@@ -94,7 +96,8 @@ public key on the sandbox, writes the host key Boat reports to
 pane. A stopped sandbox needs `r` first.
 
 **An agent pane** streams the conversation as the model writes it, from Boat's
-event stream. The box under it talks back:
+event stream. Tool calls show as `⚙ Read · /home/user/caml`, and a failed
+prompt shows why. The box under it talks back:
 
 | In an agent pane | What happens |
 |---|---|
@@ -104,23 +107,26 @@ event stream. The box under it talks back:
 
 ## The command line
 
-`harbor dispatch` starts agents without the TUI:
+`harbor agent` starts agents on boats without the TUI. Every order needs a
+boat (a sandbox id or name) and a provider:
 
 ```bash
-harbor dispatch --sandbox web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
-gh issue view 42 | harbor dispatch --sandbox web --repo tacoda/harbor --provider claude -
-harbor dispatch --orders sprint.toml --provider claude
+harbor agent --boat web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
+gh issue view 42 | harbor agent --boat web --repo tacoda/harbor --provider claude -
+harbor agent --orders sprint.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
-flags (`prompt` or `prompt_file`, `repo`, `sandbox`, `provider`, `model`).
-Flags act as defaults. Harbor checks every order before it starts anything,
-runs up to 8 at once, prints one line per order, and exits with 1 if any
-failed. Run `harbor dispatch --help` for every flag.
+flags (`prompt` or `prompt_file`, `boat`, `repo`, `provider`, `model`). Flags
+act as defaults. Harbor checks every order before it starts anything, starts a
+stopped boat first, runs up to 8 orders at once, prints one line per order, and
+exits with 1 if any failed.
 
 ## How the repo gets there
 
-Before an agent starts, Harbor runs the git identity commands and then
+Before an agent starts, Harbor puts your prompt first and a note about the
+clone after it, so previews show your words. Then it runs the git identity
+commands and
 `[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...` on the
 sandbox. A second task on the same repo reuses the folder. If the clone fails,
 you get the error and no agent starts.

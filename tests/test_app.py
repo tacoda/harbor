@@ -127,8 +127,8 @@ TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
 async def test_agent_form_runs_a_task_on_the_highlighted_sandbox():
     boat, _ = await run([row(0), "a", choose("provider", "codex"), tuple("tacoda/harbor"),
                          "tab", "tab", tuple("gpt-5"), "tab", tuple("go"), "enter"])
-    assert acted(boat) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
-                                              repo="tacoda/harbor", sandbox=BOX))]
+    assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
+                                              repo="tacoda/harbor", boat=BOX))]
 
 
 async def test_agent_form_needs_a_provider():

@@ -14,7 +14,6 @@ from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.boat_helpers import exec_command, stream_events
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
-from boat_sdk.models.create_sandbox_request_files_inner import CreateSandboxRequestFilesInner
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
@@ -26,7 +25,6 @@ from harbor.core import Agent, Box, GitIdentity, Line, Order, SshTarget, Update
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
-SETUP_TIMEOUT_SECONDS = 600
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
@@ -34,24 +32,6 @@ STREAM_WINDOW_SECONDS = 60  # reconnect this often, so a reader can stop
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
-
-
-def file_entry(path: str, data: bytes) -> CreateSandboxRequestFilesInner:
-    try:
-        return CreateSandboxRequestFilesInner(path=path, content=data.decode("utf-8"))
-    except UnicodeDecodeError:
-        content = base64.b64encode(data).decode("ascii")
-        return CreateSandboxRequestFilesInner(path=path, content=content, encoding="base64")
-
-
-def create_request(order: Order, identity: GitIdentity | None = None) -> CreateSandboxRequest:
-    return CreateSandboxRequest(
-        name=order.name or None,
-        setup_script=order.prepare_command(identity),
-        var_from=order.snapshot or None,
-        env=order.env or None,
-        files=[file_entry(path, data) for path, data in order.files.items()] or None,
-    )
 
 
 def issue(s: Sandbox) -> str | None:
@@ -78,15 +58,35 @@ def to_agent(c: Conversation) -> Agent:
                  last_active=c.last_prompt_at)
 
 
+TOOL_ARGS = ("command", "file_path", "path", "pattern", "url", "query")
+
+
+def tool_text(tool: dict) -> str:
+    """`Read /home/user/caml` for one tool call: its name and its main argument."""
+    use = tool.get("use") or {}
+    given = use.get("input") or {}
+    args = [str(given[name]) for name in TOOL_ARGS if name in given]
+    return " · ".join([use.get("name") or "tool", *args])[:160]
+
+
+def prompt_line(data: dict) -> Line:
+    if data.get("status") == "failed":
+        return Line("error", f"{data.get('prompt', '')}\n✗ failed: {data.get('error')}")
+    return Line("prompt", data.get("prompt", ""))
+
+
 def to_line(event: SandboxEvent) -> Line:
+    """One event as a transcript line. A response may be text, tool calls, or both."""
     data = event.data or {}
     if event.type == "prompt":
-        return Line("prompt", data.get("prompt", ""))
+        return prompt_line(data)
     if event.type == "steer":
         return Line("steer", data.get("message", ""))
-    if event.type == "response" and data.get("content"):
-        return Line("response", data["content"])
-    return Line("info", event.type)
+    if event.type != "response":
+        return Line("info", event.type)
+    parts = [data["content"]] if data.get("content") else []
+    parts += [f"⚙ {tool_text(tool)}" for tool in data.get("tools") or []]
+    return Line("response" if data.get("content") else "tool", "\n".join(parts) or "…")
 
 
 def event_cursor(event: SandboxEvent) -> str | None:
@@ -209,13 +209,15 @@ class Boat:
             provider=order.provider, model=order.model or None, prompt=order.task(), new=True)
         return self.api.prompt(sandbox_id, request).prompt_run.conversation_id
 
-    def dispatch(self, order: Order) -> tuple[str, str | None]:
-        """Do this task, on this repo, in this sandbox, with this provider and model.
+    def start_agent(self, order: Order) -> tuple[str, str | None]:
+        """Start an agent: this task, on this repo, in this boat, with this provider and model.
 
-        Uses the named sandbox (resuming it if stopped) or creates one. Blocks until
-        the agent starts. Returns the sandbox id and the agent's conversation id.
+        Starts the boat if it is stopped, sets the git identity, and clones the repo.
+        Blocks until the agent starts. Returns the boat id and the agent's id.
         """
-        sandbox_id = self._into_existing(order) if order.sandbox else self._into_new(order)
+        if not order.boat:
+            raise ValueError("An agent needs a boat. Create one first.")
+        sandbox_id = self._ready(order)
         return sandbox_id, self.new_agent(sandbox_id, order)
 
     def find(self, ref: str) -> Sandbox:
@@ -227,16 +229,8 @@ class Boat:
             raise ValueError(f"{len(matches)} sandboxes are named {ref!r}. Use the id.")
         return matches[0]
 
-    def _into_new(self, order: Order) -> str:
-        request = create_request(order, self.identity)
-        sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
-        self._wait_live(sandbox_id)
-        if request.setup_script:
-            self._wait_for_setup(sandbox_id)
-        return sandbox_id
-
-    def _into_existing(self, order: Order) -> str:
-        sandbox = self.find(order.sandbox)
+    def _ready(self, order: Order) -> str:
+        sandbox = self.find(order.boat)
         if sandbox.state not in LIVE:
             self.api.resume(sandbox.id)
         self._wait_live(sandbox.id)
@@ -261,17 +255,6 @@ class Boat:
         result = answer.actual_instance  # a oneOf: finished (CommandResponse) or only started
         if not getattr(result, "success", False):
             raise RuntimeError(f"Setup failed: {getattr(result, 'stderr', '')[-300:]}")
-
-    def _wait_for_setup(self, sandbox_id: str) -> None:
-        deadline = time.monotonic() + SETUP_TIMEOUT_SECONDS
-        while time.monotonic() < deadline:
-            sandbox = self.api.get(sandbox_id).sandbox
-            if sandbox.setup_status == "failed":
-                raise RuntimeError(f"Setup failed: {sandbox.setup_error}")
-            if sandbox.setup_status in ("done", None):
-                return
-            time.sleep(POLL_SECONDS)
-        raise TimeoutError(f"Setup still running after {SETUP_TIMEOUT_SECONDS}s")
 
     def prompt(self, sandbox_id: str, agent: Agent, text: str) -> None:
         request = PromptRequest(provider=agent.harness, prompt=text, conversation_id=agent.id)

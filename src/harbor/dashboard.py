@@ -79,6 +79,14 @@ def attention_rows(items: list[Pick], now: datetime) -> list[tuple[Text, Pick]]:
     return problems + stopping + finished + idle
 
 
+def one_line(text: Text) -> Text:
+    """A row never wraps: it ends in … where the panel ends."""
+    text = text.copy()
+    text.plain = text.plain.splitlines()[0] if text.plain else ""
+    text.no_wrap, text.overflow = True, "ellipsis"
+    return text
+
+
 class Dashboard(Vertical):
     class Picked(Message):
         """Enter on a row: open it."""
@@ -99,7 +107,7 @@ class Dashboard(Vertical):
             for index in range(4):
                 yield Static(classes="metric", id=f"metric-{index}")
         yield Static(id="target")
-        with Horizontal(id="panels"):
+        with Vertical(id="panels"):
             yield OptionList(id="sandboxes")
             yield OptionList(id="attention")
 
@@ -126,7 +134,8 @@ class Dashboard(Vertical):
         keep = old[panel.highlighted].key if panel.highlighted is not None and old else None
         panel.clear_options()
         self.rows[name] = [pick for _, pick in rows]
-        options = [Option(text) for text, _ in rows] or [Option(Text(empty, "dim"), disabled=True)]
+        options = [Option(one_line(text)) for text, _ in rows]
+        options = options or [Option(Text(empty, "dim"), disabled=True)]
         panel.add_options(options)
         keys = [pick.key for pick in self.rows[name]]
         if keep in keys:

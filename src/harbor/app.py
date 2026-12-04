@@ -68,7 +68,8 @@ class Harbor(App):
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
     #panels { height: 1fr; }
-    #sandboxes, #attention { width: 1fr; border: round $panel-lighten-2; }
+    #sandboxes { height: 2fr; border: round $panel-lighten-2; }
+    #attention { height: 1fr; border: round $panel-lighten-2; }
     #target { height: 1; padding: 0 1; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
@@ -81,7 +82,7 @@ class Harbor(App):
         Binding("a", "new_agent", "Agent"),
         Binding("n", "new_sandbox", "New"),
         Binding("s", "stop", "Stop"),
-        Binding("r", "resume", "Resume"),
+        Binding("r", "resume", "Start"),
         Binding("f", "fork", "Fork"),
         Binding("e", "rename", "Rename"),
         Binding("x", "delete", "Delete"),
@@ -323,7 +324,7 @@ class Harbor(App):
         def start(order: Order | None) -> None:
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model)
-                self._act("Agent started", self.boat.dispatch, replace(order, sandbox=p.box.id))
+                self._act("Agent started", self.boat.start_agent, replace(order, boat=p.box.id))
         form = AgentForm(f"New agent on {p.box.name}", self.last, self.boat.providers, self.repos)
         self.push_screen(form, start)
 

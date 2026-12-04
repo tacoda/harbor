@@ -5,7 +5,7 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, Queued, create_request, frame_update
+from harbor.boat import Boat, Queued, frame_update, to_line
 from harbor.core import Agent, GitIdentity, Line, Order, Transcript, Update, parse_repo
 
 ID = "bx_23456789"
@@ -62,39 +62,6 @@ def test_order_without_repo_has_a_plain_task():
     assert Order(prompt="hi", provider="codex").task() == "hi"
 
 
-def test_create_request_carries_snapshot_env_and_files():
-    order = Order(prompt="x", provider="codex", snapshot="base", env={"A": "1"},
-                  files={"/home/user/a.txt": b"hi", "/tmp/b.bin": b"\xff\x00"})
-    request = create_request(order)
-    assert (request.var_from, request.env, request.setup_script) == ("base", {"A": "1"}, None)
-    text, binary = request.files
-    assert (text.content, text.encoding) == ("hi", "utf8")
-    assert (binary.content, binary.encoding) == ("/wA=", "base64")
-
-
-def test_dispatch_clones_waits_then_starts_the_agent():
-    api = fake_api()
-    api.create.return_value.sandbox.id = ID
-    api.get.return_value.sandbox = SimpleNamespace(state="ready", setup_status="done")
-    api.prompt.return_value.prompt_run.conversation_id = "c1"
-    order = Order(prompt="fix it", provider="codex", model="gpt-5", repo="tacoda/harbor")
-
-    assert Boat(api).dispatch(order) == (ID, "c1")
-    assert "gh repo clone tacoda/harbor ~/harbor" in api.create.call_args.kwargs["create_sandbox_request"].setup_script
-    request = api.prompt.call_args.args[1]
-    assert (request.provider, request.model, request.new) == ("codex", "gpt-5", True)
-    assert "cloned at ~/harbor" in request.prompt
-
-
-def test_dispatch_stops_when_the_clone_fails():
-    api = fake_api()
-    api.get.return_value.sandbox = SimpleNamespace(
-        state="ready", setup_status="failed", setup_error="auth")
-    with pytest.raises(RuntimeError, match="auth"):
-        Boat(api).dispatch(Order(prompt="x", provider="codex", repo="a/b"))
-    api.prompt.assert_not_called()
-
-
 def stub_live_api(state="archived"):
     api = fake_api()
     stopped = SimpleNamespace(id=ID, name="web", state=state, error=None)
@@ -107,19 +74,19 @@ def stub_live_api(state="archived"):
     return api
 
 
-def test_dispatch_into_existing_sandbox_resumes_clones_and_prompts():
+def test_start_agent_starts_a_stopped_boat_clones_and_prompts():
     api = stub_live_api()
-    order = Order(prompt="go", provider="pi", repo="tacoda/harbor", sandbox="web")
-    assert Boat(api).dispatch(order) == (ID, "c2")
+    order = Order(prompt="go", provider="pi", repo="tacoda/harbor", boat="web")
+    assert Boat(api).start_agent(order) == (ID, "c2")
     api.create.assert_not_called()
     api.resume.assert_called_once_with(ID)
     command = api.command.call_args.args[1].command
     assert command.startswith("[ -d ~/harbor ] || gh repo clone tacoda/harbor ~/harbor")
 
 
-def test_dispatch_into_a_running_sandbox_skips_resume():
+def test_start_agent_on_a_running_boat_skips_start():
     api = stub_live_api(state="running")
-    Boat(api).dispatch(Order(prompt="go", provider="pi", sandbox="web"))
+    Boat(api).start_agent(Order(prompt="go", provider="pi", boat="web"))
     api.resume.assert_not_called()
     api.command.assert_not_called()
 
@@ -142,15 +109,20 @@ def test_ssh_authorizes_the_key_and_reads_the_endpoint():
     assert Boat(api).ssh(ID, "k").port == 22
 
 
-def test_git_identity_runs_before_the_agent_on_new_and_existing_boxes():
+def test_git_identity_and_clone_run_before_the_agent():
     identity = GitIdentity("Ian Johnson", "tacoda@hey.com")
-    request = create_request(Order(prompt="x", provider="pi", repo="a/b"), identity)
-    assert request.setup_script.startswith("git config --global user.name 'Ian Johnson'")
-    assert request.setup_script.endswith("git clone https://github.com/a/b.git ~/b")
-
     api = stub_live_api(state="running")
-    Boat(api, identity=identity).dispatch(Order(prompt="go", provider="pi", sandbox="web"))
-    assert api.command.call_args.args[1].command.startswith("git config --global")
+    Boat(api, identity=identity).start_agent(Order(prompt="go", provider="pi", repo="a/b",
+                                                   boat="web"))
+    script = api.command.call_args.args[1].command
+    assert script.startswith("git config --global user.name 'Ian Johnson'")
+    assert script.endswith("git clone https://github.com/a/b.git ~/b")
+
+
+def test_start_agent_needs_a_boat():
+    with pytest.raises(ValueError, match="needs a boat"):
+        Boat(fake_api()).start_agent(Order(prompt="go", provider="pi"))
+
 
 
 def test_a_prompt_shows_once_when_boat_sends_it_queued_then_real():
@@ -170,3 +142,26 @@ def test_stream_frames_become_updates():
     assert frame_update(streamed) is None  # already shown from the deltas
     prompt = {"type": "event", "event": {"id": "e2", "type": "prompt", "data": {"prompt": "go"}}}
     assert frame_update(prompt) == Update("ev:e2", Line("prompt", "go"))
+
+
+def event(kind, **data):
+    return SandboxEvent(type=kind, data=data)
+
+
+def test_tool_calls_show_as_tool_lines_not_as_the_word_response():
+    tools = [{"use": {"name": "Read", "input": {"file_path": "/home/user/caml"}}},
+             {"use": {"name": "Grep", "input": {"path": "/home/user/caml", "pattern": "README*"}}}]
+    assert to_line(event("response", content="", tools=tools)) == Line(
+        "tool", "⚙ Read · /home/user/caml\n⚙ Grep · /home/user/caml · README*")
+    assert to_line(event("response", content="It parses TOML.")) == Line(
+        "response", "It parses TOML.")
+
+
+def test_a_failed_prompt_says_why():
+    line = to_line(event("prompt", prompt="Describe it", status="failed", error="no credits"))
+    assert line == Line("error", "Describe it\n✗ failed: no credits")
+
+
+def test_the_task_starts_with_your_words_then_the_repo_note():
+    task = Order(prompt="Describe it", provider="pi", repo="tacoda/caml").task()
+    assert task == "Describe it\n\n(The repository tacoda/caml is cloned at ~/caml.)"
