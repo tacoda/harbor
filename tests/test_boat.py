@@ -2,30 +2,67 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, Order, parse_repo
+from harbor.boat import Boat, create_request
+from harbor.core import Agent, Line, Order, parse_repo
+
+ID = "bx_23456789"
+LABEL = ["harbor/workspace=app"]
 
 
 def test_delete_repeats_the_id_in_the_confirm_header():
     api = MagicMock()
-    Boat(api).delete("bx_23456789")
-    api.delete_sandbox.assert_called_once_with(
-        x_ascii_confirm_delete="bx_23456789", sandbox_id="bx_23456789")
+    Boat(api).delete(ID)
+    api.delete_sandbox.assert_called_once_with(x_ascii_confirm_delete=ID, sandbox_id=ID)
 
 
-def test_events_come_back_oldest_first():
+def test_events_come_back_oldest_first_as_lines():
     api = MagicMock()
-    api.events.return_value = SimpleNamespace(events=["new", "old"])
-    assert Boat(api).events("bx_23456789", "c1") == ["old", "new"]
+    api.events.return_value = SimpleNamespace(events=[
+        SandboxEvent(type="response", data={"content": "done"}),
+        SandboxEvent(type="prompt", data={"prompt": "go"})])
+    assert Boat(api).events(ID, "c1") == [Line("prompt", "go"), Line("response", "done")]
     assert api.events.call_args.kwargs["conversation"] == "c1"
 
 
 def test_new_agent_starts_a_new_conversation_and_returns_its_id():
     api = MagicMock()
     api.prompt.return_value.prompt_run.conversation_id = "c9"
-    assert Boat(api).new_agent("bx_23456789", Order(prompt="hi", provider="codex")) == "c9"
+    assert Boat(api).new_agent(ID, Order(prompt="hi", provider="codex")) == "c9"
     request = api.prompt.call_args.args[1]
     assert (request.new, request.provider, request.prompt) == (True, "codex", "hi")
+
+
+def test_prompt_continues_with_the_agents_harness():
+    api = MagicMock()
+    Boat(api).prompt(ID, Agent("c0a8f6c2-0000-4000-8000-000000000001", "codex", None, running=False), "more")
+    request = api.prompt.call_args.args[1]
+    assert (request.provider, request.prompt) == ("codex", "more")
+
+
+def test_check_rejects_an_unknown_provider():
+    with pytest.raises(ValueError):
+        Boat(MagicMock()).check(Order(prompt="x", provider="gpt"))
+
+
+def test_workspace_scopes_listing_creating_and_forking():
+    api = MagicMock()
+    api.sandboxes.return_value.sandboxes = []
+    boat = Boat(api, workspace="app")
+    boat.boxes()
+    boat.create("web")
+    boat.fork(ID)
+    assert api.sandboxes.call_args.kwargs["label"] == LABEL
+    assert api.create.call_args.args[0].labels == {"harbor/workspace": "app"}
+    assert api.fork.call_args.kwargs["fork_request"].labels == {"harbor/workspace": "app"}
+
+
+def test_without_a_workspace_nothing_is_filtered():
+    api = MagicMock()
+    api.sandboxes.return_value.sandboxes = []
+    Boat(api).boxes()
+    assert api.sandboxes.call_args.kwargs["label"] is None
 
 
 def test_parse_repo_accepts_owner_name_and_urls():
@@ -35,20 +72,29 @@ def test_parse_repo_accepts_owner_name_and_urls():
         parse_repo("tacoda/harbor; rm -rf ~")
 
 
-def test_order_without_repo_has_no_setup_and_a_plain_task():
-    order = Order(prompt="hi", provider="codex")
-    assert order.setup_script() is None
-    assert order.task() == "hi"
+def test_order_without_repo_has_a_plain_task():
+    assert Order(prompt="hi", provider="codex").task() == "hi"
+
+
+def test_create_request_carries_snapshot_env_files_and_labels():
+    order = Order(prompt="x", provider="codex", snapshot="base", env={"A": "1"},
+                  files={"/home/user/a.txt": b"hi", "/tmp/b.bin": b"\xff\x00"})
+    request = create_request(order, {"harbor/workspace": "app"})
+    assert (request.var_from, request.env, request.setup_script) == ("base", {"A": "1"}, None)
+    assert request.labels == {"harbor/workspace": "app"}
+    text, binary = request.files
+    assert (text.content, text.encoding) == ("hi", "utf8")
+    assert (binary.content, binary.encoding) == ("/wA=", "base64")
 
 
 def test_dispatch_clones_waits_then_starts_the_agent():
     api = MagicMock()
-    api.create.return_value.sandbox.id = "bx_23456789"
+    api.create.return_value.sandbox.id = ID
     api.get.return_value.sandbox = SimpleNamespace(state="ready", setup_status="done")
     api.prompt.return_value.prompt_run.conversation_id = "c1"
     order = Order(prompt="fix it", provider="codex", model="gpt-5", repo="tacoda/harbor")
 
-    assert Boat(api).dispatch(order) == ("bx_23456789", "c1")
+    assert Boat(api).dispatch(order) == (ID, "c1")
     assert "gh repo clone tacoda/harbor ~/harbor" in api.create.call_args.args[0].setup_script
     request = api.prompt.call_args.args[1]
     assert (request.provider, request.model, request.new) == ("codex", "gpt-5", True)
@@ -64,22 +110,12 @@ def test_dispatch_stops_when_the_clone_fails():
     api.prompt.assert_not_called()
 
 
-def test_create_request_carries_snapshot_env_and_files():
-    order = Order(prompt="x", provider="codex", snapshot="base", env={"A": "1"},
-                  files={"/home/user/a.txt": b"hi", "/tmp/b.bin": b"\xff\x00"})
-    request = order.create_request()
-    assert (request.var_from, request.env) == ("base", {"A": "1"})
-    text, binary = request.files
-    assert (text.content, text.encoding) == ("hi", "utf8")
-    assert (binary.content, binary.encoding) == ("/wA=", "base64")
-
-
 def stub_live_api(state="archived"):
     api = MagicMock()
-    stopped = SimpleNamespace(id="bx_23456789", name="web", state=state, error=None)
+    stopped = SimpleNamespace(id=ID, name="web", state=state, error=None)
     api.sandboxes.return_value.sandboxes = [stopped]
-    api.get.return_value.sandbox = SimpleNamespace(id="bx_23456789", state="ready",
-                                                   setup_status=None, error=None)
+    api.get.return_value.sandbox = SimpleNamespace(id=ID, state="ready", setup_status=None,
+                                                   error=None)
     api.command.return_value = SimpleNamespace(success=True, stderr="")
     api.prompt.return_value.prompt_run.conversation_id = "c2"
     return api
@@ -88,9 +124,9 @@ def stub_live_api(state="archived"):
 def test_dispatch_into_existing_sandbox_resumes_clones_and_prompts():
     api = stub_live_api()
     order = Order(prompt="go", provider="pi", repo="tacoda/harbor", sandbox="web")
-    assert Boat(api).dispatch(order) == ("bx_23456789", "c2")
+    assert Boat(api).dispatch(order) == (ID, "c2")
     api.create.assert_not_called()
-    api.resume.assert_called_once_with("bx_23456789")
+    api.resume.assert_called_once_with(ID)
     command = api.command.call_args.args[1].command
     assert command.startswith("[ -d ~/harbor ] || gh repo clone tacoda/harbor ~/harbor")
 

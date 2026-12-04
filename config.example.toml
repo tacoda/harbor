@@ -1,0 +1,25 @@
+# Copy to ~/.config/harbor/config.toml (or point HARBOR_CONFIG at it).
+# This file never holds a secret: token_env names the env var that does.
+
+[accounts.tacoda]
+backend = "boat"
+token_env = "BOAT_API_KEY"          # default for boat
+# base_url = "https://boat.dev/api/v1"
+
+[accounts.parento]
+backend = "sprites"
+token_env = "SPRITE_TOKEN"          # default for sprites
+# base_url = "https://api.sprites.dev"
+
+# Sprites have no agent API, so Harbor runs each provider's CLI headless.
+# claude and codex are built in. Add or override providers here.
+# {model} becomes --model X (or nothing) and {prompt} becomes the task.
+[accounts.parento.agents]
+# gemini = "gemini -p {prompt} {model}"
+
+# A workspace picks an account and owns the boxes that carry its label.
+[workspaces.tacoda]
+account = "tacoda"
+
+[workspaces.parento]
+account = "parento"

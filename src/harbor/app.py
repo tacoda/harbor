@@ -1,11 +1,8 @@
-"""Harbor: one screen for Boat sandboxes and the agents inside them."""
+"""Harbor: one screen for every workspace, its boxes, and the agents inside them."""
 
 import webbrowser
 from dataclasses import dataclass, replace
 
-from boat_sdk.models.conversation import Conversation
-from boat_sdk.models.sandbox import Sandbox
-from boat_sdk.models.sandbox_event import SandboxEvent
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
@@ -14,22 +11,43 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label, RichLog, Static, Tree
 
-from harbor.boat import LIVE, Boat, Order
+from harbor.config import Workspace
+from harbor.core import Agent, Backend, Box, Line, Order
 from harbor.dispatch import Dispatch
 
-STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "error": "red"}
+STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "warm": "green",
+               "error": "red"}
+LINE_STYLE = {"prompt": ("› ", "bold cyan"), "steer": ("» ", "bold yellow")}
+
+
+@dataclass(frozen=True)
+class Space:
+    """A workspace as the app sees it: connected, or the reason it is not."""
+
+    name: str
+    title: str
+    backend: Backend | None
+    error: str = ""
+
+    @classmethod
+    def of(cls, workspace: Workspace) -> "Space":
+        try:
+            return cls(workspace.name, workspace.title, workspace.connect())
+        except ValueError as error:
+            return cls(workspace.name, workspace.title, None, str(error))
 
 
 @dataclass(frozen=True)
 class Pick:
-    """What a tree row points at: a sandbox, or one agent inside it."""
+    """What a tree row points at: a workspace, a box in it, or an agent in that box."""
 
-    sandbox: Sandbox
-    agent: Conversation | None = None
+    space: Space
+    box: Box | None = None
+    agent: Agent | None = None
 
     @property
-    def key(self) -> tuple[str, str | None]:
-        return (self.sandbox.id, self.agent.id if self.agent else None)
+    def key(self) -> tuple[str, str | None, str | None]:
+        return (self.space.name, self.box and self.box.id, self.agent and self.agent.id)
 
 
 class Ask(ModalScreen[str | None]):
@@ -51,41 +69,41 @@ class Ask(ModalScreen[str | None]):
         self.dismiss(event.value.strip() or None)
 
 
-def sandbox_label(sandbox: Sandbox) -> Text:
-    style = STATE_STYLE.get(sandbox.state, "dim")
-    return Text.assemble(("■ ", style), sandbox.name, (f"  {sandbox.state}", style))
+def space_label(space: Space) -> Text:
+    if space.error:
+        return Text.assemble(("▲ ", "red"), (space.title, "bold"), (f"  {space.error}", "red"))
+    return Text.assemble(("◆ ", "magenta"), (space.title, "bold"))
 
 
-def agent_label(agent: Conversation) -> Text:
+def box_label(box: Box) -> Text:
+    style = STATE_STYLE.get(box.state, "dim")
+    return Text.assemble(("■ ", style), box.name, (f"  {box.state}", style))
+
+
+def agent_label(agent: Agent) -> Text:
     dot = ("● ", "cyan") if agent.running else ("○ ", "dim")
-    preview = agent.last_prompt_preview or "(no prompt yet)"
-    return Text.assemble(dot, (agent.last_harness or "agent", "bold"), "  ", (preview, "dim"))
+    preview = agent.preview or "(no prompt yet)"
+    return Text.assemble(dot, (agent.harness or "agent", "bold"), "  ", (preview, "dim"))
 
 
 def describe(pick: Pick) -> Text:
     if pick.agent:
         a = pick.agent
-        rows = [("agent", a.id), ("harness", a.last_harness), ("model", a.last_model),
-                ("prompts", a.prompts), ("running", a.running)]
+        rows = (("agent", a.id), ("harness", a.harness), ("model", a.model),
+                ("prompts", a.prompts), ("running", a.running))
+    elif pick.box:
+        rows = pick.box.details
     else:
-        s = pick.sandbox
-        rows = [("sandbox", s.name), ("id", s.id), ("state", s.state), ("type", s.type),
-                ("environment", s.environment), ("auto-stop", s.archive_after),
-                ("desktop", s.desktop_available), ("error", s.error)]
+        rows = (("workspace", pick.space.title), ("error", pick.space.error or None))
     return Text("\n").join(
         Text.assemble((f"{name:>12}  ", "dim"), str(value)) for name, value in rows if value is not None
     )
 
 
-def render_event(event: SandboxEvent) -> Text:
-    data = event.data or {}
-    if event.type == "prompt":
-        return Text.assemble(("› ", "bold cyan"), data.get("prompt", ""))
-    if event.type == "steer":
-        return Text.assemble(("» ", "bold yellow"), data.get("message", ""))
-    if event.type == "response" and data.get("content"):
-        return Text(data["content"])
-    return Text(event.type, style="dim")
+def render_line(line: Line) -> Text:
+    if line.kind in LINE_STYLE:
+        return Text.assemble(LINE_STYLE[line.kind], line.text)
+    return Text(line.text, style="dim" if line.kind == "info" else "")
 
 
 class Harbor(App):
@@ -103,24 +121,24 @@ class Harbor(App):
     """
     BINDINGS = [
         Binding("d", "dispatch", "Dispatch"),
+        Binding("a", "new_agent", "Agent"),
         Binding("n", "new_sandbox", "New"),
         Binding("s", "stop", "Stop"),
         Binding("r", "resume", "Resume"),
         Binding("f", "fork", "Fork"),
         Binding("e", "rename", "Rename"),
         Binding("x", "delete", "Delete"),
-        Binding("a", "new_agent", "Agent"),
         Binding("p", "prompt", "Prompt"),
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
-        Binding("o", "desktop", "Desktop"),
+        Binding("o", "desktop", "Open"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, boat: Boat, poll_seconds: float = 5.0):
+    def __init__(self, spaces: list[Space], poll_seconds: float = 5.0):
         super().__init__()
-        self.boat = boat
+        self.spaces = spaces
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.poll_seconds = poll_seconds
 
@@ -129,7 +147,7 @@ class Harbor(App):
         with Horizontal():
             yield Tree("fleet", id="fleet")
             with Vertical():
-                yield Static("Loading sandboxes…", id="detail")
+                yield Static("Loading workspaces…", id="detail")
                 yield RichLog(id="log", wrap=True)
         yield Footer()
 
@@ -143,61 +161,65 @@ class Harbor(App):
     # Loading
 
     def _call(self, fn, *args):
-        """Run a Boat call in a worker thread. Show failures instead of crashing."""
+        """Run a backend call in a worker thread. Show failures instead of crashing."""
         try:
             return True, fn(*args)
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
-            self.call_from_thread(self.notify, str(error)[:300], title="Boat error", severity="error")
+            self.call_from_thread(self.notify, str(error)[:300], title="Harbor", severity="error")
             return False, None
 
-    def _agents_of(self, sandbox: Sandbox) -> list[Conversation]:
-        if sandbox.state not in LIVE:
+    def _load_space(self, space: Space):
+        if not space.backend:
             return []
-        ok, agents = self._call(self.boat.agents, sandbox.id)
+        ok, boxes = self._call(space.backend.boxes)
+        return [(box, self._agents_of(space, box)) for box in boxes] if ok else []
+
+    def _agents_of(self, space: Space, box: Box) -> list[Agent]:
+        if not box.live:
+            return []
+        ok, agents = self._call(space.backend.agents, box.id)
         return agents if ok else []
 
     @work(thread=True, exclusive=True, group="load")
     def reload(self) -> None:
-        ok, sandboxes = self._call(self.boat.sandboxes)
-        if ok:
-            fleet = [(s, self._agents_of(s)) for s in sandboxes]
-            self.call_from_thread(self._show_fleet, fleet)
+        fleet = [(space, self._load_space(space)) for space in self.spaces]
+        self.call_from_thread(self._show_fleet, fleet)
 
-    def _show_fleet(self, fleet: list[tuple[Sandbox, list[Conversation]]]) -> None:
+    def _show_fleet(self, fleet) -> None:
         tree = self.query_one(Tree)
         keep = self._pick().key if self._pick() else None
         tree.clear()
-        target = None
-        for sandbox, agents in fleet:
-            node = tree.root.add(sandbox_label(sandbox), data=Pick(sandbox), expand=True)
-            for agent in agents:
-                node.add_leaf(agent_label(agent), data=Pick(sandbox, agent))
-            target = target or self._find(node, keep)
-        target = target or (tree.root.children[0] if fleet else None)
+        for space, boxes in fleet:
+            space_node = tree.root.add(space_label(space), data=Pick(space), expand=True)
+            for box, agents in boxes:
+                box_node = space_node.add(box_label(box), data=Pick(space, box), expand=True)
+                for agent in agents:
+                    box_node.add_leaf(agent_label(agent), data=Pick(space, box, agent))
+        target = self._find(tree.root, keep) or (tree.root.children or [None])[0]
         if target:
             # Node line numbers exist only after the tree renders.
             self.call_after_refresh(tree.move_cursor, target)
-        if not fleet:
-            self.query_one("#detail", Static).update("No sandboxes. Press n to create one.")
 
-    @staticmethod
-    def _find(node, key):
-        for candidate in [node, *node.children]:
-            if candidate.data.key == key:
-                return candidate
+    def _find(self, node, key):
+        for child in node.children:
+            if child.data.key == key:
+                return child
+            found = self._find(child, key)
+            if found:
+                return found
         return None
 
     @work(thread=True, exclusive=True, group="events")
     def load_events(self, pick: Pick) -> None:
-        ok, events = self._call(self.boat.events, pick.sandbox.id, pick.agent.id)
+        ok, lines = self._call(pick.space.backend.events, pick.box.id, pick.agent.id)
         if ok:
-            self.call_from_thread(self._show_events, events)
+            self.call_from_thread(self._show_lines, lines)
 
-    def _show_events(self, events: list[SandboxEvent]) -> None:
+    def _show_lines(self, lines: list[Line]) -> None:
         log = self.query_one(RichLog)
         log.clear()
-        for event in events:
-            log.write(render_event(event))
+        for line in lines:
+            log.write(render_line(line))
 
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         pick = event.node.data
@@ -214,11 +236,19 @@ class Harbor(App):
         node = self.query_one(Tree).cursor_node
         return node.data if node else None
 
-    def _sandbox(self) -> Sandbox | None:
+    def _space(self) -> Space | None:
         pick = self._pick()
-        if not pick:
+        if not (pick and pick.space.backend):
+            self.notify(pick.space.error if pick else "No workspace selected.", severity="warning")
+            return None
+        return pick.space
+
+    def _box(self) -> Pick | None:
+        pick = self._pick()
+        if not (pick and pick.box):
             self.notify("Select a sandbox first.", severity="warning")
-        return pick.sandbox if pick else None
+            return None
+        return pick
 
     def _agent(self) -> Pick | None:
         pick = self._pick()
@@ -243,77 +273,81 @@ class Harbor(App):
         self.reload()
 
     def action_new_sandbox(self) -> None:
-        self._ask("Name for the new sandbox", lambda name: self._act(
-            f"Creating {name}", self.boat.create, name))
+        if space := self._space():
+            self._ask(f"Name for the new sandbox in {space.name}", lambda name: self._act(
+                f"Creating {name}", space.backend.create, name))
 
     def action_stop(self) -> None:
-        if s := self._sandbox():
-            self._act(f"Stopping {s.name}", self.boat.stop, s.id)
+        if p := self._box():
+            self._act(f"Stopping {p.box.name}", p.space.backend.stop, p.box.id)
 
     def action_resume(self) -> None:
-        if s := self._sandbox():
-            self._act(f"Resuming {s.name}", self.boat.resume, s.id)
+        if p := self._box():
+            self._act(f"Resuming {p.box.name}", p.space.backend.resume, p.box.id)
 
     def action_fork(self) -> None:
-        if s := self._sandbox():
-            self._act(f"Forking {s.name}", self.boat.fork, s.id)
+        if p := self._box():
+            self._act(f"Forking {p.box.name}", p.space.backend.fork, p.box.id)
 
     def action_rename(self) -> None:
-        if s := self._sandbox():
+        if p := self._box():
             self._ask("New name", lambda name: self._act(
-                f"Renamed to {name}", self.boat.rename, s.id, name), s.name)
+                f"Renamed to {name}", p.space.backend.rename, p.box.id, name), p.box.name)
 
     def action_delete(self) -> None:
-        if s := self._sandbox():
-            self._ask(f"Delete {s.name} for good? Type {s.id} to confirm",
-                      lambda typed: self._delete(s, typed))
+        if p := self._box():
+            self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
+                      lambda typed: self._delete(p, typed))
 
-    def _delete(self, sandbox: Sandbox, typed: str) -> None:
-        if typed != sandbox.id:
+    def _delete(self, pick: Pick, typed: str) -> None:
+        if typed != pick.box.id:
             self.notify("Delete canceled: the id did not match.", severity="warning")
             return
-        self._act(f"Deleting {sandbox.name}", self.boat.delete, sandbox.id)
+        self._act(f"Deleting {pick.box.name}", pick.space.backend.delete, pick.box.id)
 
-    def _order(self, title: str, new_sandbox: bool, then) -> None:
+    def _order(self, title: str, space: Space, new_sandbox: bool, then) -> None:
         def remember(order: Order | None) -> None:
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model)
                 then(order)
-        self.push_screen(Dispatch(title, self.last, new_sandbox), remember)
+        form = Dispatch(title, self.last, new_sandbox, space.backend.providers)
+        self.push_screen(form, remember)
 
     def action_dispatch(self) -> None:
+        if not (space := self._space()):
+            return
+
         def go(order: Order) -> None:
-            self.notify(f"Dispatching {order.provider} agent. Waiting for the sandbox…")
-            self._act("Dispatched: agent started", self.boat.dispatch, order)
-        self._order("Dispatch: new sandbox + agent", True, go)
+            self.notify(f"Dispatching {order.provider} agent in {space.name}…")
+            self._act("Dispatched: agent started", space.backend.dispatch, order)
+        self._order(f"Dispatch in {space.name}: new sandbox + agent", space, True, go)
 
     def action_new_agent(self) -> None:
-        if s := self._sandbox():
-            self._order(f"New agent on {s.name}", False, lambda order: self._act(
-                "Agent started", self.boat.dispatch, replace(order, sandbox=s.id)))
+        if p := self._box():
+            self._order(f"New agent on {p.box.name}", p.space, False, lambda order: self._act(
+                "Agent started", p.space.backend.dispatch, replace(order, sandbox=p.box.id)))
 
     def action_prompt(self) -> None:
         if p := self._agent():
             self._ask("Prompt", lambda text: self._act(
-                "Prompt sent", self.boat.prompt, p.sandbox.id, p.agent.id, text,
-                p.agent.last_harness))
+                "Prompt sent", p.space.backend.prompt, p.box.id, p.agent, text))
 
     def action_steer(self) -> None:
         if p := self._agent():
             self._ask("Steer the running turn", lambda text: self._act(
-                "Steer sent", self.boat.steer, p.sandbox.id, p.agent.id, text))
+                "Steer sent", p.space.backend.steer, p.box.id, p.agent.id, text))
 
     def action_interrupt(self) -> None:
         if p := self._agent():
-            self._act("Interrupted", self.boat.interrupt, p.sandbox.id, p.agent.id)
+            self._act("Interrupted", p.space.backend.interrupt, p.box.id, p.agent.id)
 
     @work(thread=True)
     def action_desktop(self) -> None:
-        sandbox = self.call_from_thread(self._sandbox)
-        if not sandbox:
+        pick = self.call_from_thread(self._box)
+        if not pick:
             return
-        ok, url = self._call(self.boat.desktop_url, sandbox.id)
+        ok, url = self._call(pick.space.backend.desktop_url, pick.box.id)
         if ok and url:
             webbrowser.open(url)
         elif ok:
-            self.call_from_thread(self.notify, "Desktop is not ready yet. Try again.")
+            self.call_from_thread(self.notify, "Nothing to open yet. Try again.")

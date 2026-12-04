@@ -3,10 +3,10 @@
 <!-- voice-register: informational -->
 
 Harbor runs one workflow fast: do this task, on this repo, in this sandbox,
-with this provider and this model. It drives [Boat](https://boat.dev)
-sandboxes from a terminal UI with single-key shortcuts, or from the command
-line with flags or an order file. Harbor resumes a stopped sandbox (or creates
-a new one), clones the repo, and starts the agent.
+with this provider and this model. It works with [Boat](https://boat.dev)
+sandboxes and fly.io [Sprites](https://sprites.dev), and it shows every
+workspace on one screen with single-key shortcuts. A command line with flags
+or an order file does the same work without the TUI.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
 edit Boat environments, secrets, or webhooks.
@@ -15,54 +15,82 @@ edit Boat environments, secrets, or webhooks.
 
 ```bash
 uv tool install git+ssh://git@github.com/tacoda/harbor.git
-export BOAT_API_KEY=...   # https://boat.dev/dashboard?tab=api-keys
+cp config.example.toml ~/.config/harbor/config.toml   # then edit it
+export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
+export SPRITE_TOKEN=...    # https://sprites.dev/account
 harbor
 ```
 
-To run from a clone instead, use `uv run harbor`. Set `BOAT_BASE_URL` only if
-you use a Boat host other than `https://boat.dev/api/v1`.
+To run from a clone instead, use `uv run harbor`. Without a config file,
+Harbor shows one Boat workspace that uses `BOAT_API_KEY` and lists every
+sandbox.
+
+## Accounts and workspaces
+
+An account is a backend plus the name of the env var that holds its token.
+The config file never holds a secret. A workspace picks an account:
+
+```toml
+[accounts.tacoda]
+backend = "boat"            # token from BOAT_API_KEY
+
+[accounts.parento]
+backend = "sprites"         # token from SPRITE_TOKEN
+
+[workspaces.tacoda]
+account = "tacoda"
+
+[workspaces.parento]
+account = "parento"
+```
+
+A workspace owns the boxes that carry its label (`harbor/workspace` on Boat,
+`harbor-ws-NAME` on Sprites). So two workspaces on one account still show
+different boxes. A box you made outside Harbor shows up only after you add the
+label. If an account's token isn't set, its workspace shows that in red and the
+rest keep working.
 
 ## The TUI
 
 | Key | Action |
 |---|---|
 | `a` | Task on the selected sandbox: repo, provider, model, prompt |
-| `d` | Same form, on a new sandbox |
-| `n` | New empty sandbox |
+| `d` | Same form, on a new sandbox in the selected workspace |
+| `n` | New empty sandbox in the selected workspace |
 | `s` / `r` / `f` | Stop, resume, or fork the selected sandbox |
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good. Type its id to confirm. |
 | `p` / `t` / `i` | Prompt, steer, or interrupt the selected agent |
-| `o` | Open the sandbox desktop in your browser |
+| `o` | Open the sandbox's desktop (Boat) or URL (Sprites) |
 | `g` / `q` | Refresh or quit |
 
-The left side lists sandboxes, with each sandbox's agents under it. An agent is
-a Boat conversation. Select one and its prompts and replies show on the right.
-The list refreshes every 5 seconds.
+The tree goes workspace, then sandboxes, then agents. Select an agent and its
+prompts and output show on the right. The tree refreshes every 5 seconds.
 
 The form has no default provider, so you pick one each session. After that it
-remembers your provider and model, and the next task is a repo, a prompt, and
-Enter. Leave the model blank to use the harness default from your Boat Agents
-dashboard.
+remembers your provider and model. Leave the model blank to use the harness
+default.
 
 ## The command line
 
 ```bash
-harbor dispatch --sandbox web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
-gh issue view 42 | harbor dispatch --sandbox web --repo tacoda/harbor --provider claude -
-harbor dispatch --provider claude --prompt-file task.md --snapshot node-base --env GH_TOKEN
+harbor dispatch --workspace tacoda --sandbox web --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
+gh issue view 42 | harbor dispatch --workspace parento --repo tacoda/harbor --provider claude -
+harbor dispatch --workspace tacoda --orders sprint.toml --provider claude
 ```
 
-`--sandbox` takes an id (`bx_...`) or an exact name. Leave it out to create a
-new sandbox. Only a new sandbox takes `--name`, `--snapshot`, `--env`, and
-`--put REMOTE=LOCAL`, because an existing one already has its env and disk.
-`--env KEY` without a value copies `KEY` from your shell, which keeps secrets
-out of your shell history.
+`--workspace` is required when you have more than one. `--sandbox` takes an id
+or an exact name. Leave it out to create a new sandbox. Only a new sandbox
+takes `--name`, `--snapshot`, `--env`, and `--put REMOTE=LOCAL`. `--env KEY`
+without a value copies `KEY` from your shell, which keeps secrets out of your
+shell history.
 
-To run many tasks at once, list them in a TOML file:
+To run many tasks at once, list them in a TOML file. Each order can name its
+own workspace:
 
 ```toml
 [[order]]
+workspace = "tacoda"
 sandbox = "web"
 repo = "tacoda/harbor"
 provider = "codex"
@@ -70,32 +98,47 @@ model = "gpt-5"
 prompt = "Fix the flaky test in tests/test_app.py"
 
 [[order]]
+workspace = "parento"
 repo = "tacoda/keystone"
 provider = "claude"
 prompt_file = "issues/42.md"          # relative to this file
-snapshot = "python-base"
 env = { LOG_LEVEL = "debug" }
-files = { "/home/user/.npmrc" = "npmrc" }
-```
-
-```bash
-harbor dispatch --orders sprint.toml --model gpt-5
+files = { "/tmp/notes.md" = "notes.md" }   # absolute box path = local path
 ```
 
 Flags act as defaults, and each `[[order]]` overrides them. Harbor runs up to
 8 orders at once and prints one line per order. It exits with 1 if any order
-failed, and with 2 if the input was bad. Harbor checks the whole file before it
-starts anything: an unknown key, a missing provider, or a bad repo stops the
-run before any sandbox exists.
+failed, and with 2 if the input was bad. Harbor checks every order before it
+starts anything: an unknown key, a missing provider, a provider the workspace
+doesn't know, or a bad repo stops the run before any sandbox exists.
+
+## Boat and Sprites differ
+
+| | Boat | Sprites |
+|---|---|---|
+| Agent | A Boat conversation | A sprite service that runs the agent CLI once |
+| Providers | Boat's harness list | `claude`, `codex`, plus any in `[accounts.X.agents]` |
+| Prompt, steer | Yes | No: start another agent with `a` |
+| Stop, resume, fork, rename | Yes | No: sprites sleep and wake on their own |
+| Snapshot | Saved snapshots | Not supported |
+| Output | Boat events | The service log, last 200 lines |
+
+On Sprites, each agent service holds a Sprites task with a heartbeat, so the
+sprite stays awake while the agent works. When the CLI exits, the service
+releases the task and stops itself. A marker file keeps a restarted service
+from running the same task twice. The CLIs run with their permission prompts
+off (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`),
+because the sprite is the sandbox. The agent CLI must be signed in on the
+sprite, or you pass its API key with `env`.
 
 ## How the repo gets there
 
-On a new sandbox, Harbor passes a setup script. On an existing one, it runs
-the same command:
-`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...`.
-So a second task on the same repo reuses the folder. Harbor waits for the
-clone before it sends the prompt. If the clone fails, you get Boat's error and
-no agent starts. A private repo needs GitHub access in your Boat environment.
+Harbor runs
+`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...` on the box
+(on a new Boat sandbox, as its setup script). A second task on the same repo
+reuses the folder. Harbor waits for the clone before it starts the agent. If
+the clone fails, you get the error and no agent starts. A private repo needs
+GitHub access on the box.
 
 ## Develop
 
@@ -104,7 +147,7 @@ uv run pytest
 uv run ruff check .
 ```
 
-Tests drive the real UI with Textual's pilot against a fake Boat. Nothing in
+Tests drive the real UI with Textual's pilot against fake backends. Nothing in
 the suite touches the network.
 
 ## License

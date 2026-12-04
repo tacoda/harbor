@@ -1,7 +1,7 @@
 # Harbor plan
 
-Harbor is a terminal UI that manages Boat sandboxes and the agents that run in
-them, from one screen, with one-key shortcuts.
+Harbor is a terminal UI that manages Boat and Sprites boxes and the agents that
+run in them, grouped by workspace, from one screen, with one-key shortcuts.
 
 ## Terms
 
@@ -61,11 +61,18 @@ them, from one screen, with one-key shortcuts.
    `snapshot`. There is no default provider. An existing sandbox is resumed,
    then the repo is cloned with a command.
    Verify: CLI tests for each input path and every rejected input.
-7. **Finish.** Desktop open (`o`), error notifications, README.
+7. **Workspaces and Sprites.** Accounts (backend plus token env var) and
+   workspaces (an account plus a label that owns boxes) in
+   `~/.config/harbor/config.toml`. A neutral core (`Box`, `Agent`, `Line`,
+   `Order`) with Boat and Sprites backends. On Sprites an agent is a
+   self-stopping service that holds a task while the CLI runs.
+   Verify: config, Sprites, and routing tests; the TUI tree shows every workspace.
+8. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals
 
 - No local terminal panes. herdr already does that well.
 - No secrets, environments, snapshots, or webhooks screens.
-- No config file and no default provider. You choose the provider for every order.
+- No default provider. You choose the provider for every order.
+- No secrets in the config file. Accounts name the env var that holds the token.

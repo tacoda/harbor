@@ -1,61 +1,43 @@
-from boat_sdk.models.conversation import Conversation
-from boat_sdk.models.sandbox import Sandbox
-from boat_sdk.models.sandbox_event import SandboxEvent
 from textual.widgets import RichLog, Select, Tree
 
-from harbor.app import Harbor
-from harbor.boat import Order
+from harbor.app import Harbor, Space
+from harbor.core import Agent, Box, Line, Order
 
 BOX = "bx_23456789"
 OFF = "bx_abcdefgh"
 AGENT = "c0a8f6c2-0000-4000-8000-000000000001"
 
 
-def sandbox(sandbox_id: str, name: str, state: str) -> Sandbox:
-    return Sandbox.model_validate(
-        {"id": sandbox_id, "name": name, "state": state,
-         "desktopAvailable": False, "snapshotAvailable": True}
-    )
+class FakeBackend:
+    """Same methods as a real backend. Records every call."""
 
-
-def conversation() -> Conversation:
-    return Conversation.model_validate(
-        {"id": AGENT, "createdAt": None, "lastPromptAt": None, "prompts": 1, "running": True,
-         "lastHarness": "codex", "lastModel": None, "lastPromptPreview": "fix tests",
-         "current": True}
-    )
-
-
-class FakeBoat:
-    """Same methods as harbor.boat.Boat. Records every call."""
-
-    def __init__(self):
+    def __init__(self, providers=("claude", "codex", "kimi", "pi")):
         self.calls = []
+        self.providers = list(providers)
 
     def __getattr__(self, name):
         def record(*args):
             self.calls.append((name, *args))
         return record
 
-    def sandboxes(self):
-        return [sandbox(BOX, "web", "ready"), sandbox(OFF, "old", "archived")]
+    def boxes(self):
+        return [Box(BOX, "web", "ready", live=True), Box(OFF, "old", "archived", live=False)]
 
-    def agents(self, sandbox_id):
-        self.calls.append(("agents", sandbox_id))
-        return [conversation()]
+    def agents(self, box_id):
+        self.calls.append(("agents", box_id))
+        return [Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)]
 
-    def events(self, sandbox_id, agent_id):
-        return [SandboxEvent(type="prompt", data={"prompt": "fix tests"}),
-                SandboxEvent(type="response", data={"content": "done"})]
+    def events(self, box_id, agent_id):
+        return [Line("prompt", "fix tests"), Line("response", "done")]
 
 
-async def run(keys, cursor_down=0, inspect=lambda app: None):
-    boat = FakeBoat()
-    app = Harbor(boat, poll_seconds=999)
+async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None):
+    backend = FakeBackend()
+    app = Harbor(spaces or [Space("tacoda", "tacoda (tacoda · boat)", backend)], poll_seconds=999)
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
-        await pilot.press(*["down"] * cursor_down)
+        await pilot.press(*["down"] * cursor_down)  # 0: workspace, 1: box, 2: agent
         for key in keys:
             if callable(key):
                 key(app)
@@ -66,7 +48,7 @@ async def run(keys, cursor_down=0, inspect=lambda app: None):
             await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
-        return boat, inspect(app)
+        return backend, inspect(app)
 
 
 def provider(name):
@@ -76,87 +58,97 @@ def provider(name):
     return pick
 
 
-def acted(boat):
-    return [c for c in boat.calls if c[0] != "agents"]
-
-
-async def test_tree_lists_sandboxes_with_agents_only_for_live_ones():
-    boat, shape = await run([], inspect=lambda app: [
-        (n.data.sandbox.name, len(n.children)) for n in app.query_one(Tree).root.children])
-    assert shape == [("web", 1), ("old", 0)]
-    assert ("agents", OFF) not in boat.calls
-
-
-async def test_lifecycle_keys_act_on_the_selected_sandbox():
-    boat, _ = await run(["s", "r", "f"])
-    assert acted(boat) == [("stop", BOX), ("resume", BOX), ("fork", BOX)]
-
-
-async def test_new_sandbox_asks_for_a_name():
-    boat, _ = await run(["n", tuple("api"), "enter"])
-    assert acted(boat) == [("create", "api")]
-
-
-async def test_escape_cancels_the_question():
-    boat, _ = await run(["n", tuple("api"), "escape"])
-    assert acted(boat) == []
-
-
-async def test_delete_needs_the_exact_id():
-    boat, _ = await run(["x", tuple("nope"), "enter"])
-    assert acted(boat) == []
-    boat, _ = await run(["x", tuple(BOX), "enter"])
-    assert acted(boat) == [("delete", BOX)]
+def acted(backend):
+    return [c for c in backend.calls if c[0] != "agents"]
 
 
 TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
 
 
+async def test_tree_shows_workspaces_then_boxes_then_agents():
+    broken = Space("parento", "parento (parento · sprites)", None, "Set SPRITE_TOKEN.")
+    other = FakeBackend()
+    _, shape = await run([], inspect=lambda app: [
+        (n.data.space.name, [(b.data.box.name, len(b.children)) for b in n.children])
+        for n in app.query_one(Tree).root.children],
+        spaces=[Space("tacoda", "t", other), broken])
+    assert shape == [("tacoda", [("web", 1), ("old", 0)]), ("parento", [])]
+    assert ("agents", OFF) not in other.calls
+
+
+async def test_lifecycle_keys_act_on_the_selected_sandbox():
+    backend, _ = await run(["s", "r", "f"])
+    assert acted(backend) == [("stop", BOX), ("resume", BOX), ("fork", BOX)]
+
+
+async def test_new_sandbox_from_the_workspace_row():
+    backend, _ = await run(["n", tuple("api"), "enter"], cursor_down=0)
+    assert acted(backend) == [("create", "api")]
+
+
+async def test_escape_cancels_the_question():
+    backend, _ = await run(["n", tuple("api"), "escape"])
+    assert acted(backend) == []
+
+
+async def test_delete_needs_the_exact_id():
+    backend, _ = await run(["x", tuple("nope"), "enter"])
+    assert acted(backend) == []
+    backend, _ = await run(["x", tuple(BOX), "enter"])
+    assert acted(backend) == [("delete", BOX)]
+
+
+async def test_box_keys_need_a_box():
+    backend, _ = await run(["s", "a"], cursor_down=0)
+    assert acted(backend) == []
+
+
 async def test_agent_form_needs_a_provider():
-    boat, _ = await run(["a", *TO_PROMPT, tuple("hi"), "enter"])
-    assert acted(boat) == []
+    backend, _ = await run(["a", *TO_PROMPT, tuple("hi"), "enter"])
+    assert acted(backend) == []
 
 
 async def test_agent_form_runs_task_on_repo_in_selected_sandbox():
-    boat, _ = await run(["a", provider("codex"), tuple("tacoda/harbor"), "tab", "tab",
-                         tuple("gpt-5"), "tab", tuple("go"), "enter"])
-    assert acted(boat) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
-                                              repo="tacoda/harbor", sandbox=BOX))]
+    backend, _ = await run(["a", provider("codex"), tuple("tacoda/harbor"), "tab", "tab",
+                            tuple("gpt-5"), "tab", tuple("go"), "enter"])
+    assert acted(backend) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
+                                                 repo="tacoda/harbor", sandbox=BOX))]
 
 
 async def test_dispatch_sends_repo_provider_model_and_prompt():
-    boat, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), "tab", "tab", "tab",
-                         tuple("gpt-5"), "tab", tuple("fix it"), "enter"])
-    assert acted(boat) == [("dispatch", Order(prompt="fix it", provider="codex",
-                                              model="gpt-5", repo="tacoda/harbor"))]
+    backend, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), "tab", "tab", "tab",
+                            tuple("gpt-5"), "tab", tuple("fix it"), "enter"], cursor_down=0)
+    assert acted(backend) == [("dispatch", Order(prompt="fix it", provider="codex",
+                                                 model="gpt-5", repo="tacoda/harbor"))]
 
 
 async def test_dispatch_remembers_provider_and_model():
-    boat, _ = await run(["d", provider("kimi"), "tab", "tab", "tab", tuple("m1"), "tab",
-                         tuple("one"), "enter", "a", *TO_PROMPT, tuple("two"), "enter"])
-    assert acted(boat)[-1] == ("dispatch", Order(prompt="two", provider="kimi", model="m1",
-                                                 sandbox=BOX))
+    backend, _ = await run(["d", provider("kimi"), "tab", "tab", "tab", tuple("m1"), "tab",
+                            tuple("one"), "enter", "a", *TO_PROMPT, tuple("two"), "enter"])
+    assert acted(backend)[-1] == ("dispatch", Order(prompt="two", provider="kimi", model="m1",
+                                                    sandbox=BOX))
 
 
 async def test_dispatch_rejects_a_bad_repo():
-    boat, _ = await run(["d", provider("pi"), tuple("not a repo"), "tab", "tab", "tab", "tab",
-                         tuple("go"), "enter"])
-    assert acted(boat) == []
+    backend, _ = await run(["d", provider("pi"), tuple("not a repo"), "tab", "tab", "tab", "tab",
+                            tuple("go"), "enter"])
+    assert acted(backend) == []
 
 
 async def test_agent_keys_need_an_agent_selected():
-    boat, _ = await run(["i"])
-    assert acted(boat) == []
+    backend, _ = await run(["i"])
+    assert acted(backend) == []
 
 
 async def test_agent_keys_act_on_the_selected_agent():
-    boat, _ = await run(["i", "p", tuple("go"), "enter", "t", tuple("stop"), "enter"],
-                          cursor_down=1)
-    assert acted(boat) == [("interrupt", BOX, AGENT), ("prompt", BOX, AGENT, "go", "codex"),
-                           ("steer", BOX, AGENT, "stop")]
+    backend, _ = await run(["i", "p", tuple("go"), "enter", "t", tuple("stop"), "enter"],
+                           cursor_down=2)
+    agent = Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)
+    assert acted(backend) == [("interrupt", BOX, AGENT), ("prompt", BOX, agent, "go"),
+                              ("steer", BOX, AGENT, "stop")]
 
 
 async def test_selecting_an_agent_shows_its_events():
-    _, text = await run([], cursor_down=1, inspect=lambda app: "\n".join(
+    _, text = await run([], cursor_down=2, inspect=lambda app: "\n".join(
         line.text for line in app.query_one(RichLog).lines))
     assert "fix tests" in text and "done" in text

@@ -1,14 +1,7 @@
-"""The one seam between Harbor and the Boat API.
-
-The app only calls this class. Tests replace it with a fake that has the same
-methods, so no test touches the network.
-"""
+"""The Boat backend: Boat sandboxes, with Boat conversations as agents."""
 
 import base64
-import os
-import re
 import time
-from dataclasses import dataclass, field
 
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
@@ -16,11 +9,14 @@ from boat_sdk.boat_helpers import exec_command
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.create_sandbox_request_files_inner import CreateSandboxRequestFilesInner
+from boat_sdk.models.fork_request import ForkRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
+
+from harbor.core import Agent, Box, Line, Order
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
@@ -30,17 +26,8 @@ CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
+WORKSPACE_LABEL = "harbor/workspace"
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
-# owner/name only: the value goes into a shell script.
-REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-
-
-def parse_repo(text: str) -> str:
-    """Accept `owner/name` or a GitHub URL. Raise ValueError otherwise."""
-    repo = re.sub(r"^(https://)?github\.com/", "", text.strip()).removesuffix(".git")
-    if not REPO.match(repo):
-        raise ValueError(f"Repo must look like owner/name, not {text!r}")
-    return repo
 
 
 def file_entry(path: str, data: bytes) -> CreateSandboxRequestFilesInner:
@@ -51,67 +38,65 @@ def file_entry(path: str, data: bytes) -> CreateSandboxRequestFilesInner:
         return CreateSandboxRequestFilesInner(path=path, content=content, encoding="base64")
 
 
-@dataclass(frozen=True)
-class Order:
-    """One dispatch: a new sandbox, an optional repo, and the first task."""
+def create_request(order: Order, labels: dict[str, str] | None) -> CreateSandboxRequest:
+    return CreateSandboxRequest(
+        name=order.name or None,
+        labels=labels,
+        setup_script=order.clone_command() if order.repo else None,
+        var_from=order.snapshot or None,
+        env=order.env or None,
+        files=[file_entry(path, data) for path, data in order.files.items()] or None,
+    )
 
-    prompt: str
-    provider: str
-    model: str = ""
-    repo: str = ""
-    sandbox: str = ""  # existing sandbox id or name; blank creates a new one
-    name: str = ""
-    snapshot: str = ""  # saved snapshot name, id, or share code to start from
-    env: dict[str, str] = field(default_factory=dict)
-    files: dict[str, bytes] = field(default_factory=dict)  # sandbox path -> contents
 
-    def create_request(self) -> CreateSandboxRequest:
-        return CreateSandboxRequest(
-            name=self.name or None,
-            setup_script=self.setup_script(),
-            var_from=self.snapshot or None,
-            env=self.env or None,
-            files=[file_entry(path, data) for path, data in self.files.items()] or None,
-        )
+def to_box(s: Sandbox) -> Box:
+    details = (("sandbox", s.name), ("id", s.id), ("state", s.state), ("type", s.type),
+               ("environment", s.environment), ("auto-stop", s.archive_after),
+               ("desktop", s.desktop_available), ("error", s.error))
+    return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details)
 
-    @property
-    def folder(self) -> str:
-        return "~/" + self.repo.split("/")[1]
 
-    def clone_command(self) -> str:
-        """Clone once. A second dispatch to the same sandbox reuses the folder."""
-        url = f"https://github.com/{self.repo}.git"
-        return (f"[ -d {self.folder} ] || gh repo clone {self.repo} {self.folder}"
-                f" || git clone {url} {self.folder}")
+def to_agent(c: Conversation) -> Agent:
+    return Agent(id=c.id, harness=c.last_harness, model=c.last_model, running=c.running,
+                 preview=c.last_prompt_preview or "", prompts=c.prompts)
 
-    def setup_script(self) -> str | None:
-        return self.clone_command() if self.repo else None
 
-    def task(self) -> str:
-        if not self.repo:
-            return self.prompt
-        return f"The repository {self.repo} is cloned at {self.folder}. Work there.\n\n{self.prompt}"
+def to_line(event: SandboxEvent) -> Line:
+    data = event.data or {}
+    if event.type == "prompt":
+        return Line("prompt", data.get("prompt", ""))
+    if event.type == "steer":
+        return Line("steer", data.get("message", ""))
+    if event.type == "response" and data.get("content"):
+        return Line("response", data["content"])
+    return Line("info", event.type)
 
 
 class Boat:
-    def __init__(self, api: BoatApi):
+    name = "boat"
+    providers = PROVIDERS
+
+    def __init__(self, api: BoatApi, workspace: str | None = None):
+        """With a workspace, Boat sees and makes only sandboxes labeled with it."""
         self.api = api
+        self.labels = {WORKSPACE_LABEL: workspace} if workspace else None
+        self.filter = [f"{WORKSPACE_LABEL}={workspace}"] if workspace else None
 
     @classmethod
-    def from_env(cls) -> "Boat":
-        key = os.environ.get("BOAT_API_KEY")
-        if not key:
-            raise SystemExit("Set BOAT_API_KEY. Create one at https://boat.dev/dashboard?tab=api-keys")
-        config = Configuration(host=os.getenv("BOAT_BASE_URL", DEFAULT_URL), access_token=key)
-        return cls(BoatApi(ApiClient(config)))
+    def connect(cls, token: str, base_url: str | None, workspace: str | None) -> "Boat":
+        config = Configuration(host=base_url or DEFAULT_URL, access_token=token)
+        return cls(BoatApi(ApiClient(config)), workspace)
+
+    def check(self, order: Order) -> None:
+        PromptRequest(provider=order.provider, prompt="check")  # rejects an unknown provider
 
     # Sandboxes
 
-    def sandboxes(self) -> list[Sandbox]:
-        return self.api.sandboxes().sandboxes
+    def boxes(self) -> list[Box]:
+        return [to_box(s) for s in self.api.sandboxes(label=self.filter).sandboxes]
 
-    def create(self, name: str) -> Sandbox:
-        return self.api.create(CreateSandboxRequest(name=name)).sandbox
+    def create(self, name: str) -> None:
+        self.api.create(CreateSandboxRequest(name=name, labels=self.labels))
 
     def stop(self, sandbox_id: str) -> None:
         self.api.stop(sandbox_id)
@@ -120,7 +105,8 @@ class Boat:
         self.api.resume(sandbox_id)
 
     def fork(self, sandbox_id: str) -> None:
-        self.api.fork(sandbox_id)
+        # A fork never inherits labels, so it would leave the workspace without this.
+        self.api.fork(sandbox_id, fork_request=ForkRequest(labels=self.labels))
 
     def rename(self, sandbox_id: str, name: str) -> None:
         self.api.update(sandbox_id, UpdateSandboxRequest(name=name))
@@ -134,12 +120,12 @@ class Boat:
 
     # Agents (Boat conversations)
 
-    def agents(self, sandbox_id: str) -> list[Conversation]:
-        return self.api.conversations(sandbox_id).conversations
+    def agents(self, sandbox_id: str) -> list[Agent]:
+        return [to_agent(c) for c in self.api.conversations(sandbox_id).conversations]
 
-    def events(self, sandbox_id: str, agent_id: str) -> list[SandboxEvent]:
+    def events(self, sandbox_id: str, agent_id: str) -> list[Line]:
         page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
-        return list(reversed(page.events))
+        return [to_line(e) for e in reversed(page.events)]
 
     def new_agent(self, sandbox_id: str, order: Order) -> str | None:
         request = PromptRequest(
@@ -159,13 +145,13 @@ class Boat:
         """A sandbox by id (`bx_...`) or by exact name."""
         if ref.startswith("bx_"):
             return self.api.get(ref).sandbox
-        matches = [s for s in self.api.sandboxes(name=ref).sandboxes if s.name == ref]
+        matches = [s for s in self.api.sandboxes(name=ref, label=self.filter).sandboxes if s.name == ref]
         if len(matches) != 1:
             raise ValueError(f"{len(matches)} sandboxes are named {ref!r}. Use the id.")
         return matches[0]
 
     def _into_new(self, order: Order) -> str:
-        sandbox_id = self.api.create(order.create_request()).sandbox.id
+        sandbox_id = self.api.create(create_request(order, self.labels)).sandbox.id
         self._wait_live(sandbox_id)
         if order.repo:
             self._wait_for_setup(sandbox_id)
@@ -208,8 +194,8 @@ class Boat:
             time.sleep(POLL_SECONDS)
         raise TimeoutError(f"Repo clone still running after {SETUP_TIMEOUT_SECONDS}s")
 
-    def prompt(self, sandbox_id: str, agent_id: str, text: str, provider: str | None) -> None:
-        request = PromptRequest(provider=provider, prompt=text, conversation_id=agent_id)
+    def prompt(self, sandbox_id: str, agent: Agent, text: str) -> None:
+        request = PromptRequest(provider=agent.harness, prompt=text, conversation_id=agent.id)
         self.api.prompt(sandbox_id, request)
 
     def steer(self, sandbox_id: str, agent_id: str, text: str) -> None:

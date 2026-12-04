@@ -6,7 +6,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Select
 
-from harbor.boat import PROVIDERS, Order, parse_repo
+from harbor.core import Order, parse_repo
 
 
 class Dispatch(ModalScreen[Order | None]):
@@ -14,8 +14,9 @@ class Dispatch(ModalScreen[Order | None]):
 
     BINDINGS = [Binding("escape", "dismiss", "Cancel")]
 
-    def __init__(self, title: str, last: Order, new_sandbox: bool):
+    def __init__(self, title: str, last: Order, new_sandbox: bool, providers: list[str]):
         super().__init__()
+        self.providers = providers
         self.title_text = title
         self.last = last
         self.new_sandbox = new_sandbox
@@ -26,8 +27,9 @@ class Dispatch(ModalScreen[Order | None]):
             yield Input(placeholder="repo: owner/name (optional)", id="repo")
             if self.new_sandbox:
                 yield Input(placeholder="sandbox name (optional)", id="name")
-            yield Select([(p, p) for p in PROVIDERS], prompt="provider (required)",
-                         value=self.last.provider or Select.NULL, id="provider")
+            known = self.last.provider in self.providers
+            yield Select([(p, p) for p in self.providers], prompt="provider (required)",
+                         value=self.last.provider if known else Select.NULL, id="provider")
             yield Input(self.last.model, placeholder="model (blank: harness default)", id="model")
             yield Input(placeholder="prompt: what should the agent do?", id="prompt")
             yield Label("Enter dispatches · Tab next field · Esc cancels", classes="hint")
