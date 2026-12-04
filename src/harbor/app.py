@@ -29,6 +29,8 @@ from harbor.panes import Panes
 from harbor.view import Pick, picks, search_text
 
 NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
+RESUME_PROMPT = "Continue where you left off."
+NO_AGENT_DELETE = "Boat can't delete an agent. Highlight its sandbox to delete the sandbox."
 
 
 class Ask(ModalScreen[str | None]):
@@ -298,8 +300,15 @@ class Harbor(App):
             self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
 
     def action_resume(self) -> None:
-        if p := self._box():
-            self._act(f"Resuming {p.box.name}", self.boat.resume, p.box.id)
+        """Start what is highlighted: an agent row continues the agent, a sandbox row starts it."""
+        if not (p := self._box()):
+            return
+        if not p.agent:
+            self._act(f"Starting {p.box.name}", self.boat.resume, p.box.id)
+        elif p.agent.running:
+            self.notify("That agent is already working.")
+        else:
+            self._act("Agent resumed", self.boat.prompt, p.box.id, p.agent, RESUME_PROMPT)
 
     def action_fork(self) -> None:
         if p := self._box():
@@ -311,7 +320,9 @@ class Harbor(App):
                 f"Renamed to {name}", self.boat.rename, p.box.id, name), p.box.name)
 
     def action_delete(self) -> None:
-        if p := self._box():
+        if (p := self._box()) and p.agent:
+            self.notify(NO_AGENT_DELETE, severity="warning")
+        elif p:
             self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
                       lambda typed: self._delete(p, typed))
 

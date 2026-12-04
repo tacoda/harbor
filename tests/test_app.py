@@ -273,3 +273,20 @@ async def test_f8_interrupts_and_f4_disconnects_without_stopping_the_agent():
 async def test_s_stops_the_agent_on_an_agent_row_and_the_sandbox_on_a_sandbox_row():
     boat, _ = await run([row(1), "s", row(0), "s"])
     assert acted(boat) == [("interrupt", BOX, AGENT), ("stop", BOX)]
+
+
+async def test_r_continues_a_stopped_agent_and_starts_a_sandbox():
+    idle = Agent(AGENT, "codex", None, running=False)
+    boat, _ = await run([row(1), "r", row(2), "r"], boat=FakeBoat(idle))
+    assert acted(boat) == [("prompt", BOX, idle, "Continue where you left off."),
+                           ("resume", OFF)]
+
+
+async def test_r_leaves_a_working_agent_alone():
+    boat, _ = await run([row(1), "r"])
+    assert acted(boat) == []
+
+
+async def test_x_on_an_agent_row_never_deletes_the_sandbox():
+    boat, _ = await run([row(1), "x", tuple(BOX), "enter"])
+    assert acted(boat) == []
