@@ -1,4 +1,6 @@
+import tempfile
 from inspect import iscoroutinefunction
+from pathlib import Path
 
 from textual.widgets import Input, RichLog, Select, Static
 
@@ -8,6 +10,7 @@ from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Agent, Box, Line, Order, SshTarget, Update
 from harbor.dashboard import Dashboard
+from harbor.local import Hidden
 from harbor.panes import Panes
 
 BOX = "bx_23456789"
@@ -45,7 +48,8 @@ class FakeBoat:
 
 async def run(steps, inspect=lambda app: None, boat=None, repos=None):
     boat = boat or FakeBoat()
-    app = Harbor(boat, Settings(), poll_seconds=999)
+    hidden = Hidden(Path(tempfile.mkdtemp()) / "hidden.json")
+    app = Harbor(boat, Settings(), poll_seconds=999, hidden=hidden)
     app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
@@ -287,6 +291,15 @@ async def test_r_leaves_a_working_agent_alone():
     assert acted(boat) == []
 
 
-async def test_x_on_an_agent_row_never_deletes_the_sandbox():
-    boat, _ = await run([row(1), "x", tuple(BOX), "enter"])
-    assert acted(boat) == []
+async def test_x_removes_an_agent_from_harbor_and_h_brings_it_back():
+    def rows(app):
+        return [p.key for p in app.query_one(Dashboard).rows["sandboxes"]]
+
+    def seen(app):
+        app.seen = getattr(app, "seen", []) + [rows(app)]
+    boat, history = await run([row(1), "x", seen, "h", seen, row(1), "x", "h", seen],
+                              inspect=lambda app: app.seen)
+    assert acted(boat) == []  # nothing on Boat changed
+    assert history == [[(BOX, None), (OFF, None)],
+                       [(BOX, None), (BOX, AGENT), (OFF, None)],
+                       [(BOX, None), (BOX, AGENT), (OFF, None)]]

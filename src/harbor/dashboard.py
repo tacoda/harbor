@@ -45,17 +45,17 @@ def metrics(items: list[Pick]) -> list[tuple[str, str]]:
     ]
 
 
-def sandbox_row(p: Pick, open_panes: set) -> Text:
-    """A row, marked when it has a pane open."""
-    mark = Text("  ▣ pane open", "cyan") if p.key in open_panes else Text()
+def sandbox_row(p: Pick, marks: dict) -> Text:
+    """A row, with its mark (pane open, hidden) when it has one."""
+    mark = Text(f"  {marks[p.key]}", "cyan") if p.key in marks else Text()
     if p.agent:
         return Text("    ") + agent_label(p.agent) + mark
     return box_label(p.box) + mark
 
 
-def sandbox_rows(items: list[Pick], open_panes: set) -> list[tuple[Text, Pick]]:
+def sandbox_rows(items: list[Pick], marks: dict) -> list[tuple[Text, Pick]]:
     """Every sandbox, each followed by its agents."""
-    return [(sandbox_row(p, open_panes), p) for p in items]
+    return [(sandbox_row(p, marks), p) for p in items]
 
 
 def stops_soon(pick: Pick, now: datetime) -> bool:
@@ -118,13 +118,14 @@ class Dashboard(Vertical):
     def show_target(self, label: Text) -> None:
         self.query_one("#target", Static).update(Text.assemble(("keys act on  ", "dim"), label))
 
-    def show(self, fleet, open_panes: set = frozenset(), now: datetime | None = None) -> None:
+    def show(self, fleet, marks: dict | None = None, now: datetime | None = None) -> None:
         items = picks(fleet)
         for index, (label, value) in enumerate(metrics(items)):
             card = Text.assemble((value, "bold"), "\n", (label, "dim"))
             self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
-        self._fill("sandboxes", sandbox_rows(items, open_panes), "No sandboxes. Press n to create one.")
+        rows = sandbox_rows(items, marks or {})
+        self._fill("sandboxes", rows, "No sandboxes. Press n to create one.")
         self._fill("attention", attention_rows(items, now), "Nothing needs you.")
 
     def _fill(self, name: str, rows: list[tuple[Text, Pick]], empty: str) -> None:

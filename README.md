@@ -70,7 +70,8 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
 | `f` | Fork the sandbox |
 | `e` | Rename the sandbox |
-| `x` | Delete the sandbox for good. Type its id to confirm. Boat can't delete an agent, so on an agent row `x` does nothing. |
+| `x` | Delete the sandbox for good (type its id to confirm). On an agent row, `x` removes the agent from Harbor; it still exists on Boat. |
+| `h` | Show hidden agents, marked `⊘ hidden`. `x` on one brings it back. |
 | `p` / `t` / `i` | Prompt, steer, or interrupt the agent |
 | `o` | Open the sandbox's desktop in your browser |
 | `w` | Show the panes |

@@ -24,13 +24,13 @@ from harbor.console import Console
 from harbor.core import Agent, Box, Order
 from harbor.dashboard import Dashboard
 from harbor.find import Navigate
-from harbor.local import pin, public_key, ssh_command
+from harbor.local import Hidden, pin, public_key, ssh_command
 from harbor.panes import Panes
 from harbor.view import Pick, picks, search_text
 
 NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
 RESUME_PROMPT = "Continue where you left off."
-NO_AGENT_DELETE = "Boat can't delete an agent. Highlight its sandbox to delete the sandbox."
+HIDDEN_NOTE = "Removed from Harbor; it still exists on Boat. h shows hidden agents."
 
 
 class Ask(ModalScreen[str | None]):
@@ -98,12 +98,17 @@ class Harbor(App):
         Binding("slash", "command_palette", "Find"),
         Binding("escape", "home", "Home"),
         Binding("ctrl+right_square_bracket", "home", "Home", show=False),
+        Binding("h", "toggle_hidden", "Hidden"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, boat: Boat, settings: Settings, poll_seconds: float = 5.0):
+    def __init__(self, boat: Boat, settings: Settings, poll_seconds: float = 5.0,
+                 hidden: Hidden | None = None):
         super().__init__()
+        self.hidden = hidden or Hidden()  # agents removed from the screens, not from Boat
+        self.show_hidden = False
+        self.raw_fleet: list = []  # what Boat reported, hidden agents included
         self.boat = boat
         self.settings = settings
         self.poll_seconds = poll_seconds
@@ -157,13 +162,28 @@ class Harbor(App):
 
     def _show_fleet(self, fleet) -> None:
         """New data everywhere: the dashboard, the target, and open agent panes."""
+        self.raw_fleet = fleet
+        fleet = [(box, [a for a in agents if self.show_hidden or a.id not in self.hidden])
+                 for box, agents in fleet]
         self.fleet = fleet
         fresh = {pick.key: pick for pick in picks(fleet)}
         self.target = fresh.get(self.target.key) if self.target else None
         for key, pane in self.query_one(Panes).open.items():
             if isinstance(pane, AgentPane) and key in fresh:
                 pane.pick = fresh[key]
-        self.query_one(Dashboard).show(fleet, set(self.query_one(Panes).open))
+        self.query_one(Dashboard).show(fleet, self._marks())
+
+    def _marks(self) -> dict:
+        """Row marks: an open pane, or an agent that is hidden but shown with h."""
+        marks = {key: "▣ pane open" for key in self.query_one(Panes).open}
+        marks |= {pick.key: "⊘ hidden" for pick in picks(self.fleet)
+                  if pick.agent and pick.agent.id in self.hidden}
+        return marks
+
+    def action_toggle_hidden(self) -> None:
+        self.show_hidden = not self.show_hidden
+        self.notify("Showing hidden agents." if self.show_hidden else "Hiding hidden agents.")
+        self._show_fleet(self.raw_fleet)
 
     # Views
 
@@ -321,7 +341,9 @@ class Harbor(App):
 
     def action_delete(self) -> None:
         if (p := self._box()) and p.agent:
-            self.notify(NO_AGENT_DELETE, severity="warning")
+            hidden = self.hidden.toggle(p.agent.id)
+            self.notify(HIDDEN_NOTE if hidden else "Agent restored.")
+            self._show_fleet(self.raw_fleet)
         elif p:
             self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
                       lambda typed: self._delete(p, typed))
