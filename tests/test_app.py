@@ -68,6 +68,8 @@ def acted(backend):
 
 
 TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
+# On `d` with a running sandbox: repo -> sandbox -> name -> provider -> model
+TO_MODEL_NEW = ["tab", "tab", "tab", "tab"]
 
 
 def log_text(app):
@@ -129,21 +131,21 @@ async def test_agent_form_runs_task_on_repo_in_selected_sandbox():
 
 
 async def test_dispatch_sends_repo_provider_model_and_prompt():
-    backend, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), "tab", "tab", "tab",
+    backend, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), *TO_MODEL_NEW,
                             tuple("gpt-5"), "tab", tuple("fix it"), "enter"], cursor_down=0)
     assert acted(backend) == [("dispatch", Order(prompt="fix it", provider="codex",
                                                  model="gpt-5", repo="tacoda/harbor"))]
 
 
 async def test_dispatch_remembers_provider_and_model():
-    backend, _ = await run(["d", provider("kimi"), "tab", "tab", "tab", tuple("m1"), "tab",
+    backend, _ = await run(["d", provider("kimi"), *TO_MODEL_NEW, tuple("m1"), "tab",
                             tuple("one"), "enter", "a", *TO_PROMPT, tuple("two"), "enter"])
     assert acted(backend)[-1] == ("dispatch", Order(prompt="two", provider="kimi", model="m1",
                                                     sandbox=BOX))
 
 
 async def test_dispatch_rejects_a_bad_repo():
-    backend, _ = await run(["d", provider("pi"), tuple("not a repo"), "tab", "tab", "tab", "tab",
+    backend, _ = await run(["d", provider("pi"), tuple("not a repo"), *TO_MODEL_NEW, "tab",
                             tuple("go"), "enter"])
     assert acted(backend) == []
 
@@ -229,3 +231,27 @@ async def test_detail_shows_the_hint_with_nothing_current():
                         inspect=lambda app: (app.select(None),
                                              str(app.query_one("#detail", Static).render()))[1])
     assert "ctrl+p" in text
+
+
+def sandbox(box_id):
+    """A step that picks a running sandbox in the open dispatch form."""
+    def pick(app):
+        app.screen.query_one("#sandbox", Select).value = box_id
+    return pick
+
+
+async def test_dispatch_can_target_a_running_sandbox():
+    backend, _ = await run(["d", provider("pi"), sandbox(BOX), "tab", "tab", tuple("my-name"),
+                            "tab", "tab", "tab", tuple("go"), "enter"], cursor_down=0)
+    assert acted(backend) == [("dispatch", Order(prompt="go", provider="pi", sandbox=BOX))]
+
+
+async def test_dispatch_offers_only_running_sandboxes():
+    async def options(app, pilot):
+        await pilot.press("d")
+        await pilot.pause()
+        app.seen = [value for _, value in app.screen.query_one("#sandbox", Select)._options
+                    if value is not Select.NULL]
+        await pilot.press("escape")
+    _, seen = await run([options], cursor_down=0, inspect=lambda app: app.seen)
+    assert seen == [BOX]

@@ -1,4 +1,4 @@
-"""The dispatch form: repo, provider, model, and prompt on one screen."""
+"""The dispatch form: repo, sandbox, provider, model, and prompt on one screen."""
 
 from dataclasses import dataclass, field
 
@@ -13,11 +13,12 @@ from harbor.core import Order, parse_repo
 
 @dataclass(frozen=True)
 class Choices:
-    """What the form offers: the workspace's providers and gh repos."""
+    """What the form offers: the workspace's providers, gh repos, and running sandboxes."""
 
     providers: list[str]
     repos: list[str] = field(default_factory=list)
     new_sandbox: bool = False
+    running: list[tuple[str, str]] = field(default_factory=list)  # (label, sandbox id)
 
 
 class Dispatch(ModalScreen[Order | None]):
@@ -30,6 +31,7 @@ class Dispatch(ModalScreen[Order | None]):
         self.providers = choices.providers
         self.repos = choices.repos
         self.new_sandbox = choices.new_sandbox
+        self.live_boxes = choices.running
         self.title_text = title
         self.last = last
 
@@ -37,8 +39,10 @@ class Dispatch(ModalScreen[Order | None]):
         with Vertical(id="dispatch"):
             yield Label(self.title_text, id="title")
             yield self._repo_field()
+            if self.new_sandbox and self.live_boxes:
+                yield Select(self.live_boxes, prompt="sandbox (new)", id="sandbox")
             if self.new_sandbox:
-                yield Input(placeholder="sandbox name (optional)", id="name")
+                yield Input(placeholder="new sandbox name (optional)", id="name")
             known = self.last.provider in self.providers
             yield Select([(p, p) for p in self.providers], prompt="provider (required)",
                          value=self.last.provider if known else Select.NULL, id="provider")
@@ -58,6 +62,12 @@ class Dispatch(ModalScreen[Order | None]):
         if isinstance(field, Select):
             return "" if field.value is Select.NULL else field.value
         return parse_repo(field.value) if field.value.strip() else ""
+
+    def _sandbox(self) -> str:
+        """A running sandbox's id, or "" for a new one."""
+        found = self.query("#sandbox")
+        value = found.first(Select).value if found else Select.NULL
+        return "" if value is Select.NULL else value
 
     def on_mount(self) -> None:
         self.query_one("#repo").focus()
@@ -82,5 +92,7 @@ class Dispatch(ModalScreen[Order | None]):
         except ValueError as error:
             self.notify(str(error), severity="error")
             return
-        self.dismiss(Order(prompt=prompt, provider=provider,
-                           model=self._text("model"), repo=repo, name=self._text("name")))
+        sandbox = self._sandbox()
+        name = "" if sandbox else self._text("name")  # a running sandbox keeps its name
+        self.dismiss(Order(prompt=prompt, provider=provider, model=self._text("model"),
+                           repo=repo, sandbox=sandbox, name=name))

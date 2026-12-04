@@ -383,9 +383,16 @@ class Harbor(App):
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model)
                 then(order)
-        choices = Choices(space.backend.providers, self.repos.get(space.name, []), new_sandbox)
+        running = self._live_boxes(space) if new_sandbox else []
+        choices = Choices(space.backend.providers, self.repos.get(space.name, []), new_sandbox,
+                          running)
         form = Dispatch(title, self.last, choices)
         self.push_screen(form, remember)
+
+    def _live_boxes(self, space: Space) -> list[tuple[str, str]]:
+        """(label, id) of the workspace's sandboxes that are up, from the last refresh."""
+        boxes = next((boxes for s, boxes in self.fleet if s.name == space.name), [])
+        return [(f"{box.name} · {box.state}", box.id) for box, _ in boxes if box.live]
 
     def action_dispatch(self) -> None:
         if not (space := self._space()):
@@ -394,7 +401,7 @@ class Harbor(App):
         def go(order: Order) -> None:
             self.notify(f"Dispatching {order.provider} agent in {space.name}…")
             self._act("Dispatched: agent started", space.backend.dispatch, order)
-        self._order(f"Dispatch in {space.name}: new sandbox + agent", space, True, go)
+        self._order(f"Dispatch in {space.name}", space, True, go)
 
     def action_new_agent(self) -> None:
         if p := self._box():
