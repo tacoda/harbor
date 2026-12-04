@@ -1,7 +1,8 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import create_autospec
 
 import pytest
+from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
 from harbor.boat import Boat, create_request
@@ -11,14 +12,19 @@ ID = "bx_23456789"
 LABEL = ["harbor/workspace=app"]
 
 
+def fake_api():
+    """A mock with BoatApi's real signatures, so a wrong parameter name fails."""
+    return create_autospec(BoatApi, instance=True)
+
+
 def test_delete_repeats_the_id_in_the_confirm_header():
-    api = MagicMock()
+    api = fake_api()
     Boat(api).delete(ID)
     api.delete_sandbox.assert_called_once_with(x_ascii_confirm_delete=ID, sandbox_id=ID)
 
 
 def test_events_come_back_oldest_first_as_lines():
-    api = MagicMock()
+    api = fake_api()
     api.events.return_value = SimpleNamespace(events=[
         SandboxEvent(type="response", data={"content": "done"}),
         SandboxEvent(type="prompt", data={"prompt": "go"})])
@@ -27,7 +33,7 @@ def test_events_come_back_oldest_first_as_lines():
 
 
 def test_new_agent_starts_a_new_conversation_and_returns_its_id():
-    api = MagicMock()
+    api = fake_api()
     api.prompt.return_value.prompt_run.conversation_id = "c9"
     assert Boat(api).new_agent(ID, Order(prompt="hi", provider="codex")) == "c9"
     request = api.prompt.call_args.args[1]
@@ -35,7 +41,7 @@ def test_new_agent_starts_a_new_conversation_and_returns_its_id():
 
 
 def test_prompt_continues_with_the_agents_harness():
-    api = MagicMock()
+    api = fake_api()
     Boat(api).prompt(ID, Agent("c0a8f6c2-0000-4000-8000-000000000001", "codex", None, running=False), "more")
     request = api.prompt.call_args.args[1]
     assert (request.provider, request.prompt) == ("codex", "more")
@@ -43,23 +49,23 @@ def test_prompt_continues_with_the_agents_harness():
 
 def test_check_rejects_an_unknown_provider():
     with pytest.raises(ValueError):
-        Boat(MagicMock()).check(Order(prompt="x", provider="gpt"))
+        Boat(fake_api()).check(Order(prompt="x", provider="gpt"))
 
 
 def test_workspace_scopes_listing_creating_and_forking():
-    api = MagicMock()
+    api = fake_api()
     api.sandboxes.return_value.sandboxes = []
     boat = Boat(api, workspace="app")
     boat.boxes()
     boat.create("web")
     boat.fork(ID)
     assert api.sandboxes.call_args.kwargs["label"] == LABEL
-    assert api.create.call_args.args[0].labels == {"harbor/workspace": "app"}
+    assert api.create.call_args.kwargs["create_sandbox_request"].labels == {"harbor/workspace": "app"}
     assert api.fork.call_args.kwargs["fork_request"].labels == {"harbor/workspace": "app"}
 
 
 def test_without_a_workspace_nothing_is_filtered():
-    api = MagicMock()
+    api = fake_api()
     api.sandboxes.return_value.sandboxes = []
     Boat(api).boxes()
     assert api.sandboxes.call_args.kwargs["label"] is None
@@ -88,21 +94,21 @@ def test_create_request_carries_snapshot_env_files_and_labels():
 
 
 def test_dispatch_clones_waits_then_starts_the_agent():
-    api = MagicMock()
+    api = fake_api()
     api.create.return_value.sandbox.id = ID
     api.get.return_value.sandbox = SimpleNamespace(state="ready", setup_status="done")
     api.prompt.return_value.prompt_run.conversation_id = "c1"
     order = Order(prompt="fix it", provider="codex", model="gpt-5", repo="tacoda/harbor")
 
     assert Boat(api).dispatch(order) == (ID, "c1")
-    assert "gh repo clone tacoda/harbor ~/harbor" in api.create.call_args.args[0].setup_script
+    assert "gh repo clone tacoda/harbor ~/harbor" in api.create.call_args.kwargs["create_sandbox_request"].setup_script
     request = api.prompt.call_args.args[1]
     assert (request.provider, request.model, request.new) == ("codex", "gpt-5", True)
     assert "cloned at ~/harbor" in request.prompt
 
 
 def test_dispatch_stops_when_the_clone_fails():
-    api = MagicMock()
+    api = fake_api()
     api.get.return_value.sandbox = SimpleNamespace(
         state="ready", setup_status="failed", setup_error="auth")
     with pytest.raises(RuntimeError, match="auth"):
@@ -111,7 +117,7 @@ def test_dispatch_stops_when_the_clone_fails():
 
 
 def stub_live_api(state="archived"):
-    api = MagicMock()
+    api = fake_api()
     stopped = SimpleNamespace(id=ID, name="web", state=state, error=None)
     api.sandboxes.return_value.sandboxes = [stopped]
     api.get.return_value.sandbox = SimpleNamespace(id=ID, state="ready", setup_status=None,

@@ -96,7 +96,7 @@ class Boat:
         return [to_box(s) for s in self.api.sandboxes(label=self.filter).sandboxes]
 
     def create(self, name: str) -> None:
-        self.api.create(CreateSandboxRequest(name=name, labels=self.labels))
+        self.api.create(create_sandbox_request=CreateSandboxRequest(name=name, labels=self.labels))
 
     def stop(self, sandbox_id: str) -> None:
         self.api.stop(sandbox_id)
@@ -151,7 +151,8 @@ class Boat:
         return matches[0]
 
     def _into_new(self, order: Order) -> str:
-        sandbox_id = self.api.create(create_request(order, self.labels)).sandbox.id
+        request = create_request(order, self.labels)
+        sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
         if order.repo:
             self._wait_for_setup(sandbox_id)
