@@ -31,7 +31,7 @@ them, from one screen, with one-key shortcuts.
 | `f` | Fork sandbox |
 | `e` | Rename sandbox |
 | `x` | Delete sandbox (type the id to confirm) |
-| `a` | New agent (new conversation) in the sandbox |
+| `a` | Task on the selected sandbox: repo, provider, model, prompt |
 | `p` | Prompt the selected agent |
 | `t` | Steer the running turn of the selected agent |
 | `i` | Interrupt the selected agent |
@@ -56,11 +56,16 @@ them, from one screen, with one-key shortcuts.
    cloned by a per-sandbox setup script, so the account environment stays
    untouched.
    Verify: unit tests for the order and the dispatch flow; pilot tests for the form.
-6. **Finish.** Desktop open (`o`), error notifications, README.
+6. **Input.** `harbor dispatch` with flags, stdin or `--prompt-file`, and
+   `--orders FILE.toml` fan-out. Orders carry `sandbox`, `env`, `files`, and
+   `snapshot`. There is no default provider. An existing sandbox is resumed,
+   then the repo is cloned with a command.
+   Verify: CLI tests for each input path and every rejected input.
+7. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals
 
 - No local terminal panes. herdr already does that well.
 - No secrets, environments, snapshots, or webhooks screens.
-- No config file. Two environment variables cover setup.
+- No config file and no default provider. You choose the provider for every order.

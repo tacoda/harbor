@@ -48,7 +48,7 @@ def test_dispatch_clones_waits_then_starts_the_agent():
     api.prompt.return_value.prompt_run.conversation_id = "c1"
     order = Order(prompt="fix it", provider="codex", model="gpt-5", repo="tacoda/harbor")
 
-    assert Boat(api).dispatch(order) == "c1"
+    assert Boat(api).dispatch(order) == ("bx_23456789", "c1")
     assert "gh repo clone tacoda/harbor ~/harbor" in api.create.call_args.args[0].setup_script
     request = api.prompt.call_args.args[1]
     assert (request.provider, request.model, request.new) == ("codex", "gpt-5", True)
@@ -62,3 +62,48 @@ def test_dispatch_stops_when_the_clone_fails():
     with pytest.raises(RuntimeError, match="auth"):
         Boat(api).dispatch(Order(prompt="x", provider="codex", repo="a/b"))
     api.prompt.assert_not_called()
+
+
+def test_create_request_carries_snapshot_env_and_files():
+    order = Order(prompt="x", provider="codex", snapshot="base", env={"A": "1"},
+                  files={"/home/user/a.txt": b"hi", "/tmp/b.bin": b"\xff\x00"})
+    request = order.create_request()
+    assert (request.var_from, request.env) == ("base", {"A": "1"})
+    text, binary = request.files
+    assert (text.content, text.encoding) == ("hi", "utf8")
+    assert (binary.content, binary.encoding) == ("/wA=", "base64")
+
+
+def stub_live_api(state="archived"):
+    api = MagicMock()
+    stopped = SimpleNamespace(id="bx_23456789", name="web", state=state, error=None)
+    api.sandboxes.return_value.sandboxes = [stopped]
+    api.get.return_value.sandbox = SimpleNamespace(id="bx_23456789", state="ready",
+                                                   setup_status=None, error=None)
+    api.command.return_value = SimpleNamespace(success=True, stderr="")
+    api.prompt.return_value.prompt_run.conversation_id = "c2"
+    return api
+
+
+def test_dispatch_into_existing_sandbox_resumes_clones_and_prompts():
+    api = stub_live_api()
+    order = Order(prompt="go", provider="pi", repo="tacoda/harbor", sandbox="web")
+    assert Boat(api).dispatch(order) == ("bx_23456789", "c2")
+    api.create.assert_not_called()
+    api.resume.assert_called_once_with("bx_23456789")
+    command = api.command.call_args.args[1].command
+    assert command.startswith("[ -d ~/harbor ] || gh repo clone tacoda/harbor ~/harbor")
+
+
+def test_dispatch_into_a_running_sandbox_skips_resume():
+    api = stub_live_api(state="running")
+    Boat(api).dispatch(Order(prompt="go", provider="pi", sandbox="web"))
+    api.resume.assert_not_called()
+    api.command.assert_not_called()
+
+
+def test_find_refuses_an_ambiguous_name():
+    api = stub_live_api()
+    api.sandboxes.return_value.sandboxes *= 2
+    with pytest.raises(ValueError, match="2 sandboxes"):
+        Boat(api).find("web")

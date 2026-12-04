@@ -14,11 +14,9 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label, RichLog, Static, Tree
 
-from harbor.boat import Boat, Order
+from harbor.boat import LIVE, Boat, Order
 from harbor.dispatch import Dispatch
 
-# Boat answers conversation calls only for a sandbox that is up.
-LIVE = {"ready", "idle", "running"}
 STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "error": "red"}
 
 
@@ -120,10 +118,10 @@ class Harbor(App):
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, boat: Boat, provider: str = "claude", poll_seconds: float = 5.0):
+    def __init__(self, boat: Boat, poll_seconds: float = 5.0):
         super().__init__()
         self.boat = boat
-        self.last = Order(prompt="", provider=provider)  # the form remembers provider and model
+        self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.poll_seconds = poll_seconds
 
     def compose(self) -> ComposeResult:
@@ -292,7 +290,7 @@ class Harbor(App):
     def action_new_agent(self) -> None:
         if s := self._sandbox():
             self._order(f"New agent on {s.name}", False, lambda order: self._act(
-                "Agent started", self.boat.new_agent, s.id, order))
+                "Agent started", self.boat.dispatch, replace(order, sandbox=s.id)))
 
     def action_prompt(self) -> None:
         if p := self._agent():

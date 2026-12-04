@@ -21,20 +21,19 @@ class Dispatch(ModalScreen[Order | None]):
         self.new_sandbox = new_sandbox
 
     def compose(self) -> ComposeResult:
-        providers = PROVIDERS if self.last.provider in PROVIDERS else [self.last.provider, *PROVIDERS]
         with Vertical(id="dispatch"):
             yield Label(self.title_text, id="title")
+            yield Input(placeholder="repo: owner/name (optional)", id="repo")
             if self.new_sandbox:
-                yield Input(placeholder="repo: owner/name (optional)", id="repo")
                 yield Input(placeholder="sandbox name (optional)", id="name")
-            yield Select([(p, p) for p in providers], value=self.last.provider,
-                         allow_blank=False, id="provider")
+            yield Select([(p, p) for p in PROVIDERS], prompt="provider (required)",
+                         value=self.last.provider or Select.NULL, id="provider")
             yield Input(self.last.model, placeholder="model (blank: harness default)", id="model")
             yield Input(placeholder="prompt: what should the agent do?", id="prompt")
             yield Label("Enter dispatches · Tab next field · Esc cancels", classes="hint")
 
     def on_mount(self) -> None:
-        self.query_one("#repo" if self.new_sandbox else "#prompt").focus()
+        self.query_one("#repo").focus()
 
     def _text(self, field: str) -> str:
         found = self.query(f"#{field}")
@@ -46,10 +45,15 @@ class Dispatch(ModalScreen[Order | None]):
             self.notify("Write a prompt first.", severity="warning")
             self.query_one("#prompt").focus()
             return
+        provider = self.query_one(Select).value
+        if provider is Select.NULL:
+            self.notify("Choose a provider.", severity="warning")
+            self.query_one(Select).focus()
+            return
         try:
             repo = parse_repo(self._text("repo")) if self._text("repo") else ""
         except ValueError as error:
             self.notify(str(error), severity="error")
             return
-        self.dismiss(Order(prompt=prompt, provider=self.query_one(Select).value,
+        self.dismiss(Order(prompt=prompt, provider=provider,
                            model=self._text("model"), repo=repo, name=self._text("name")))

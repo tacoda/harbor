@@ -1,7 +1,7 @@
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
-from textual.widgets import RichLog, Tree
+from textual.widgets import RichLog, Select, Tree
 
 from harbor.app import Harbor
 from harbor.boat import Order
@@ -51,17 +51,29 @@ class FakeBoat:
 
 async def run(keys, cursor_down=0, inspect=lambda app: None):
     boat = FakeBoat()
-    app = Harbor(boat, provider="claude", poll_seconds=999)
+    app = Harbor(boat, poll_seconds=999)
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
         await pilot.press(*["down"] * cursor_down)
         for key in keys:
-            await pilot.press(*key) if isinstance(key, tuple) else await pilot.press(key)
+            if callable(key):
+                key(app)
+            elif isinstance(key, tuple):
+                await pilot.press(*key)
+            else:
+                await pilot.press(key)
             await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
         return boat, inspect(app)
+
+
+def provider(name):
+    """A step that picks a provider in the open form."""
+    def pick(app):
+        app.screen.query_one(Select).value = name
+    return pick
 
 
 def acted(boat):
@@ -97,27 +109,38 @@ async def test_delete_needs_the_exact_id():
     assert acted(boat) == [("delete", BOX)]
 
 
-async def test_new_agent_form_defaults_to_the_configured_provider():
-    boat, _ = await run(["a", tuple("hi"), "enter"])
-    assert acted(boat) == [("new_agent", BOX, Order(prompt="hi", provider="claude"))]
+TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
+
+
+async def test_agent_form_needs_a_provider():
+    boat, _ = await run(["a", *TO_PROMPT, tuple("hi"), "enter"])
+    assert acted(boat) == []
+
+
+async def test_agent_form_runs_task_on_repo_in_selected_sandbox():
+    boat, _ = await run(["a", provider("codex"), tuple("tacoda/harbor"), "tab", "tab",
+                         tuple("gpt-5"), "tab", tuple("go"), "enter"])
+    assert acted(boat) == [("dispatch", Order(prompt="go", provider="codex", model="gpt-5",
+                                              repo="tacoda/harbor", sandbox=BOX))]
 
 
 async def test_dispatch_sends_repo_provider_model_and_prompt():
-    boat, _ = await run(["d", tuple("tacoda/harbor"), "tab", "tab", "tab", tuple("gpt-5"),
-                         "tab", tuple("fix it"), "enter"])
-    assert acted(boat) == [("dispatch", Order(prompt="fix it", provider="claude",
+    boat, _ = await run(["d", provider("codex"), tuple("tacoda/harbor"), "tab", "tab", "tab",
+                         tuple("gpt-5"), "tab", tuple("fix it"), "enter"])
+    assert acted(boat) == [("dispatch", Order(prompt="fix it", provider="codex",
                                               model="gpt-5", repo="tacoda/harbor"))]
 
 
 async def test_dispatch_remembers_provider_and_model():
-    boat, _ = await run(["d", "tab", "tab", "tab", tuple("m1"), "tab", tuple("one"), "enter",
-                         "a", tuple("two"), "enter"])
-    assert acted(boat)[-1] == ("new_agent", BOX, Order(prompt="two", provider="claude", model="m1"))
+    boat, _ = await run(["d", provider("kimi"), "tab", "tab", "tab", tuple("m1"), "tab",
+                         tuple("one"), "enter", "a", *TO_PROMPT, tuple("two"), "enter"])
+    assert acted(boat)[-1] == ("dispatch", Order(prompt="two", provider="kimi", model="m1",
+                                                 sandbox=BOX))
 
 
 async def test_dispatch_rejects_a_bad_repo():
-    boat, _ = await run(["d", tuple("not a repo"), "tab", "tab", "tab", "tab", tuple("go"),
-                         "enter"])
+    boat, _ = await run(["d", provider("pi"), tuple("not a repo"), "tab", "tab", "tab", "tab",
+                         tuple("go"), "enter"])
     assert acted(boat) == []
 
 
