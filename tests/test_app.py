@@ -83,18 +83,14 @@ def cards(app):
 
 async def test_a_workspace_shows_its_dashboard():
     _, (shown, numbers, running) = await run([], cursor_down=0, inspect=lambda app: (
-        app.query_one("#dashboard").display, cards(app), app.query_one(Dashboard).rows["running"]))
+        app.query_one("#dashboard").display, cards(app), app.query_one(Dashboard).rows["sandboxes"]))
     assert shown and numbers == ["1 / 2", "1", "0", "n/a"]
-    assert [p.key for p in running] == [("tacoda", BOX, AGENT), ("tacoda", BOX, None)]
+    assert [p.key for p in running] == [("tacoda", BOX, None), ("tacoda", BOX, AGENT),
+                                        ("tacoda", OFF, None)]
 
 
 async def test_enter_on_a_dashboard_row_makes_it_current():
-    async def step(app, pilot):
-        app.query_one("#running").focus()
-        await pilot.pause()
-        await pilot.press("down", "enter")
-        await pilot.pause()
-    _, (key, board) = await run([step], cursor_down=0, inspect=lambda app: (
+    _, (key, board) = await run([highlight(1), "enter"], cursor_down=0, inspect=lambda app: (
         app.current.key, app.query_one("#dashboard").display))
     assert key == ("tacoda", BOX, AGENT) and not board
 
@@ -203,15 +199,16 @@ async def test_repo_comes_from_the_gh_list_when_there_is_one():
 async def test_c_opens_ssh_to_the_selected_box(monkeypatch):
     monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
     monkeypatch.setattr("harbor.app.pin", lambda target: True)
-    ran = []
-    monkeypatch.setattr(Harbor, "_run_ssh", lambda self, argv: ran.append(argv))
+    attached = []
+    monkeypatch.setattr(Harbor, "_attach", lambda self, pick, argv: attached.append((pick, argv)))
     backend = FakeBackend()
     backend.ssh = lambda box_id, key: (backend.calls.append(("ssh", box_id, key)) or
                                        SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
     space = Space("tacoda", "t", backend)
     await run(["c"], spaces=[space])
     assert backend.calls[-1] == ("ssh", BOX, "ssh-ed25519 AAAA me")
-    assert ran and ran[0][-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in ran[0]
+    argv = attached[0][1]
+    assert argv[-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in argv
 
 
 async def find(app, pilot, query):
@@ -242,3 +239,35 @@ async def test_search_offers_shells_only_for_live_sandboxes():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
     assert "shell web · tacoda" in texts
     assert not any(text.startswith("shell old") for text in texts)
+
+
+def highlight(index):
+    """A step that highlights a row in the dashboard's sandbox list."""
+    async def step(app, pilot):
+        app.query_one("#sandboxes").focus()
+        await pilot.pause()
+        app.query_one("#sandboxes").highlighted = index
+        await pilot.pause()
+    return step
+
+
+async def test_keys_act_on_the_highlighted_dashboard_row():
+    backend, (view, target) = await run([highlight(0), "s", highlight(2), "r"], cursor_down=0,
+                                        inspect=lambda app: (app.view, app.target.key))
+    assert acted(backend) == [("stop", BOX), ("resume", OFF)]
+    assert view == "board" and target == ("tacoda", OFF, None)
+
+
+async def test_shell_opens_inside_the_tui_and_survives_leaving_it(monkeypatch):
+    monkeypatch.setattr(Harbor, "_ssh_argv", staticmethod(
+        lambda pick: ["bash", "--norc", "--noprofile", "-i"]))
+
+    async def check(app, pilot):
+        await pilot.pause(0.5)
+        app.seen = [app.view, list(app.consoles)]
+        await pilot.press("ctrl+right_square_bracket")
+        await pilot.pause()
+        app.seen += [app.view, list(app.consoles)]
+    _, seen = await run([highlight(0), "c", check], cursor_down=0,
+                              inspect=lambda app: app.seen)
+    assert seen == ["console", [BOX], "board", [BOX]]

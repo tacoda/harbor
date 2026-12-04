@@ -83,7 +83,11 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
     Needs attention list. Enter opens a row; escape steps back. The d form can
     target a running sandbox.
     Verify: rule tests for the attention order; pilot tests for Enter and escape.
-11. **Finish.** Desktop open (`o`), error notifications, README.
+11. **Act from the dashboard; shells inside Harbor.** The highlighted
+    dashboard row is the target of every key. `c` runs ssh in a pty-backed
+    console widget (pyte) inside the TUI; ctrl+] leaves it running.
+    Verify: pilot tests for targeting and a local bash in the console.
+12. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals

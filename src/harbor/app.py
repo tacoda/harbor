@@ -1,6 +1,5 @@
 """Harbor: every workspace, its boxes, and the agents inside them, found by search."""
 
-import subprocess
 import webbrowser
 from dataclasses import replace
 from functools import partial
@@ -13,6 +12,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label, RichLog, Static
 
+from harbor.console import Console
 from harbor.core import Agent, Box, Line, Order
 from harbor.dashboard import Dashboard
 from harbor.dispatch import Choices, Dispatch
@@ -104,7 +104,9 @@ class Harbor(App):
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
     #panels { height: 1fr; }
-    #running, #attention { width: 1fr; border: round $panel-lighten-2; }
+    #sandboxes, #attention { width: 1fr; border: round $panel-lighten-2; }
+    #target { height: 1; padding: 0 1; }
+    #consoles { height: 1fr; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
     Dispatch { align: center middle; }
@@ -139,13 +141,17 @@ class Harbor(App):
         self.poll_seconds = poll_seconds
         self.repos: dict[str, list[str]] = {}  # workspace name -> owner/name, from gh
         self.fleet: list = []  # [(space, [(box, [agent])])] from the last refresh
-        self.current: Pick | None = None
+        self.current: Pick | None = None  # what the screen shows
+        self.target: Pick | None = None  # the dashboard row keys act on, when there is one
+        self.view = "board"  # board, detail, or console
+        self.consoles: dict[str, Console] = {}  # box id -> open shell
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield Static("Loading workspaces…", id="detail")
         yield Dashboard(id="dashboard")
         yield RichLog(id="log", wrap=True)
+        yield Vertical(id="consoles")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -192,29 +198,48 @@ class Harbor(App):
         everything = picks(fleet)
         keep = self.current.key if self.current else None
         fresh = next((p for p in everything if p.key == keep), None)
-        self.select(fresh or (everything[0] if everything else None))
+        pick = fresh or (everything[0] if everything else None)
+        if self.view == "console":
+            self.current = pick  # a refresh never pulls you out of a shell
+            return
+        self.select(pick)
 
     def select(self, pick: Pick | None) -> None:
         """Make `pick` current. A workspace (or nothing) shows the dashboard."""
         self.current = pick
         self.sub_title = pick.space.title if pick else ""
-        board = pick is None or pick.box is None
-        self.query_one("#dashboard").display = board
-        self.query_one("#detail").display = self.query_one("#log").display = not board
-        if board:
-            self.query_one(Dashboard).show(self.fleet, pick)
+        if pick is None or pick.box is None:
+            self._show_board(pick)
             return
+        self._show_view("detail")
         self.query_one("#detail", Static).update(describe(pick))
         log = self.query_one(RichLog)
         log.clear()
-        if pick and pick.agent:
+        if pick.agent:
             self.load_events(pick)
             return
         for line in overview(self.fleet, pick):
             log.write(line)
 
+    def _show_board(self, pick: Pick | None) -> None:
+        """The dashboard. The target survives only while it is in the same workspace."""
+        self._show_view("board")
+        same_space = self.target and pick and self.target.space.name == pick.space.name
+        self.target = self.target if same_space else None
+        self.query_one(Dashboard).show(self.fleet, pick, set(self.consoles))
+
+    def _show_view(self, view: str) -> None:
+        self.view = view
+        self.query_one("#dashboard").display = view == "board"
+        self.query_one("#detail").display = self.query_one("#log").display = view == "detail"
+        self.query_one("#consoles").display = view == "console"
+
     def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
         self.select(message.pick)
+
+    def on_dashboard_targeted(self, message: Dashboard.Targeted) -> None:
+        self.target = message.pick
+        self.query_one(Dashboard).show_target(Text(search_text(message.pick)))
 
     def action_back(self) -> None:
         """Step out: from an agent to its sandbox, from a sandbox to its workspace."""
@@ -233,7 +258,7 @@ class Harbor(App):
         return found
 
     def open_shell(self, pick: Pick) -> None:
-        self.select(pick)
+        self.target = pick
         self.action_ssh()
 
     @work(thread=True, exclusive=True, group="events")
@@ -251,6 +276,9 @@ class Harbor(App):
     # Selection
 
     def _pick(self) -> Pick | None:
+        """On the dashboard, the highlighted row. Elsewhere, what the screen shows."""
+        if self.view == "board" and self.target:
+            return self.target
         return self.current
 
     def _space(self) -> Space | None:
@@ -374,19 +402,47 @@ class Harbor(App):
         if not pick.box.live:
             self.call_from_thread(self.notify, "Resume it first (r).", severity="warning")
             return
+        if pick.box.id in self.consoles:
+            self.call_from_thread(self._show_console, pick.box.id)
+            return
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
-            self.call_from_thread(self._run_ssh, argv)
+            self.call_from_thread(self._attach, pick, argv)
 
     @staticmethod
     def _ssh_argv(pick: Pick) -> list[str]:
         target = pick.space.backend.ssh(pick.box.id, public_key(pick.space.key))
         return ssh_command(target, pick.space.key, pinned=pin(target))
 
-    def _run_ssh(self, argv: list[str]) -> None:
-        with self.suspend():
-            subprocess.run(argv, check=False)  # ssh exit codes are the session's, not errors
-        self.reload()
+    def _attach(self, pick: Pick, argv: list[str]) -> None:
+        console = Console(argv, f"shell {pick.box.name} · {pick.space.name}")
+        self.consoles[pick.box.id] = console
+        self.query_one("#consoles").mount(console)
+        self._show_console(pick.box.id)
+
+    def _show_console(self, box_id: str) -> None:
+        for shown, console in self.consoles.items():
+            console.display = shown == box_id
+        self._show_view("console")
+        self.consoles[box_id].focus()
+
+    def on_console_left(self) -> None:
+        """ctrl+]: back to the dashboard or detail. The shell keeps running."""
+        self.select(self.current)
+        if self.view == "board":
+            self.query_one("#sandboxes").focus()
+
+    def on_console_closed(self, message: Console.Closed) -> None:
+        box_id = next((k for k, c in self.consoles.items() if c is message.console), None)
+        self.consoles.pop(box_id, None)
+        message.console.remove()
+        self.notify("Shell closed.")
+        if self.view == "console":
+            self.on_console_left()
+
+    def on_unmount(self) -> None:
+        for console in self.consoles.values():
+            console.close()
 
     @work(thread=True)
     def action_desktop(self) -> None:

@@ -77,7 +77,8 @@ rest keep working.
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good. Type its id to confirm. |
 | `p` / `t` / `i` | Prompt, steer, or interrupt the selected agent |
-| `c` | SSH into the selected sandbox (Boat) |
+| `c` | Open a shell on the sandbox, inside Harbor (Boat) |
+| `ctrl+]` | Leave a shell. It keeps running, and `c` brings it back. |
 | `o` | Open the sandbox's desktop (Boat) or URL (Sprites) |
 | `g` / `q` | Refresh or quit |
 
@@ -87,16 +88,18 @@ one, and every key acts on it. Picking a shell opens SSH straight away. Search
 reads the last refresh, so it doesn't wait on the network.
 
 A workspace shows its dashboard: four numbers (sandboxes up, agents running,
-agents waiting on you, and cost this month), then two lists. **Running** has
-working agents and the sandboxes that are up. **Needs attention** has, most
-urgent first:
+agents waiting on you, and cost this month), then two lists. **Sandboxes** has
+every sandbox with its agents under it. **Needs attention** has, most urgent
+first:
 
 - sandboxes in error, with degraded health, or with a failed setup
 - sandboxes that stop by themselves within 15 minutes while an agent works
 - agents that finished and are waiting for you to prompt them
 - sandboxes that are up with nothing running, which still cost money
 
-Press Enter on any row to open it. A sandbox shows its details and its agents,
+The highlighted row is what every key acts on, so you can stop, resume, fork,
+dispatch to, or open a shell on a sandbox without leaving the dashboard. The
+line under the numbers says which row that is. Press Enter on a row to open it. A sandbox shows its details and its agents,
 an agent shows its prompts and output, and `escape` steps back out.
 Everything refreshes every 5 seconds.
 
@@ -170,8 +173,10 @@ sprite, or you pass its API key with `env`.
 
 ## SSH
 
-`c` authorizes the workspace's public key (`KEY.pub`) on the sandbox, then
-pauses the TUI and runs `ssh`. Exit the shell to come back. Boat reports the
+`c` authorizes the workspace's public key (`KEY.pub`) on the sandbox, then runs
+`ssh` in a terminal inside Harbor. `ctrl+]` takes you back to the dashboard and
+leaves the shell running; the sandbox's row shows `⌨ shell open`, and `c` on it
+returns to the same session. Exiting the shell closes it. Boat reports the
 sandbox's host key, and Harbor writes it to `~/.config/harbor/known_hosts`,
 so `ssh` checks the host on the first connection too
 (`StrictHostKeyChecking=yes`). A stopped sandbox needs `r` first. Sprites

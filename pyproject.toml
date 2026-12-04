@@ -11,6 +11,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "boat-sdk>=1.15.0",
+    "pyte>=0.8.2",
     "sprites-py>=0.8.0",
     "textual>=8.2.8",
 ]

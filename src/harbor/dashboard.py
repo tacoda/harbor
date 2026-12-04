@@ -1,7 +1,8 @@
 """The workspace dashboard: metrics, what is running, and what needs you.
 
 The rules are plain functions over picks, so they are easy to test. The widget
-only lays them out. Enter on any row makes that row the current pick.
+only lays them out. The highlighted row is the target of every key, so you act
+on a sandbox without leaving the dashboard. Enter opens the row.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -49,12 +50,16 @@ def metrics(items: list[Pick]) -> list[tuple[str, str]]:
     ]
 
 
-def running_rows(items: list[Pick]) -> list[tuple[Text, Pick]]:
-    """Working agents first, then every sandbox that is up."""
-    agents = [(agent_label(p.agent) + Text(f"  · {p.box.name}", "dim"), p)
-              for p in items if p.agent and p.agent.running]
-    boxes = [(box_label(p.box), p) for p in box_rows(items) if p.box.live]
-    return agents + boxes
+def sandbox_row(p: Pick, shells: set[str]) -> Text:
+    if p.agent:
+        return Text("    ") + agent_label(p.agent)
+    mark = Text("  ⌨ shell open", "cyan") if p.box.id in shells else Text()
+    return box_label(p.box) + mark
+
+
+def sandbox_rows(items: list[Pick], shells: set[str]) -> list[tuple[Text, Pick]]:
+    """Every sandbox in the workspace, each followed by its agents."""
+    return [(sandbox_row(p, shells), p) for p in items if p.box]
 
 
 def stops_soon(pick: Pick, now: datetime) -> bool:
@@ -80,48 +85,68 @@ def attention_rows(items: list[Pick], now: datetime) -> list[tuple[Text, Pick]]:
 
 class Dashboard(Vertical):
     class Picked(Message):
+        """Enter on a row: open it."""
+
         def __init__(self, pick: Pick):
             super().__init__()
             self.pick = pick
 
+    class Targeted(Picked):
+        """A row was highlighted: keys now act on it."""
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.rows: dict[str, list[Pick]] = {"running": [], "attention": []}
+        self.rows: dict[str, list[Pick]] = {"sandboxes": [], "attention": []}
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
             for index in range(4):
                 yield Static(classes="metric", id=f"metric-{index}")
+        yield Static(id="target")
         with Horizontal(id="panels"):
-            yield OptionList(id="running")
+            yield OptionList(id="sandboxes")
             yield OptionList(id="attention")
 
     def on_mount(self) -> None:
-        self.query_one("#running").border_title = "Running"
+        self.query_one("#sandboxes").border_title = "Sandboxes"
         self.query_one("#attention").border_title = "Needs attention"
 
-    def show(self, fleet, pick: Pick | None, now: datetime | None = None) -> None:
+    def show_target(self, label: Text) -> None:
+        self.query_one("#target", Static).update(Text.assemble(("keys act on  ", "dim"), label))
+
+    def show(self, fleet, pick: Pick | None, shells: set[str] = frozenset(),
+             now: datetime | None = None) -> None:
         items = in_scope(fleet, pick)
         for index, (label, value) in enumerate(metrics(items)):
             card = Text.assemble((value, "bold"), "\n", (label, "dim"))
             self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
-        self._fill("running", running_rows(items), "Nothing is running.")
+        self._fill("sandboxes", sandbox_rows(items, shells), "No sandboxes. Press d or n.")
         self._fill("attention", attention_rows(items, now), "Nothing needs you.")
 
     def _fill(self, name: str, rows: list[tuple[Text, Pick]], empty: str) -> None:
-        """Replace a panel's rows and keep the highlighted line across refreshes."""
+        """Replace a panel's rows and keep the same row highlighted across refreshes."""
         panel = self.query_one(f"#{name}", OptionList)
-        keep = panel.highlighted
+        old = self.rows[name]
+        keep = old[panel.highlighted].key if panel.highlighted is not None and old else None
         panel.clear_options()
         self.rows[name] = [pick for _, pick in rows]
         options = [Option(text) for text, _ in rows] or [Option(Text(empty, "dim"), disabled=True)]
         panel.add_options(options)
-        if keep is not None and keep < len(rows):
-            panel.highlighted = keep
+        keys = [pick.key for pick in self.rows[name]]
+        if keep in keys:
+            panel.highlighted = keys.index(keep)
+
+    def _row(self, event) -> Pick | None:
+        rows = self.rows[event.option_list.id]
+        return rows[event.option_index] if event.option_index < len(rows) else None
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        rows = self.rows[event.option_list.id]
-        if event.option_index < len(rows):
-            self.post_message(self.Picked(rows[event.option_index]))
+        if pick := self._row(event):
+            self.post_message(self.Picked(pick))
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        event.stop()
+        if pick := self._row(event):
+            self.post_message(self.Targeted(pick))
