@@ -1,6 +1,8 @@
 """`harbor` opens the TUI. `harbor agent` starts agents without it."""
 
 import argparse
+import asyncio
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -92,4 +94,21 @@ def main(argv: list[str] | None = None) -> None:
 
     from harbor.app import Harbor
 
-    Harbor(boat, settings).run()
+    run_tui(Harbor(boat, settings))
+
+
+def run_tui(app, exit_process=os._exit) -> None:
+    """Run the app, then end the process without waiting on background threads.
+
+    Harbor's threads only read from Boat (a stream waits up to a minute for its
+    next frame), so nothing is lost by not joining them. Waiting is what made
+    quitting hang: asyncio.run joins its executor, then Python joins it again.
+    The terminal is already restored when run_async returns.
+    """
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(app.run_async())
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        exit_process(app.return_code or 0)

@@ -94,3 +94,31 @@ def test_unknown_keys_in_an_order_file_are_rejected(tmp_path):
     (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nsandbox = "x"\n')
     code, _, out = run(["--orders", str(tmp_path / "o.toml"), "--boat", "web", "--provider", "pi"])
     assert code == 2 and "sandbox" in out
+
+
+def test_quitting_does_not_wait_for_a_stuck_thread():
+    import threading
+    import time
+
+    from textual import work
+    from textual.app import App
+
+    from harbor.cli import run_tui
+
+    release = threading.Event()
+
+    class Stuck(App):
+        def on_mount(self):
+            self.wait_forever()
+            self.set_timer(0.2, self.exit)
+
+        @work(thread=True)
+        def wait_forever(self):
+            release.wait()  # like a stream blocked in a network read
+
+    app, codes = Stuck(), []
+    app.run_async = lambda: App.run_async(app, headless=True)
+    started = time.monotonic()
+    run_tui(app, exit_process=codes.append)
+    release.set()
+    assert codes == [0] and time.monotonic() - started < 5
