@@ -289,7 +289,12 @@ class Harbor(App):
             f"Creating {name}", self.boat.create, name))
 
     def action_stop(self) -> None:
-        if p := self._box():
+        """Stop what is highlighted: an agent row stops the agent, a sandbox row the sandbox."""
+        if not (p := self._box()):
+            return
+        if p.agent:
+            self._act("Agent stopped", self.boat.interrupt, p.box.id, p.agent.id)
+        else:
             self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
 
     def action_resume(self) -> None:

@@ -67,7 +67,7 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
 | `Enter` | Open a pane: a shell for a sandbox, the conversation for an agent |
 | `c` | Open a shell pane on the sandbox |
-| `r` / `s` | Start or stop the sandbox |
+| `r` / `s` | Start or stop. On an agent row, `s` stops the agent and leaves the sandbox up. |
 | `f` | Fork the sandbox |
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good. Type its id to confirm. |
