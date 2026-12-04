@@ -39,10 +39,24 @@ backend = "sprites"         # token from SPRITE_TOKEN
 
 [workspaces.tacoda]
 account = "tacoda"
+git = "~/.gitconfig-tacoda"   # a gitconfig profile file
+repo_owners = ["tacoda"]      # where the repo list comes from
 
 [workspaces.parento]
 account = "parento"
+git = "~/.gitconfig-parento"
 ```
+
+A workspace's `git` profile does two things. Its `user.name` and `user.email`
+go onto every box before the agent starts, so commits carry the right identity.
+Its `core.sshCommand` key (`ssh -i ~/.ssh/id_tacoda`) is the key Harbor uses to
+SSH into the box. Set `ssh_key` to use a different key. Your private key never
+leaves your machine, and pushing from the box still uses the backend's GitHub
+access.
+
+The repo list comes from `gh repo list` for each of `repo_owners`, or for your
+own account when the list is empty. Set `gh_user` to list as a gh account other
+than the active one.
 
 A workspace owns the boxes that carry its label (`harbor/workspace` on Boat,
 `harbor-ws-NAME` on Sprites). So two workspaces on one account still show
@@ -61,11 +75,16 @@ rest keep working.
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good. Type its id to confirm. |
 | `p` / `t` / `i` | Prompt, steer, or interrupt the selected agent |
+| `c` | SSH into the selected sandbox (Boat) |
 | `o` | Open the sandbox's desktop (Boat) or URL (Sprites) |
 | `g` / `q` | Refresh or quit |
 
 The tree goes workspace, then sandboxes, then agents. Select an agent and its
 prompts and output show on the right. The tree refreshes every 5 seconds.
+
+In the form, the repo field is the workspace's gh repo list, labeled
+`name · owner`. Open it and type `har` to jump to `harbor`. If gh isn't
+available, the field takes `owner/name` as text instead.
 
 The form has no default provider, so you pick one each session. After that it
 remembers your provider and model. Leave the model blank to use the harness
@@ -131,10 +150,19 @@ off (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandb
 because the sprite is the sandbox. The agent CLI must be signed in on the
 sprite, or you pass its API key with `env`.
 
+## SSH
+
+`c` authorizes the workspace's public key (`KEY.pub`) on the sandbox, then
+pauses the TUI and runs `ssh`. Exit the shell to come back. Boat reports the
+sandbox's host key, and Harbor writes it to `~/.config/harbor/known_hosts`,
+so `ssh` checks the host on the first connection too
+(`StrictHostKeyChecking=yes`). A stopped sandbox needs `r` first. Sprites
+don't support `c`. Use `sprite console` from the sprite CLI instead.
+
 ## How the repo gets there
 
-Harbor runs
-`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...` on the box
+Harbor runs the git identity commands, then
+`[ -d ~/name ] || gh repo clone owner/name ~/name || git clone ...`, on the box
 (on a new Boat sandbox, as its setup script). A second task on the same repo
 reuses the folder. Harbor waits for the clone before it starts the agent. If
 the clone fails, you get the error and no agent starts. A private repo needs

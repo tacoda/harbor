@@ -35,6 +35,7 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
 | `p` | Prompt the selected agent |
 | `t` | Steer the running turn of the selected agent |
 | `i` | Interrupt the selected agent |
+| `c` | SSH into the sandbox |
 | `o` | Open the sandbox desktop in a browser |
 | `g` | Refresh now |
 | `q` | Quit |
@@ -67,7 +68,13 @@ run in them, grouped by workspace, from one screen, with one-key shortcuts.
    `Order`) with Boat and Sprites backends. On Sprites an agent is a
    self-stopping service that holds a task while the CLI runs.
    Verify: config, Sprites, and routing tests; the TUI tree shows every workspace.
-8. **Finish.** Desktop open (`o`), error notifications, README.
+8. **SSH, repo list, git profiles.** `c` authorizes the workspace key and runs
+   `ssh` with a pinned host key. The repo field lists `gh repo list` per
+   workspace. Each workspace names a gitconfig profile whose identity goes onto
+   every box. Sidebar narrowed to 30%.
+   Verify: unit tests plus a live Boat run (ssh with the pinned key, git email
+   on the box).
+9. **Finish.** Desktop open (`o`), error notifications, README.
    Verify: full test suite, ruff, CodeScene safeguard, then commit.
 
 ## Non-goals

@@ -1,7 +1,7 @@
 from textual.widgets import RichLog, Select, Tree
 
 from harbor.app import Harbor, Space
-from harbor.core import Agent, Box, Line, Order
+from harbor.core import Agent, Box, Line, Order, SshTarget
 
 BOX = "bx_23456789"
 OFF = "bx_abcdefgh"
@@ -31,9 +31,10 @@ class FakeBackend:
         return [Line("prompt", "fix tests"), Line("response", "done")]
 
 
-async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None):
+async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None, repos=None):
     backend = FakeBackend()
     app = Harbor(spaces or [Space("tacoda", "tacoda (tacoda · boat)", backend)], poll_seconds=999)
+    app.load_repos = lambda: app.repos.update({"tacoda": repos or []})  # no gh in tests
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
@@ -54,7 +55,7 @@ async def run(keys, cursor_down=1, inspect=lambda app: None, spaces=None):
 def provider(name):
     """A step that picks a provider in the open form."""
     def pick(app):
-        app.screen.query_one(Select).value = name
+        app.screen.query_one("#provider", Select).value = name
     return pick
 
 
@@ -152,3 +153,31 @@ async def test_selecting_an_agent_shows_its_events():
     _, text = await run([], cursor_down=2, inspect=lambda app: "\n".join(
         line.text for line in app.query_one(RichLog).lines))
     assert "fix tests" in text and "done" in text
+
+
+def repo(name):
+    """A step that picks a repo in the open form's gh list."""
+    def pick(app):
+        app.screen.query_one("#repo", Select).value = name
+    return pick
+
+
+async def test_repo_comes_from_the_gh_list_when_there_is_one():
+    backend, _ = await run(["a", repo("tacoda/kiln"), provider("pi"), *TO_PROMPT, tuple("go"),
+                            "enter"], repos=["tacoda/harbor", "tacoda/kiln"])
+    assert acted(backend) == [("dispatch", Order(prompt="go", provider="pi", repo="tacoda/kiln",
+                                                 sandbox=BOX))]
+
+
+async def test_c_opens_ssh_to_the_selected_box(monkeypatch):
+    monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
+    monkeypatch.setattr("harbor.app.pin", lambda target: True)
+    ran = []
+    monkeypatch.setattr(Harbor, "_run_ssh", lambda self, argv: ran.append(argv))
+    backend = FakeBackend()
+    backend.ssh = lambda box_id, key: (backend.calls.append(("ssh", box_id, key)) or
+                                       SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
+    space = Space("tacoda", "t", backend)
+    await run(["c"], spaces=[space])
+    assert backend.calls[-1] == ("ssh", BOX, "ssh-ed25519 AAAA me")
+    assert ran and ran[0][-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in ran[0]

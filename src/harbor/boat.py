@@ -13,10 +13,11 @@ from boat_sdk.models.fork_request import ForkRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
+from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Box, Line, Order
+from harbor.core import Agent, Box, GitIdentity, Line, Order, SshTarget
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
@@ -38,11 +39,12 @@ def file_entry(path: str, data: bytes) -> CreateSandboxRequestFilesInner:
         return CreateSandboxRequestFilesInner(path=path, content=content, encoding="base64")
 
 
-def create_request(order: Order, labels: dict[str, str] | None) -> CreateSandboxRequest:
+def create_request(order: Order, labels: dict[str, str] | None,
+                   identity: GitIdentity | None = None) -> CreateSandboxRequest:
     return CreateSandboxRequest(
         name=order.name or None,
         labels=labels,
-        setup_script=order.clone_command() if order.repo else None,
+        setup_script=order.prepare_command(identity),
         var_from=order.snapshot or None,
         env=order.env or None,
         files=[file_entry(path, data) for path, data in order.files.items()] or None,
@@ -76,16 +78,19 @@ class Boat:
     name = "boat"
     providers = PROVIDERS
 
-    def __init__(self, api: BoatApi, workspace: str | None = None):
+    def __init__(self, api: BoatApi, workspace: str | None = None,
+                 identity: GitIdentity | None = None):
         """With a workspace, Boat sees and makes only sandboxes labeled with it."""
         self.api = api
+        self.identity = identity
         self.labels = {WORKSPACE_LABEL: workspace} if workspace else None
         self.filter = [f"{WORKSPACE_LABEL}={workspace}"] if workspace else None
 
     @classmethod
-    def connect(cls, token: str, base_url: str | None, workspace: str | None) -> "Boat":
+    def connect(cls, token: str, base_url: str | None, workspace: str | None,
+                identity: GitIdentity | None = None) -> "Boat":
         config = Configuration(host=base_url or DEFAULT_URL, access_token=token)
-        return cls(BoatApi(ApiClient(config)), workspace)
+        return cls(BoatApi(ApiClient(config)), workspace, identity)
 
     def check(self, order: Order) -> None:
         PromptRequest(provider=order.provider, prompt="check")  # rejects an unknown provider
@@ -117,6 +122,13 @@ class Boat:
 
     def desktop_url(self, sandbox_id: str) -> str | None:
         return self.api.desktop(sandbox_id).desktop_url
+
+    def ssh(self, sandbox_id: str, public_key: str) -> SshTarget:
+        """Authorize the key on the sandbox and say where to connect."""
+        answer = self.api.ssh_key(sandbox_id, SshKeyRequest(key=public_key))
+        host, _, port = (answer.ssh_endpoint or f"{answer.machine_ip}:22").rpartition(":")
+        return SshTarget(host=host, port=int(port), user=answer.ssh_user or "user",
+                         host_key=answer.host_key)
 
     # Agents (Boat conversations)
 
@@ -151,10 +163,10 @@ class Boat:
         return matches[0]
 
     def _into_new(self, order: Order) -> str:
-        request = create_request(order, self.labels)
+        request = create_request(order, self.labels, self.identity)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
-        if order.repo:
+        if request.setup_script:
             self._wait_for_setup(sandbox_id)
         return sandbox_id
 
@@ -163,8 +175,9 @@ class Boat:
         if sandbox.state not in LIVE:
             self.api.resume(sandbox.id)
         self._wait_live(sandbox.id)
-        if order.repo:
-            self._clone(sandbox.id, order)
+        script = order.prepare_command(self.identity)
+        if script:
+            self._run_setup(sandbox.id, script)
         return sandbox.id
 
     def _wait_live(self, sandbox_id: str) -> None:
@@ -178,22 +191,22 @@ class Boat:
             time.sleep(POLL_SECONDS)
         raise TimeoutError(f"Sandbox {sandbox_id} not ready after {READY_TIMEOUT_SECONDS}s")
 
-    def _clone(self, sandbox_id: str, order: Order) -> None:
-        result = exec_command(self.api, sandbox_id, order.clone_command(),
-                              timeout_seconds=CLONE_TIMEOUT_SECONDS)
-        if not result.success:
-            raise RuntimeError(f"Repo clone failed: {result.stderr[-300:]}")
+    def _run_setup(self, sandbox_id: str, script: str) -> None:
+        answer = exec_command(self.api, sandbox_id, script, timeout_seconds=CLONE_TIMEOUT_SECONDS)
+        result = answer.actual_instance  # a oneOf: finished (CommandResponse) or only started
+        if not getattr(result, "success", False):
+            raise RuntimeError(f"Setup failed: {getattr(result, 'stderr', '')[-300:]}")
 
     def _wait_for_setup(self, sandbox_id: str) -> None:
         deadline = time.monotonic() + SETUP_TIMEOUT_SECONDS
         while time.monotonic() < deadline:
             sandbox = self.api.get(sandbox_id).sandbox
             if sandbox.setup_status == "failed":
-                raise RuntimeError(f"Repo clone failed: {sandbox.setup_error}")
+                raise RuntimeError(f"Setup failed: {sandbox.setup_error}")
             if sandbox.setup_status in ("done", None):
                 return
             time.sleep(POLL_SECONDS)
-        raise TimeoutError(f"Repo clone still running after {SETUP_TIMEOUT_SECONDS}s")
+        raise TimeoutError(f"Setup still running after {SETUP_TIMEOUT_SECONDS}s")
 
     def prompt(self, sandbox_id: str, agent: Agent, text: str) -> None:
         request = PromptRequest(provider=agent.harness, prompt=text, conversation_id=agent.id)

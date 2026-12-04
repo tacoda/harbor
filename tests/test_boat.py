@@ -6,7 +6,7 @@ from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
 from harbor.boat import Boat, create_request
-from harbor.core import Agent, Line, Order, parse_repo
+from harbor.core import Agent, GitIdentity, Line, Order, parse_repo
 
 ID = "bx_23456789"
 LABEL = ["harbor/workspace=app"]
@@ -122,7 +122,8 @@ def stub_live_api(state="archived"):
     api.sandboxes.return_value.sandboxes = [stopped]
     api.get.return_value.sandbox = SimpleNamespace(id=ID, state="ready", setup_status=None,
                                                    error=None)
-    api.command.return_value = SimpleNamespace(success=True, stderr="")
+    api.command.return_value = SimpleNamespace(
+        actual_instance=SimpleNamespace(success=True, stderr=""))
     api.prompt.return_value.prompt_run.conversation_id = "c2"
     return api
 
@@ -149,3 +150,25 @@ def test_find_refuses_an_ambiguous_name():
     api.sandboxes.return_value.sandboxes *= 2
     with pytest.raises(ValueError, match="2 sandboxes"):
         Boat(api).find("web")
+
+
+def test_ssh_authorizes_the_key_and_reads_the_endpoint():
+    api = fake_api()
+    api.ssh_key.return_value = SimpleNamespace(ssh_endpoint="5.6.7.8:2201", machine_ip=None,
+                                               ssh_user="user", host_key="ssh-ed25519 HK")
+    target = Boat(api).ssh(ID, "ssh-ed25519 AAAA me")
+    assert (target.host, target.port, target.user) == ("5.6.7.8", 2201, "user")
+    assert api.ssh_key.call_args.args[1].key == "ssh-ed25519 AAAA me"
+    api.ssh_key.return_value.ssh_endpoint, api.ssh_key.return_value.machine_ip = None, "1.2.3.4"
+    assert Boat(api).ssh(ID, "k").port == 22
+
+
+def test_git_identity_runs_before_the_agent_on_new_and_existing_boxes():
+    identity = GitIdentity("Ian Johnson", "tacoda@hey.com")
+    request = create_request(Order(prompt="x", provider="pi", repo="a/b"), None, identity)
+    assert request.setup_script.startswith("git config --global user.name 'Ian Johnson'")
+    assert request.setup_script.endswith("git clone https://github.com/a/b.git ~/b")
+
+    api = stub_live_api(state="running")
+    Boat(api, identity=identity).dispatch(Order(prompt="go", provider="pi", sandbox="web"))
+    assert api.command.call_args.args[1].command.startswith("git config --global")

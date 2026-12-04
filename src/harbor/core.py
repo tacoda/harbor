@@ -6,6 +6,7 @@ app and the CLI never see a vendor model.
 """
 
 import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -23,6 +24,28 @@ def parse_repo(text: str) -> str:
     if not REPO.match(repo):
         raise ValueError(f"Repo must look like owner/name, not {text!r}")
     return repo
+
+
+@dataclass(frozen=True)
+class GitIdentity:
+    """Who commits on a box: the user.name and user.email of a workspace's git profile."""
+
+    name: str
+    email: str
+
+    def command(self) -> str:
+        name, email = shlex.quote(self.name), shlex.quote(self.email)
+        return f"git config --global user.name {name} && git config --global user.email {email}"
+
+
+@dataclass(frozen=True)
+class SshTarget:
+    """Where `ssh` connects. The host key is pinned, never trusted on first use."""
+
+    host: str
+    port: int
+    user: str
+    host_key: str | None
 
 
 @dataclass(frozen=True)
@@ -75,6 +98,12 @@ class Order:
         return (f"[ -d {self.folder} ] || gh repo clone {self.repo} {self.folder}"
                 f" || git clone {url} {self.folder}")
 
+    def prepare_command(self, identity: GitIdentity | None) -> str | None:
+        """Shell setup before the agent starts: git identity, then the repo clone."""
+        steps = [identity.command()] if identity else []
+        steps += [self.clone_command()] if self.repo else []
+        return " && ".join(steps) or None
+
     def task(self) -> str:
         if not self.repo:
             return self.prompt
@@ -100,3 +129,4 @@ class Backend(Protocol):
     def prompt(self, box_id: str, agent: Agent, text: str) -> None: ...
     def steer(self, box_id: str, agent_id: str, text: str) -> None: ...
     def interrupt(self, box_id: str, agent_id: str) -> None: ...
+    def ssh(self, box_id: str, public_key: str) -> SshTarget: ...

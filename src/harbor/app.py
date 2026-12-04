@@ -1,5 +1,6 @@
 """Harbor: one screen for every workspace, its boxes, and the agents inside them."""
 
+import subprocess
 import webbrowser
 from dataclasses import dataclass, replace
 
@@ -13,7 +14,8 @@ from textual.widgets import Footer, Header, Input, Label, RichLog, Static, Tree
 
 from harbor.config import Workspace
 from harbor.core import Agent, Backend, Box, Line, Order
-from harbor.dispatch import Dispatch
+from harbor.dispatch import Choices, Dispatch
+from harbor.local import DEFAULT_KEY, list_repos, pin, public_key, ssh_command
 
 STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "warm": "green",
                "error": "red"}
@@ -28,13 +30,23 @@ class Space:
     title: str
     backend: Backend | None
     error: str = ""
+    workspace: Workspace | None = None
 
     @classmethod
     def of(cls, workspace: Workspace) -> "Space":
         try:
-            return cls(workspace.name, workspace.title, workspace.connect())
+            return cls(workspace.name, workspace.title, workspace.connect(), workspace=workspace)
         except ValueError as error:
-            return cls(workspace.name, workspace.title, None, str(error))
+            return cls(workspace.name, workspace.title, None, str(error), workspace)
+
+    @property
+    def key(self) -> str:
+        return self.workspace.key if self.workspace else DEFAULT_KEY
+
+    def repos(self) -> list[str]:
+        if not self.workspace:
+            return []
+        return list_repos(self.workspace.repo_owners, self.workspace.gh_user)
 
 
 @dataclass(frozen=True)
@@ -109,7 +121,7 @@ def render_line(line: Line) -> Text:
 class Harbor(App):
     TITLE = "Harbor"
     CSS = """
-    #fleet { width: 45%; border-right: solid $panel-lighten-2; }
+    #fleet { width: 30%; min-width: 28; max-width: 56; border-right: solid $panel-lighten-2; }
     #detail { height: auto; padding: 0 1; border-bottom: solid $panel-lighten-2; }
     #log { padding: 0 1; }
     Ask { align: center middle; }
@@ -131,6 +143,7 @@ class Harbor(App):
         Binding("p", "prompt", "Prompt"),
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
+        Binding("c", "ssh", "SSH"),
         Binding("o", "desktop", "Open"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
@@ -141,6 +154,7 @@ class Harbor(App):
         self.spaces = spaces
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.poll_seconds = poll_seconds
+        self.repos: dict[str, list[str]] = {}  # workspace name -> owner/name, from gh
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -156,7 +170,14 @@ class Harbor(App):
         tree.show_root = False
         tree.focus()
         self.reload()
+        self.load_repos()
         self.set_interval(self.poll_seconds, self.reload)
+
+    @work(thread=True, group="repos")
+    def load_repos(self) -> None:
+        for space in self.spaces:
+            ok, repos = self._call(space.repos)
+            self.repos[space.name] = repos if ok else []
 
     # Loading
 
@@ -310,7 +331,8 @@ class Harbor(App):
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model)
                 then(order)
-        form = Dispatch(title, self.last, new_sandbox, space.backend.providers)
+        choices = Choices(space.backend.providers, self.repos.get(space.name, []), new_sandbox)
+        form = Dispatch(title, self.last, choices)
         self.push_screen(form, remember)
 
     def action_dispatch(self) -> None:
@@ -340,6 +362,28 @@ class Harbor(App):
     def action_interrupt(self) -> None:
         if p := self._agent():
             self._act("Interrupted", p.space.backend.interrupt, p.box.id, p.agent.id)
+
+    @work(thread=True)
+    def action_ssh(self) -> None:
+        pick = self.call_from_thread(self._box)
+        if not pick:
+            return
+        if not pick.box.live:
+            self.call_from_thread(self.notify, "Resume it first (r).", severity="warning")
+            return
+        ok, argv = self._call(self._ssh_argv, pick)
+        if ok:
+            self.call_from_thread(self._run_ssh, argv)
+
+    @staticmethod
+    def _ssh_argv(pick: Pick) -> list[str]:
+        target = pick.space.backend.ssh(pick.box.id, public_key(pick.space.key))
+        return ssh_command(target, pick.space.key, pinned=pin(target))
+
+    def _run_ssh(self, argv: list[str]) -> None:
+        with self.suspend():
+            subprocess.run(argv, check=False)  # ssh exit codes are the session's, not errors
+        self.reload()
 
     @work(thread=True)
     def action_desktop(self) -> None:

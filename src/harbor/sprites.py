@@ -11,7 +11,7 @@ import secrets
 
 from sprites import ListOptions, SpritesClient
 
-from harbor.core import Agent, Box, Line, NotSupported, Order
+from harbor.core import Agent, Box, GitIdentity, Line, NotSupported, Order, SshTarget
 
 DEFAULT_URL = "https://api.sprites.dev"
 AGENT_PREFIX = "harbor-"
@@ -74,17 +74,17 @@ class Sprites:
     name = "sprites"
 
     def __init__(self, client: SpritesClient, agents: dict[str, str] | None = None,
-                 workspace: str | None = None):
+                 workspace: str | None = None, identity: GitIdentity | None = None):
         """With a workspace, only sprites carrying its label are listed or made."""
         self.client = client
+        self.identity = identity
         self.commands = {**DEFAULT_AGENTS, **(agents or {})}
         self.providers = sorted(self.commands)
         self.labels = [f"harbor-ws-{workspace}"] if workspace else []
 
-    @classmethod
-    def connect(cls, token: str, base_url: str | None, workspace: str | None,
-                agents: dict[str, str] | None = None) -> "Sprites":
-        return cls(SpritesClient(token=token, base_url=base_url or DEFAULT_URL), agents, workspace)
+    @staticmethod
+    def client(token: str, base_url: str | None) -> SpritesClient:
+        return SpritesClient(token=token, base_url=base_url or DEFAULT_URL)
 
     def check(self, order: Order) -> None:
         if order.snapshot:
@@ -128,6 +128,9 @@ class Sprites:
     def desktop_url(self, box_id: str) -> str | None:
         return self.client.get_sprite(box_id).url
 
+    def ssh(self, box_id: str, public_key: str) -> SshTarget:
+        raise NotSupported("Use `sprite console` from the sprite CLI for a shell on a sprite.")
+
     # Agents
 
     def agents(self, box_id: str) -> list[Agent]:
@@ -149,16 +152,17 @@ class Sprites:
         sprite = self.client.sprite(name)
         for path, data in order.files.items():
             (sprite.filesystem("/") / path.lstrip("/")).write_bytes(data)
-        if order.repo:
-            self._clone(sprite, order)
+        script = order.prepare_command(self.identity)
+        if script:
+            self._run_setup(sprite, script)
         return name, self._start_agent(sprite, order)
 
-    def _clone(self, sprite, order: Order) -> None:
-        result = sprite.run("bash", "-lc", order.clone_command(), capture_output=True,
+    def _run_setup(self, sprite, script: str) -> None:
+        result = sprite.run("bash", "-lc", script, capture_output=True,
                             timeout=CLONE_TIMEOUT_SECONDS)
         if result.returncode != 0:
             stderr = (result.stderr or b"").decode(errors="replace")
-            raise RuntimeError(f"Repo clone failed: {stderr[-300:]}")
+            raise RuntimeError(f"Setup failed: {stderr[-300:]}")
 
     def _start_agent(self, sprite, order: Order) -> str:
         agent_id = f"{AGENT_PREFIX}{secrets.token_hex(4)}"
