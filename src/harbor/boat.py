@@ -31,6 +31,19 @@ POLL_SECONDS = 2
 STREAM_WINDOW_SECONDS = 60  # reconnect this often, so a reader can stop
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
+# Every git repo under ~ that has changes: commits not upstream, status, and the full
+# diff against upstream (or origin/HEAD, or HEAD). Read-only: it never touches the index.
+DIFF_SCRIPT = r"""for d in ~/*/; do
+  [ -d "$d.git" ] || continue
+  for base in '@{u}' origin/HEAD HEAD; do git -C "$d" rev-parse -q --verify "$base" >/dev/null && break; done
+  status=$(git -C "$d" status --short)
+  ahead=$(git -C "$d" log --oneline "$base"..HEAD)
+  [ -z "$status$ahead" ] && continue
+  echo "### ${d%/} (against $(git -C "$d" rev-parse --abbrev-ref "$base"))"
+  [ -n "$ahead" ] && echo "$ahead"
+  [ -n "$status" ] && echo "$status"
+  git -C "$d" --no-pager diff "$base"
+done"""
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -256,11 +269,22 @@ class Boat:
             time.sleep(POLL_SECONDS)
         raise TimeoutError(f"Sandbox {sandbox_id} not ready after {READY_TIMEOUT_SECONDS}s")
 
-    def _run_setup(self, sandbox_id: str, script: str) -> None:
+    def _run(self, sandbox_id: str, script: str, what: str):
+        """Run a shell command on the sandbox and return Boat's finished result."""
         answer = exec_command(self.api, sandbox_id, script, timeout_seconds=CLONE_TIMEOUT_SECONDS)
         result = answer.actual_instance  # a oneOf: finished (CommandResponse) or only started
         if not getattr(result, "success", False):
-            raise RuntimeError(f"Setup failed: {getattr(result, 'stderr', '')[-300:]}")
+            raise RuntimeError(f"{what} failed: {getattr(result, 'stderr', '')[-300:]}")
+        return result
+
+    def _run_setup(self, sandbox_id: str, script: str) -> None:
+        self._run(sandbox_id, script, "Setup")
+
+    def diff(self, sandbox_id: str) -> str:
+        """What the agents changed in every repo under ~, as git shows it."""
+        result = self._run(sandbox_id, DIFF_SCRIPT, "Diff")
+        cut = "\n… (Boat cut the output short)" if result.stdout_truncated else ""
+        return result.stdout + cut
 
     def prompt(self, sandbox_id: str, agent: Agent, text: str) -> None:
         request = PromptRequest(provider=agent.harness, prompt=text, conversation_id=agent.id)

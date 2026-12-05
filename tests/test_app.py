@@ -43,6 +43,9 @@ class FakeBoat:
     def last_reply(self, box_id, agent_id):
         return "Should I also update the docs?"
 
+    def diff(self, box_id):
+        return "### /home/user/harbor (against origin/main)\n+added line\n-removed line"
+
     def stream(self, box_id, agent_id):
         yield Update("ev:1", Line("prompt", "fix tests"))
         yield Update("msg:1", Line("response", "do"), append=True)
@@ -334,3 +337,24 @@ async def test_y_approves_d_denies_with_a_reason_and_p_gives_feedback():
 async def test_approve_and_deny_wait_for_the_turn_to_end():
     boat, _ = await run([row(1), "y", "d"])
     assert acted(boat) == []
+
+
+async def test_v_opens_the_sandbox_diff_and_f4_closes_it():
+    from harbor.diff_pane import DiffPane
+
+    async def check(app, pilot):
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        log = app.query_one(DiffPane).query_one(RichLog)
+        app.seen = [line.text for line in log.lines]
+        await pilot.press("f4")
+        await pilot.pause()
+        app.seen.append(dict(app.query_one(Panes).open))
+    _, seen = await run([row(1), "v", check], inspect=lambda app: app.seen)
+    assert seen == ["### /home/user/harbor (against origin/main)", "+added line",
+                    "-removed line", {}]
+
+
+async def test_v_needs_a_running_sandbox():
+    _, open_panes = await run([row(2), "v"], inspect=lambda app: dict(app.query_one(Panes).open))
+    assert open_panes == {}

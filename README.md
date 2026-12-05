@@ -72,6 +72,7 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
 | `Enter` | Open a pane: a shell for a sandbox, the conversation for an agent |
 | `c` | Open a shell pane on the sandbox |
+| `v` | Open a diff pane: what changed in every repo on the sandbox |
 | `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
 | `f` | Fork the sandbox |
 | `e` | Rename the sandbox |
@@ -111,6 +112,11 @@ prompt shows why. The box under it talks back:
 | `Enter` | Sends a prompt, or steers if the agent is mid-turn |
 | `F8` or `/stop` | Interrupts the agent |
 | `F4` or `/close` | Disconnects. The pane closes, and the agent keeps working on Boat. |
+
+**A diff pane** shows what the agents changed, for every git repo under `~` on
+the sandbox: commits that aren't upstream yet, `git status` (untracked files by
+name), and the full diff against the upstream branch. It only reads; it never
+touches the index. `F5` runs it again, and `F4` closes it.
 
 ## The command line
 

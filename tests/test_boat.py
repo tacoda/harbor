@@ -165,3 +165,16 @@ def test_a_failed_prompt_says_why():
 def test_the_task_starts_with_your_words_then_the_repo_note():
     task = Order(prompt="Describe it", provider="pi", repo="tacoda/caml").task()
     assert task == "Describe it\n\n(The repository tacoda/caml is cloned at ~/caml.)"
+
+
+def test_diff_says_when_boat_cut_the_output():
+    api = fake_api()
+    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
+        success=True, stdout="+a", stderr="", stdout_truncated=True))
+    assert Boat(api).diff(ID) == "+a\n… (Boat cut the output short)"
+
+
+def test_diff_lines_are_colored_by_kind():
+    from harbor.diff_pane import diff_line
+    styles = [str(diff_line(text).style) for text in ("### repo", "+x", "-y", "@@ 1", "ctx")]
+    assert styles == ["bold magenta", "green", "red", "cyan", ""]

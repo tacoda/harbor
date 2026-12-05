@@ -23,6 +23,7 @@ from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Agent, Box, Order
 from harbor.dashboard import Dashboard
+from harbor.diff_pane import DiffPane
 from harbor.find import Navigate
 from harbor.local import Hidden, pin, public_key, ssh_command
 from harbor.panes import Panes
@@ -96,6 +97,7 @@ class Harbor(App):
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
         Binding("c", "shell", "Shell"),
+        Binding("v", "diff", "Diff"),
         Binding("o", "desktop", "Open"),
         Binding("w", "panes", "Panes"),
         Binding("f2", "next_pane", "Next pane"),
@@ -252,6 +254,21 @@ class Harbor(App):
 
     def on_agent_pane_closed(self, message: AgentPane.Closed) -> None:
         self._close(message.pane)
+
+    def on_diff_pane_closed(self, message: DiffPane.Closed) -> None:
+        self._close(message.pane)
+
+    def action_diff(self) -> None:
+        """A diff pane for the highlighted sandbox (or the agent's sandbox)."""
+        if not (p := self._box()):
+            return
+        if not p.box.live:
+            self.notify("Start it first (r).", severity="warning")
+            return
+        key, panes = (p.box.id, "diff"), self.query_one(Panes)
+        if key not in panes.open:
+            panes.add(key, DiffPane(p.box, self.boat))
+        self._show_pane(key)
 
     def on_console_closed(self, message: Console.Closed) -> None:
         self.notify("Shell closed.")

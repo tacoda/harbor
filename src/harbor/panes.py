@@ -12,6 +12,7 @@ from textual.widget import Widget
 
 from harbor.agent_pane import AgentPane
 from harbor.console import Console
+from harbor.diff_pane import DiffPane
 
 
 class Panes(Grid):
@@ -35,6 +36,8 @@ class Panes(Grid):
         pane = self.open[key]
         if isinstance(pane, AgentPane):
             self.call_after_refresh(pane.focus_input)  # a new pane mounts its input first
+        elif isinstance(pane, DiffPane):
+            self.call_after_refresh(pane.focus_log)
         else:
             pane.focus()
 
