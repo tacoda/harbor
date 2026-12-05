@@ -4,6 +4,7 @@ The Boat module turns SDK models into these, so the app and the CLI never see
 a vendor model.
 """
 
+import json
 import re
 import shlex
 from dataclasses import dataclass
@@ -11,6 +12,14 @@ from datetime import datetime
 
 # owner/name only: the value goes into a shell script.
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def error_text(error: Exception) -> str:
+    """What went wrong, short. For a Boat API error, Boat's own message, not the HTTP dump."""
+    try:
+        return f"{json.loads(error.body)['message']} ({error.status})"
+    except (AttributeError, TypeError, ValueError, KeyError):
+        return str(error)[:300]
 
 
 def parse_repo(text: str) -> str:
@@ -76,6 +85,17 @@ class Agent:
 class Line:
     kind: str  # prompt, steer, response, or info
     text: str
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A saved snapshot: a sandbox frozen under a name, to start new sandboxes from."""
+
+    name: str
+    status: str  # saving, ready, or failed
+    source: str = ""  # the sandbox it was saved from
+    size_bytes: int | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)

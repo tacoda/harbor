@@ -68,7 +68,8 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | Key | Action |
 |---|---|
 | `/` or `ctrl+p` | Search sandboxes, agents, and shells |
-| `n` | Create a sandbox |
+| `n` | Create a sandbox, empty or from a snapshot |
+| `S` | Snapshots: save the highlighted sandbox, or delete a snapshot |
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
 | `Enter` | On an agent: type a message to it. On a sandbox: open a shell pane. |
 | `c` | Open a shell pane on the sandbox |
@@ -125,6 +126,17 @@ beside the list:
 
 It only reads; it never touches a repo's index. `F5` lists again, and `F4`
 closes it.
+
+## Snapshots
+
+Set up one sandbox the way you want every sandbox to start: create it with `n`
+(say `env-test`), open a shell on it with `c`, and install your tools. Then
+press `S` with it highlighted, and `s` in the dialog saves it under a name.
+Boat captures it in the background, which can take minutes, and Harbor tells
+you when it's ready. From then on, `n` offers that snapshot as a starting
+point. `x` in the dialog deletes a snapshot after you type its name.
+
+Boat doesn't offer saved snapshots during its free trial.
 
 ## The command line
 

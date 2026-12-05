@@ -21,7 +21,7 @@ from textual.widgets import OptionList, RichLog
 from textual.widgets.option_list import Option
 
 from harbor.boat import Boat
-from harbor.core import Agent, Artifact, Box
+from harbor.core import Agent, Artifact, Box, error_text
 from harbor.view import render_line
 
 STYLES = (("###", "bold magenta"), ("diff --git", "bold"), ("+++", "bold"), ("---", "bold"),
@@ -87,7 +87,7 @@ class ArtifactsPane(Horizontal):
         try:
             found = self.boat.artifacts(self.box.id)
         except Exception as error:  # noqa: BLE001 - shown, not raised
-            self.app.call_from_thread(self.app.notify, str(error)[:300], severity="error")
+            self.app.call_from_thread(self.app.notify, error_text(error), severity="error")
             found = []
         self.app.call_from_thread(self.show_list, found + logs(self.agents))
 
@@ -145,4 +145,4 @@ class ArtifactsPane(Horizontal):
             local.write_bytes(self.boat.download(self.box.id, item.ref))
             webbrowser.open(local.as_uri())
         except Exception as error:  # noqa: BLE001 - shown, not raised
-            self.app.call_from_thread(self.app.notify, str(error)[:300], severity="error")
+            self.app.call_from_thread(self.app.notify, error_text(error), severity="error")

@@ -16,7 +16,7 @@ from textual.widgets import Input, RichLog
 from textual.worker import get_current_worker
 
 from harbor.boat import Boat
-from harbor.core import Line, Transcript
+from harbor.core import Line, Transcript, error_text
 from harbor.view import Pick, render_line
 
 RENDER_SECONDS = 0.15  # redraw at most this often while text streams in
@@ -78,7 +78,7 @@ class Conversation(Vertical):
             if dirty:
                 self.app.call_from_thread(self.show, transcript.lines())
         except Exception as error:  # noqa: BLE001 - a broken stream is shown, not raised
-            self.app.call_from_thread(self.app.notify, str(error)[:300], severity="error")
+            self.app.call_from_thread(self.app.notify, error_text(error), severity="error")
         finally:
             stream.close()
 
@@ -109,4 +109,4 @@ class Conversation(Vertical):
             fn(*args)
             self.app.call_from_thread(self.app.notify, done)
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
-            self.app.call_from_thread(self.app.notify, str(error)[:300], severity="error")
+            self.app.call_from_thread(self.app.notify, error_text(error), severity="error")

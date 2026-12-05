@@ -5,6 +5,7 @@ row shows its conversation under the lists, with a message box; Enter on a
 sandbox row opens a shell pane.
 """
 
+import time
 import webbrowser
 from dataclasses import replace
 from functools import partial
@@ -23,14 +24,17 @@ from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.conversation import Conversation
-from harbor.core import Agent, Box, Order
+from harbor.core import Agent, Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.find import Navigate
 from harbor.local import Hidden, pin, public_key, ssh_command
 from harbor.panes import Panes
+from harbor.snapshots import NewSandbox, SnapshotsScreen
 from harbor.view import Pick, picks, search_text
 
 NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
+SNAPSHOT_CHECKS = 120  # 20 minutes at one check every 10 s
+SNAPSHOT_EVERY = 10.0
 APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
@@ -84,6 +88,12 @@ class Harbor(App):
     #agent-form { width: 80; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
     #agent-form #title { text-style: bold; margin-bottom: 1; }
     #agent-form .hint { color: $text-muted; margin-top: 1; }
+    SnapshotsScreen, NewSandbox { align: center middle; }
+    #snapshots, #new-sandbox { width: 70; height: auto; max-height: 80%; padding: 1 2;
+                               background: $panel; border: tall $accent; }
+    #snapshots OptionList { height: auto; max-height: 15; }
+    #snapshots #title, #new-sandbox #title { text-style: bold; margin-bottom: 1; }
+    #snapshots .hint, #new-sandbox .hint { color: $text-muted; margin-top: 1; }
     """
     BINDINGS = [
         Binding("a", "new_agent", "Agent"),
@@ -102,6 +112,7 @@ class Harbor(App):
         Binding("v", "artifacts", "Artifacts"),
         Binding("o", "desktop", "Open"),
         Binding("w", "panes", "Panes"),
+        Binding("S", "snapshots", "Snapshots"),
         Binding("f2", "next_pane", "Next pane"),
         Binding("slash", "command_palette", "Find"),
         Binding("escape", "home", "Home"),
@@ -122,6 +133,8 @@ class Harbor(App):
         self.poll_seconds = poll_seconds
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.repos: list[str] = []  # owner/name, from gh
+        self.snapshots: list = []  # saved snapshots, newest first
+        self.snapshot_every = SNAPSHOT_EVERY  # seconds between checks on a saving snapshot
         self.fleet: list = []  # [(box, [agent])] from the last refresh
         self.target: Pick | None = None  # the highlighted dashboard row
         self.replies: dict[tuple, str] = {}  # (agent id, prompts) -> its last reply
@@ -150,13 +163,19 @@ class Harbor(App):
         try:
             return True, fn(*args)
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
-            self.call_from_thread(self.notify, str(error)[:300], title="Harbor", severity="error")
+            self.call_from_thread(self.notify, error_text(error), title="Harbor", severity="error")
             return False, None
 
     @work(thread=True, group="repos")
     def load_repos(self) -> None:
         ok, repos = self._call(self.settings.repos)
         self.repos = repos if ok else []
+        self.load_snapshots()
+
+    def load_snapshots(self) -> None:
+        """Runs in a worker thread."""
+        ok, snapshots = self._call(self.boat.snapshots)
+        self.snapshots = snapshots if ok else self.snapshots
 
     def _agents_of(self, box: Box) -> list[Agent]:
         if not box.live:
@@ -354,8 +373,44 @@ class Harbor(App):
         self.reload()
 
     def action_new_sandbox(self) -> None:
-        self._ask("Name for the new sandbox", lambda name: self._act(
-            f"Creating {name}", self.boat.create, name))
+        """A name, and optionally a ready snapshot to start from."""
+        def create(answer: tuple[str, str] | None) -> None:
+            if answer:
+                name, snapshot = answer
+                start = f" from {snapshot}" if snapshot else ""
+                self._act(f"Creating {name}{start}", self.boat.create, name, snapshot)
+        self.push_screen(NewSandbox(self.snapshots), create)
+
+    def action_snapshots(self) -> None:
+        """The Snapshots dialog. `s` in it saves the highlighted sandbox."""
+        box = self.target.box if self.target else None
+        self.push_screen(SnapshotsScreen(self.snapshots, box))
+
+    def on_snapshots_screen_save(self, message: SnapshotsScreen.Save) -> None:
+        self.save_snapshot(message.box, message.name)
+
+    def on_snapshots_screen_delete(self, message: SnapshotsScreen.Delete) -> None:
+        self._act(f"Deleted snapshot {message.name}", self._delete_snapshot, message.name)
+
+    def _delete_snapshot(self, name: str) -> None:
+        self.boat.delete_snapshot(name)
+        self.load_snapshots()
+
+    @work(thread=True, group="snapshot")
+    def save_snapshot(self, box: Box, name: str) -> None:
+        """Save, then check every 10 s until Boat says ready or failed (it can take minutes)."""
+        ok, _ = self._call(self.boat.save_snapshot, box.id, name)
+        if not ok:
+            return
+        self.call_from_thread(self.notify, f"Saving {box.name} as {name}. This can take minutes.")
+        for _ in range(SNAPSHOT_CHECKS):
+            time.sleep(self.snapshot_every)
+            self.load_snapshots()
+            status = next((s for s in self.snapshots if s.name == name), None)
+            if status and status.status != "saving":
+                done = "ready" if status.status == "ready" else f"failed: {status.error}"
+                self.call_from_thread(self.notify, f"Snapshot {name} {done}")
+                return
 
     def action_stop(self) -> None:
         """Stop what is highlighted: an agent row stops the agent, a sandbox row the sandbox."""

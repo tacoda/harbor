@@ -10,7 +10,7 @@ from typing import TextIO
 
 from harbor.boat import Boat
 from harbor.config import load
-from harbor.core import Order
+from harbor.core import Order, error_text
 from harbor.orders import from_args
 
 MAX_PARALLEL = 8
@@ -50,7 +50,7 @@ def attempt(boat: Boat, order: Order) -> tuple[bool, str]:
         boat_id, agent_id = boat.start_agent(order)
         return True, f"ok    {boat_id}  agent {agent_id}  {label(order)}"
     except Exception as error:  # noqa: BLE001 - one failed order must not stop the others
-        return False, f"FAIL  {label(order)}: {str(error)[:300]}"
+        return False, f"FAIL  {label(order)}: {error_text(error)}"
 
 
 @dataclass

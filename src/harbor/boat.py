@@ -18,11 +18,12 @@ from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
+from boat_sdk.models.saved_snapshot_save_request import SavedSnapshotSaveRequest
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, Snapshot, SshTarget, Update
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
@@ -190,8 +191,24 @@ class Boat:
     def boxes(self) -> list[Box]:
         return [to_box(s) for s in self.api.sandboxes().sandboxes]
 
-    def create(self, name: str) -> None:
-        self.api.create(create_sandbox_request=CreateSandboxRequest(name=name))
+    def create(self, name: str, snapshot: str | None = None) -> None:
+        """A new sandbox, empty or started from a saved snapshot."""
+        request = CreateSandboxRequest(name=name, var_from=snapshot or None)
+        self.api.create(create_sandbox_request=request)
+
+    # Snapshots
+
+    def snapshots(self) -> list[Snapshot]:
+        return [Snapshot(s.name, s.status, s.source_sandbox_id, s.size_bytes, s.error)
+                for s in self.api.list_saved_snapshots().snapshots]
+
+    def save_snapshot(self, sandbox_id: str, name: str) -> None:
+        """Freeze the sandbox under this name. Boat finishes in the background."""
+        request = SavedSnapshotSaveRequest(sandbox_id=sandbox_id, name=name)
+        self.api.save_saved_snapshot(saved_snapshot_save_request=request)
+
+    def delete_snapshot(self, name: str) -> None:
+        self.api.delete_saved_snapshot(name)
 
     def stop(self, sandbox_id: str) -> None:
         self.api.stop(sandbox_id)

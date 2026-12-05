@@ -206,3 +206,10 @@ def test_commands_log_leaves_out_harbors_own_and_keeps_one_line_each():
         SimpleNamespace(command="npm test\n--watch", started_at=at, exit_code=1),
         SimpleNamespace(command="# harbor\nfor d in ~/*/", started_at=at, exit_code=0)]
     assert Boat(api).commands(ID) == "12:00:00  exit 1  npm test …"
+
+
+def test_boat_errors_show_boats_message_not_the_http_dump():
+    from harbor.core import error_text
+    error = SimpleNamespace(status=403, body='{"message": "Saved snapshots are not available during the free trial."}')
+    assert error_text(error) == "Saved snapshots are not available during the free trial. (403)"
+    assert error_text(ValueError("plain")) == "plain"
