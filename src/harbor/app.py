@@ -61,16 +61,20 @@ what changed;
 Finish with a list of the files and what each one shows."""
 AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("i", "stop_agent", "Interrupt"),
-              Binding("c", "shell", "Console"), Binding("v", "tab('artifacts')", "Artifacts"),
-              Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
+              Binding("c", "shell", "Console"), Binding("w", "tab('transcript')", "Transcript"),
+              Binding("v", "tab('artifacts')", "Artifacts"),
+              Binding("l", "tab('logs')", "Boat log"),
+              Binding("a", "tab('agent-log')", "Agent log"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
               Binding("e", "evidence", "Evidence"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
-              Binding("2", "tab('artifacts')", "Artifacts", show=False),
-              Binding("3", "tab('logs')", "Logs", show=False),
-              Binding("4", "tab('shell')", "Console", show=False),
+              Binding("2", "tab('transcript')", "Transcript", show=False),
+              Binding("3", "tab('artifacts')", "Artifacts", show=False),
+              Binding("4", "tab('logs')", "Boat log", show=False),
+              Binding("5", "tab('agent-log')", "Agent log", show=False),
+              Binding("6", "tab('shell')", "Console", show=False),
               Binding("escape", "back", "Agents", show=False)]
 AGENT_ACTIONS = {b.action.partition("(")[0] for b in AGENT_KEYS}
 WHEN_WORKING = {"steer", "stop_agent"}

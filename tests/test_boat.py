@@ -37,13 +37,22 @@ def test_delete_repeats_the_id_in_the_confirm_header():
     api.delete_sandbox.assert_called_once_with(x_ascii_confirm_delete=ID, sandbox_id=ID)
 
 
-def test_events_come_back_oldest_first_as_lines():
+def page(events, cursor=None):
+    return SimpleNamespace(events=events, page_info=SimpleNamespace(
+        next_cursor=cursor, has_more=cursor is not None))
+
+
+def test_events_read_the_whole_session_oldest_first_page_by_page():
     api = fake_api()
-    api.events.return_value = SimpleNamespace(events=[
-        SandboxEvent(type="response", data={"content": "done"}),
-        SandboxEvent(type="prompt", data={"prompt": "go"})])
-    assert Boat(api).events(ID, "c1") == [Line("prompt", "go"), Line("response", "done")]
-    assert api.events.call_args.kwargs["conversation"] == "c1"
+    api.events.side_effect = [
+        page([SandboxEvent(id="e1", type="prompt", data={"prompt": "go\n\n(repo note)"})],
+             cursor="c2"),
+        page([SandboxEvent(id="e2", type="response", data={"content": "done"})])]
+    assert Boat(api).events(ID, "c1") == [("e1", Line("prompt", "go\n\n(repo note)")),
+                                          ("e2", Line("response", "done"))]
+    first, second = (call.kwargs for call in api.events.call_args_list)
+    assert (first["conversation"], first["sort"], first["cursor"]) == ("c1", "asc", None)
+    assert second["cursor"] == "c2" and first["limit"] == 200
 
 
 def test_new_agent_starts_a_new_conversation_and_returns_its_id():
@@ -154,6 +163,28 @@ def test_tool_calls_show_as_tool_lines_not_as_the_word_response():
         "tool", "⚙ Read · /home/user/caml\n⚙ Grep · /home/user/caml · README*")
     assert to_line(event("response", content="It parses TOML.")) == Line(
         "response", "It parses TOML.")
+
+
+def test_tool_calls_show_their_output_under_them():
+    tools = [{"use": {"name": "Bash", "input": {"command": "npm test"}},
+              "result": {"is_error": False, "content": "12 passed\n0 failed"}},
+             {"use": {"name": "Read", "input": {"file_path": "/x"}},
+              "result": {"is_error": True, "content": [{"type": "text", "text": "no such file"}]}}]
+    assert to_line(event("response", content="", tools=tools)) == Line(
+        "tool", "⚙ Bash · npm test\n  │ 12 passed\n  │ 0 failed\n⚙ Read · /x\n  ✗ no such file")
+
+
+def test_long_tool_output_is_cut_with_a_count_of_what_was_left_out():
+    tools = [{"use": {"name": "Bash", "input": {"command": "ls"}},
+              "result": {"content": "\n".join(f"f{n}" for n in range(30))}}]
+    text = to_line(event("response", content="", tools=tools)).text
+    assert "  │ f11" in text and "f12" not in text and "… 18 more lines" in text
+
+
+def test_other_events_show_their_data():
+    assert to_line(event("usage_limit", message="out of credits")) == Line(
+        "info", "usage_limit: message=out of credits")
+    assert to_line(event("compaction_complete")) == Line("info", "compaction_complete")
 
 
 def test_a_failed_prompt_says_why():
@@ -511,3 +542,39 @@ def test_evidence_files_show_as_artifacts():
     found = Boat(api).artifacts(ID)
     assert [(a.kind, a.title) for a in found] == [("evidence", "harbor-evidence/x/run.mp4"),
                                                   ("image", "harbor-evidence/x/screen.png")]
+
+
+def test_follow_streams_text_as_it_is_written_then_the_stored_event_replaces_it(monkeypatch):
+    frames = [{"type": "text_delta", "messageId": "m1", "text": "Hel"},
+              {"type": "text_delta", "messageId": "m1", "text": "lo"},
+              {"type": "event", "streamedMessageIds": ["m1"],
+               "event": {"id": "e3", "type": "response", "data": {"content": "Hello"}}},
+              {"type": "event", "event": {"id": "e4", "type": "response", "data": {
+                  "content": "", "tools": [{"use": {"name": "Bash", "input": {"command": "ls"}}}]}}}]
+    seen = {}
+    def fake_stream(api, sandbox_id, conversation=None, **kwargs):
+        seen.update(sandbox=sandbox_id, conversation=conversation)
+        return iter(frames)
+    monkeypatch.setattr("harbor.boat.stream_events", fake_stream)
+    assert list(Boat(fake_api()).follow(ID, "c1")) == [
+        ("msg:m1", Line("response", "Hel"), ()), ("msg:m1", Line("response", "Hello"), ()),
+        ("e3", Line("response", "Hello"), ("msg:m1",)), ("e4", Line("tool", "⚙ Bash · ls"), ())]
+    assert seen == {"sandbox": ID, "conversation": "c1"}
+
+
+def test_sandbox_events_are_the_ones_outside_any_conversation():
+    api = fake_api()
+    api.events.return_value = page([
+        SandboxEvent(id="a", type="prompt", conversation_id="c1", timestamp=1780347055370,
+                     data={"prompt": "go"}),
+        SandboxEvent(id="b", type="sandbox.ready", timestamp=1780347055370, data={"state": "ready"})])
+    [line] = Boat(api).sandbox_events(ID)
+    assert line.endswith("sandbox.ready  state=ready")
+
+
+def test_the_session_log_tails_the_newest_harness_logs():
+    api = stub_api()
+    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
+        success=True, stderr="", stdout="== x.log\nhello", stdout_truncated=False))
+    assert Boat(api).session_log(ID) == "== x.log\nhello"
+    assert "tail -n" in api.command.call_args.args[1].command

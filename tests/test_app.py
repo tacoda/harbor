@@ -140,16 +140,42 @@ async def test_results_list_every_reply_and_enter_shows_one():
     assert name == "ResultScreen"
 
 
-async def test_logs_show_the_conversation_and_commands_without_waking():
+async def test_the_transcript_and_logs_never_resume_a_stopped_sandbox():
+    async def look(app, pilot):
+        for key in ("w", "l"):
+            await pilot.press(key)
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        log = app.screen.query_one("#log-view", RichLog)
+        app.seen = app.details.transcript_text, "\n".join(line.text for line in log.lines)
+    boat, (transcript, logs) = await run([into_sleeper, look], inspect=lambda app: app.seen)
+    assert "fix tests" in transcript and "done" in transcript
+    assert "git status" in logs and "sandbox.ready" in logs and "fix tests" not in logs
+    assert boat.calls == []  # a stopped sandbox has no live stream, and isn't resumed
+
+
+async def test_boats_log_and_the_agents_log_are_two_tabs():
     async def logs(app, pilot):
-        await pilot.press("l")
+        app.seen = []
+        for key in ("l", "a"):
+            await pilot.press(key)
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            app.seen.append(app.details.copy_text())
+    boat, (boat_log, agent_log) = await run([into_agent, logs], inspect=lambda app: app.seen)
+    assert boat_log.index("sandbox.ready") < boat_log.index("git status")
+    assert "INFO turn started" not in boat_log and "INFO turn started" in agent_log
+    assert ("session_log", BOX) in boat.calls
+
+
+async def test_a_stopped_sandboxs_agent_log_says_when_it_shows():
+    async def agent_log(app, pilot):
+        await pilot.press("a")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        log = app.screen.query_one("#log-view", RichLog)
-        app.seen = "\n".join(line.text for line in log.lines)
-    boat, text = await run([into_sleeper, logs], inspect=lambda app: app.seen)
-    assert "› fix tests" in text and "done" in text and "git status" in text
-    assert boat.calls == []  # reading logs never wakes the sandbox
+        app.seen = app.details.agent_log_text
+    boat, text = await run([into_sleeper, agent_log], inspect=lambda app: app.seen)
+    assert text == "The agent's log shows while its sandbox runs." and boat.calls == []
 
 
 async def test_artifacts_wake_the_sandbox_and_hold_only_what_it_made():
@@ -312,7 +338,8 @@ async def test_the_palette_offers_the_agent_commands_that_fit():
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
     assert "new agent" in working and "refresh" not in working
-    assert {"interrupt", "steer", "prompt", "console", "logs", "delete"} <= set(working)
+    assert {"interrupt", "steer", "prompt", "console", "transcript", "boat log", "agent log",
+            "delete"} <= set(working)
     assert "prompt" in waiting and not {"interrupt", "steer"} & set(waiting)
     assert not {"approve", "deny", "continue"} & set(working + waiting)
 
@@ -356,3 +383,15 @@ async def test_the_palette_holds_only_harbors_commands():
         app.seen = [str(found.get_option_at_index(i).prompt) for i in range(found.option_count)]
     _, hits = await run([into_agent, search], inspect=lambda app: app.seen)
     assert not any("theme" in hit.lower() for hit in hits)
+
+
+async def test_the_transcript_streams_live_and_redraws_what_changes():
+    async def watch(app, pilot):
+        await pilot.press("w")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        app.seen = app.details.transcript_text
+    _, text = await run([into_agent, watch], inspect=lambda app: app.seen)
+    assert "fix tests" in text and "done" in text
+    assert text.count("Looking at it") == 1 and "Look\n" not in text
+    assert text.count("⚙ Bash · ls") == 1 and "│ README.md" in text

@@ -117,8 +117,8 @@ else.
 ## The highlighted agent
 
 The right side follows the cursor in the agent list, or in the inbox. It has
-four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and
-**Console** (`4`). Moving the cursor never
+six tabs: **Results** (`1`), **Transcript** (`2`), **Artifacts** (`3`), **Boat
+log** (`4`), **Agent log** (`5`), and **Console** (`6`). Moving the cursor never
 resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
 agent moves into its results, and `escape` goes back to the list. The keys act
 on the highlighted agent, and the footer shows only the ones that fit what
@@ -130,7 +130,8 @@ it's doing:
 | `t` | Steer its running turn, in a dialog | while it works |
 | `i` | Interrupt it | while it works |
 | `c` | Open a console on its sandbox | always |
-| `v` / `l` | Show Artifacts or Logs | always |
+| `w` / `v` | Show the Transcript or Artifacts | always |
+| `l` / `a` | Show the Boat log or the Agent log | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
 | `u` | Serve its repo for UAT and show the URL | always |
@@ -160,8 +161,18 @@ whole.
 `<repo>.diff`, anything else under its own name. It only reads; it never
 touches a repo's index. `F5` lists again.
 
-**Logs** shows the agent's whole conversation (prompts, replies, and tool calls)
-and the commands Boat ran on its sandbox, without Harbor's own.
+**Transcript** is everything that leads up to the results: your prompts, the
+agent's text, each tool call with its input and output, steers, and errors. It
+loads the whole session, then streams while the sandbox runs: text appears as
+the agent writes it, and a tool call fills in its output when that arrives.
+
+**Boat log** is Boat's side: the sandbox's own events (ready, stopped, setup)
+and the commands Boat ran on it, without Harbor's own. Boat keeps both while
+the sandbox is stopped.
+
+**Agent log** is the agent harness's own log, the tail of its newest log files
+on the sandbox. It's a file on the sandbox, so it shows only while the sandbox
+runs; Harbor never resumes a sandbox to read it.
 
 **The console** is a real terminal inside Harbor. Harbor authorizes your public
 key on the sandbox, writes the host key Boat reports to

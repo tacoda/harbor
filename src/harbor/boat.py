@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
-from boat_sdk.boat_helpers import exec_command
+from boat_sdk.boat_helpers import exec_command, stream_events
 from boat_sdk.models.command_request import CommandRequest
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_environment_request import CreateSandboxEnvironmentRequest
@@ -53,7 +53,9 @@ from harbor.core import (
 )
 
 DEFAULT_URL = "https://boat.dev/api/v1"
-EVENT_LIMIT = 50
+EVENT_LIMIT = 200  # Boat's most per page
+MAX_EVENTS = 5000  # a whole session, but a bounded one
+RESULT_LINES = 12  # tool output lines shown per call
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
@@ -126,6 +128,10 @@ ascii-record-desktop start "$dir/run.mp4" >/dev/null 2>&1 && rec=1
 { import -window root "$dir/screen.png" || scrot "$dir/screen.png"; } >/dev/null 2>&1
 [ -n "$rec" ] && ascii-record-desktop stop >/dev/null 2>&1
 exit $status"""
+# The harnesses' own log files, newest first. Unverified paths: a live run will tell.
+SESSION_LOG_SCRIPT = r"""ls -t ~/.codex/log/*.log ~/.claude/debug/*.txt ~/.claude/logs/*.log \
+  ~/.local/state/*/log/*.log 2>/dev/null | head -3 | while read -r f; do
+  printf '== %s\n' "$f"; tail -n 200 "$f"; done"""
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -215,6 +221,34 @@ def tool_text(tool: dict) -> str:
     return " · ".join([use.get("name") or "tool", *args])[:160]
 
 
+def result_text(result: dict) -> str:
+    """A tool's output: text, or a list of content blocks."""
+    content = result.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    return str(content or "")
+
+
+def tool_block(tool: dict) -> str:
+    """`⚙ Bash · npm test` and then its output, indented and cut to a readable length."""
+    head = f"⚙ {tool_text(tool)}"
+    result = tool.get("result")
+    if not result:
+        return head
+    lines = result_text(result).splitlines()
+    mark = "  ✗ " if result.get("is_error") else "  │ "
+    shown = [mark + line for line in lines[:RESULT_LINES]]
+    if len(lines) > RESULT_LINES:
+        shown.append(f"  … {len(lines) - RESULT_LINES} more lines")
+    return "\n".join([head, *shown])
+
+
+def other_line(event: SandboxEvent) -> Line:
+    data = event.data or {}
+    details = " ".join(f"{key}={value}" for key, value in data.items())[:300]
+    return Line("info", f"{event.type}: {details}" if details else event.type)
+
+
 def prompt_line(data: dict) -> Line:
     if data.get("status") == "failed":
         return Line("error", f"{data.get('prompt', '')}\n✗ failed: {data.get('error')}")
@@ -229,9 +263,9 @@ def to_line(event: SandboxEvent) -> Line:
     if event.type == "steer":
         return Line("steer", data.get("message", ""))
     if event.type != "response":
-        return Line("info", event.type)
+        return other_line(event)
     parts = [data["content"]] if data.get("content") else []
-    parts += [f"⚙ {tool_text(tool)}" for tool in data.get("tools") or []]
+    parts += [tool_block(tool) for tool in data.get("tools") or []]
     return Line("response" if data.get("content") else "tool", "\n".join(parts) or "…")
 
 
@@ -308,9 +342,47 @@ class Boat:
     def agents(self, sandbox_id: str) -> list[Agent]:
         return [to_agent(c) for c in self.api.conversations(sandbox_id).conversations]
 
-    def events(self, sandbox_id: str, agent_id: str) -> list[Line]:
-        page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
-        return [to_line(e) for e in reversed(page.events)]
+    def events(self, sandbox_id: str, agent_id: str) -> list[tuple[str, Line]]:
+        """The agent's whole transcript, oldest first, each line keyed by its event id."""
+        found, cursor = [], None
+        while len(found) < MAX_EVENTS:
+            page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="asc", cursor=cursor,
+                                   conversation=agent_id)
+            found += page.events
+            cursor = page.page_info.next_cursor if page.page_info else None
+            if not cursor:
+                break
+        return [(e.id or "", to_line(e)) for e in found]
+
+    def sandbox_events(self, sandbox_id: str) -> list[str]:
+        """Boat's own events for the sandbox (lifecycle, setup, progress), oldest first:
+        the ones outside any conversation."""
+        page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc")
+        mine = [e for e in reversed(page.events) if not e.conversation_id]
+        return [f"{datetime.fromtimestamp((e.timestamp or 0) / 1000, UTC):%H:%M:%S}  "
+                f"{other_line(e).text.replace(': ', '  ', 1)}" for e in mine]
+
+    def session_log(self, sandbox_id: str) -> str:
+        """The tail of the agent harness's own newest log files on the sandbox."""
+        return self._run(sandbox_id, SESSION_LOG_SCRIPT, "Session log").stdout
+
+    def follow(self, sandbox_id: str, agent_id: str):
+        """The transcript as it happens: (key, line, keys it replaces), until the caller stops.
+
+        Text comes word by word under a `msg:` key; the stored event that records it
+        replaces those keys. An event that changes (a tool's output arrives) comes again
+        under the same key.
+        """
+        written: dict[str, str] = {}
+        for frame in stream_events(self.api, sandbox_id, conversation=agent_id):
+            if frame.get("type") == "text_delta":
+                key = f"msg:{frame.get('messageId')}"
+                written[key] = written.get(key, "") + frame.get("text", "")
+                yield key, Line("response", written[key]), ()
+            elif frame.get("type") == "event":
+                event = SandboxEvent.from_dict(frame["event"])
+                streamed = tuple(f"msg:{m}" for m in frame.get("streamedMessageIds") or ())
+                yield event.id or "", to_line(event), streamed
 
     def artifacts(self, sandbox_id: str) -> list[Artifact]:
         """Changed repos and files, and recent images, found by one shell call."""

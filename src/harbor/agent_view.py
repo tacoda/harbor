@@ -13,11 +13,12 @@ from textual import work
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import OptionList, RichLog, Static, TabbedContent, TabPane
+from textual.worker import get_current_worker
 
 from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.console import Console
-from harbor.core import error_text, state_word
+from harbor.core import Line, error_text, state_word
 from harbor.dashboard import fill, load_text, result_rows, status
 from harbor.dialogs import ResultScreen
 from harbor.view import Pick, render_line
@@ -53,16 +54,22 @@ class AgentDetails(Vertical):
         self.consoles: dict[str, Console] = {}  # sandbox id -> its shell, kept while away
         self.replies: list[str] = []
         self.log_text = ""  # the Logs tab as plain text, for copying
+        self.entries: dict[str, Line] = {}  # the transcript, keyed by event or message
+        self.agent_log_text = ""
 
     def compose(self) -> ComposeResult:
         yield Static(NO_AGENT, id="agent-info")
         with TabbedContent(id="tabs"):
             with TabPane("Results", id="results"):
                 yield OptionList(id="result-list")
+            with TabPane("Transcript", id="transcript"):
+                yield RichLog(id="transcript-view", wrap=True)
             with TabPane("Artifacts", id="artifacts"):
                 yield ArtifactsPane(None, self.boat, [])
-            with TabPane("Logs", id="logs"):
+            with TabPane("Boat log", id="logs"):
                 yield RichLog(id="log-view", wrap=True)
+            with TabPane("Agent log", id="agent-log"):
+                yield RichLog(id="agent-log-view", wrap=True)
             with TabPane("Console", id="shell"):
                 yield Static(SHELL_HINT, id="shell-hint")
 
@@ -83,6 +90,8 @@ class AgentDetails(Vertical):
         agents = [self.target.agent] if self.target and self.target.agent else []
         self.query_one(ArtifactsPane).retarget(box, agents)
         self.show_logs([])
+        self.show_transcript({})
+        self.show_agent_log("")
         for box_id, console in self.consoles.items():
             console.display = bool(box) and box_id == box.id
         self.query_one("#shell-hint").display = not self.console()
@@ -113,24 +122,92 @@ class AgentDetails(Vertical):
         active = self.query_one("#tabs", TabbedContent).active
         if not self.target:
             return
-        if active == "artifacts":
-            self.query_one(ArtifactsPane).load()
-        elif active == "logs":
-            self.load_logs(self.target)
+        loaders = {"artifacts": lambda: self.query_one(ArtifactsPane).load(),
+                   "transcript": lambda: self.load_transcript(self.target),
+                   "logs": lambda: self.load_logs(self.target),
+                   "agent-log": lambda: self.load_agent_log(self.target)}
+        if active in loaders:
+            loaders[active]()
+
+    @work(thread=True, exclusive=True, group="transcript")
+    def load_transcript(self, pick: Pick) -> None:
+        """Everything leading up to the results, then the live stream while the sandbox runs.
+        A stopped sandbox has nothing streaming, so this never resumes one."""
+        if not pick.agent:
+            return
+        box, agent = pick.box.id, pick.agent.id
+        try:
+            history = dict(self.boat.events(box, agent))
+        except Exception as error:  # noqa: BLE001 - shown, not raised
+            history = {"error": Line("error", error_text(error))}
+        self.app.call_from_thread(self.show_transcript, history)
+        if pick.box.live:
+            self.stream_transcript(box, agent)
+
+    def stream_transcript(self, box: str, agent: str) -> None:
+        worker = get_current_worker()
+        for key, line, replaces in self.boat.follow(box, agent):
+            if worker.is_cancelled:
+                return
+            if not self.showing(box):
+                return  # the cursor moved on; Boat's heartbeat brings us here within 15 s
+            self.app.call_from_thread(self.add_entry, key, line, replaces)
+
+    def showing(self, box: str) -> bool:
+        """Whether the details still show this sandbox's agent."""
+        return bool(self.target) and self.target.box.id == box
+
+    def add_entry(self, key: str, line: Line, replaces: tuple[str, ...]) -> None:
+        for old in replaces:
+            self.entries.pop(old, None)
+        self.entries[key] = line
+        self.show_transcript(self.entries)
+
+    def show_transcript(self, entries: dict[str, Line]) -> None:
+        # ponytail: redraws the whole log per change; append-only redraw if long sessions lag
+        self.entries = dict(entries)
+        view = self.query_one("#transcript-view", RichLog)
+        view.clear()
+        for line in self.entries.values():
+            view.write(render_line(line))
+
+    @property
+    def transcript_text(self) -> str:
+        return "\n".join(line.text for line in self.entries.values())
 
     @work(thread=True, exclusive=True, group="logs")
     def load_logs(self, pick: Pick) -> None:
-        """The agent's conversation (prompts, replies, tool calls), then the commands Boat
-        ran. Boat keeps both while the sandbox sleeps, so this never wakes it."""
-        box, agent = pick.box.id, pick.agent
+        """Boat's log for the sandbox: its own events, then the commands it ran. Boat keeps
+        both while the sandbox is stopped, so this never resumes it."""
+        box = pick.box.id
         try:
-            lines = [render_line(line) for line in self.boat.events(box, agent.id)] if agent else []
-            commands = self.boat.commands(box) or "No commands yet."
+            lines = [Text("Sandbox events", "bold"), *map(Text, self.boat.sandbox_events(box)),
+                     Text(""), Text("Commands Boat ran", "bold"),
+                     Text(self.boat.commands(box) or "No commands yet.")]
         except Exception as error:  # noqa: BLE001 - shown, not raised
-            lines, commands = [Text(error_text(error), "red")], ""
-        lines += [Text(""), Text("Commands Boat ran", "bold"), Text(commands)]
-        if self.target and self.target.box.id == box:  # the cursor may have moved on
+            lines = [Text(error_text(error), "red")]
+        if self.showing(box):  # the cursor may have moved on
             self.app.call_from_thread(self.show_logs, lines)
+
+    @work(thread=True, exclusive=True, group="agent-log")
+    def load_agent_log(self, pick: Pick) -> None:
+        """The agent harness's own session log: a file on the sandbox, so it shows only while
+        the sandbox runs, and this never resumes it."""
+        if not pick.box.live:
+            text = "The agent's log shows while its sandbox runs."
+        else:
+            try:
+                text = self.boat.session_log(pick.box.id) or "No session log found."
+            except Exception as error:  # noqa: BLE001 - shown, not raised
+                text = error_text(error)
+        if self.showing(pick.box.id):
+            self.app.call_from_thread(self.show_agent_log, text)
+
+    def show_agent_log(self, text: str) -> None:
+        self.agent_log_text = text
+        view = self.query_one("#agent-log-view", RichLog)
+        view.clear()
+        view.write(Text(text))
 
     def show_logs(self, lines: list[Text]) -> None:
         self.log_text = "\n".join(line.plain for line in lines)
@@ -146,6 +223,10 @@ class AgentDetails(Vertical):
             return self.query_one(ArtifactsPane).shown
         if active == "logs":
             return self.log_text
+        if active == "transcript":
+            return self.transcript_text
+        if active == "agent-log":
+            return self.agent_log_text
         index = self.query_one("#result-list", OptionList).highlighted
         return self.replies[index] if index is not None and index < len(self.replies) else ""
 
