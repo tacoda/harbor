@@ -30,6 +30,7 @@ from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm
 from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
+from harbor.hooks_view import HooksScreen
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
@@ -71,6 +72,7 @@ class Harbor(App):
         Binding("n", "new_agent", "New agent"),
         Binding("S", "snapshots", "Snapshots"),
         Binding("E", "environments", "Environments"),
+        Binding("W", "hooks", "Webhooks"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
@@ -190,7 +192,7 @@ class Harbor(App):
     def set_gauges(self, gauges: list[Gauge]) -> None:
         for gauge in gauges:
             self.gauges.setdefault(gauge.sandbox_id, {})[gauge.name] = gauge.value
-        self.query_one(Dashboard).show(self.fleet, gauges=self.gauges)
+        self._show_fleet(self.fleet)
 
     # Screens
 
@@ -220,7 +222,8 @@ class Harbor(App):
                   ("snapshots", "list, delete, and start agents from snapshots (S)",
                    self.action_snapshots),
                   ("environments", "variables, secret files, and what Boat passes in (E)",
-                   self.action_environments)]
+                   self.action_environments),
+                  ("webhooks", "webhooks and the OTel export (W)", self.action_hooks)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
@@ -285,6 +288,9 @@ class Harbor(App):
 
     def action_refresh(self) -> None:
         self.reload()
+
+    def action_hooks(self) -> None:
+        self.push_screen(HooksScreen())
 
     def action_environments(self) -> None:
         self.push_screen(EnvironmentsScreen())

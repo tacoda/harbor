@@ -83,7 +83,7 @@ then one line per agent:
 | `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
 | `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
 
-`Enter` opens an agent, `n` starts one, `S` lists snapshots, `E` lists environments, `C` copies the highlighted sandbox's
+`Enter` opens an agent, `n` starts one, `S` lists snapshots, `E` lists environments, `W` lists webhooks, `C` copies the highlighted sandbox's
 id, `g` refreshes, and `q` quits.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
@@ -218,6 +218,19 @@ somewhere else (Datadog, Grafana), Harbor leaves it alone, tells you, and
 uses only the webhook, which carries the events but not the gauges. OTel also
 needs an API key with `account.admin`. And Harbor misses whatever Boat sends while
 it's closed, though it still polls everything when it starts.
+
+### Webhooks and the OTel export by hand
+
+`W` lists every webhook on your account and the OTel export. Live events
+manage Harbor's own `harbor-live` webhook; this screen is for your own
+endpoints and for sending OTel to a vendor.
+
+| Key | Action |
+|---|---|
+| `n` | Add a webhook for every sandbox event. Its signing secret shows once, with `C` to copy it. |
+| `r` | Rotate the highlighted webhook's secret, after you confirm. The new one shows once. |
+| `o` | Point the OTel export at an endpoint, with one optional header (hidden), like `dd-api-key=...`. Boat sends a test export, and Harbor tells you how it went. |
+| `x` | Delete the highlighted webhook, or the export, after you confirm |
 
 ## The command line
 

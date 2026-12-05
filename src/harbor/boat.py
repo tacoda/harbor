@@ -41,9 +41,11 @@ from harbor.core import (
     GitIdentity,
     Line,
     Order,
+    OtelExport,
     Result,
     Snapshot,
     SshTarget,
+    Webhook,
     error_text,
     variable_names,
 )
@@ -416,6 +418,39 @@ class Boat:
             return True, ""
         except Exception as error:  # noqa: BLE001 - webhooks still work without OTel
             return False, f"OTel is off: {error_text(error)}"
+
+    def webhooks(self) -> list[Webhook]:
+        return [Webhook(w.id, w.name, w.url, len(w.events or ()))
+                for w in self.api.list_webhooks().webhooks]
+
+    def add_webhook(self, name: str, url: str) -> str:
+        """Register an endpoint for every event type. Returns its secret: Boat shows it once."""
+        request = WebhookCreateRequest(name=name, url=url, events=list(WebhookEventType))
+        return self.api.create_webhook(webhook_create_request=request).secret
+
+    def delete_webhook(self, webhook_id: str) -> None:
+        self.api.delete_webhook(webhook_id)
+
+    def rotate_webhook(self, webhook_id: str) -> str:
+        return self.api.rotate_webhook_signing_secret(webhook_id).secret
+
+    def telemetry(self) -> OtelExport | None:
+        current = self.api.get_telemetry().telemetry
+        if not current:
+            return None
+        error = current.last_error.message if current.last_error else ""
+        return OtelExport(current.endpoint, current.last_export_at, error or "")
+
+    def set_telemetry(self, endpoint: str, headers: dict[str, str]) -> str:
+        """Point the export somewhere. Boat sends a test export at once; returns how it went."""
+        request = TelemetrySetRequest(endpoint=endpoint, headers=headers or None)
+        test = self.api.set_telemetry(telemetry_set_request=request).test
+        if test.ok:
+            return "Test export went through."
+        return f"Test export failed: {test.status or ''} {test.message or ''}".strip()
+
+    def delete_telemetry(self) -> None:
+        self.api.delete_telemetry()
 
     def disconnect_live(self, link: LiveLink) -> None:
         self.api.delete_webhook(link.webhook_id)

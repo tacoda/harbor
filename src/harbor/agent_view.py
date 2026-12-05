@@ -19,14 +19,14 @@ from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.console import Console
 from harbor.core import error_text
-from harbor.dashboard import fill, result_rows, status
+from harbor.dashboard import fill, load_text, result_rows, status
 from harbor.message_bar import MessageBar, ResultScreen
 from harbor.view import Pick, render_line
 
 SHELL_HINT = "Press c for a shell on this agent's sandbox. ctrl+] leaves it; it keeps running."
 
 
-def info(pick: Pick) -> Text:
+def info(pick: Pick, load: str = "") -> Text:
     box, agent = pick.box, pick.agent
     model = f"  model {agent.model}" if agent and agent.model else ""
     repo = box.labels.get("harbor/repo", "")
@@ -36,7 +36,8 @@ def info(pick: Pick) -> Text:
         f"  env {environment}" if environment else "")
     return Text.assemble(status(pick, datetime.now(UTC)), "  ",
                          ((agent.harness if agent else "") or "", "bold"),
-                         (f"{model}  {repo}  sandbox {box.name} ({box.state}){origin}", "dim"))
+                         (f"{model}  {repo}  sandbox {box.name} ({box.state}){origin}", "dim"),
+                         (f"  {load}" if load else "", "cyan"))
 
 
 class AgentScreen(Screen):
@@ -95,7 +96,8 @@ class AgentScreen(Screen):
         self.target = pick
         box, agent = pick.box, pick.agent
         self.sub_title = box.labels.get("harbor/task") or (agent.preview if agent else "") or box.name
-        self.query_one("#agent-info", Static).update(info(pick))
+        load = load_text(getattr(self.app, "gauges", {}).get(box.id, {}))
+        self.query_one("#agent-info", Static).update(info(pick, load))
         self.query_one(MessageBar).set_target(pick if agent else None)
         self.query_one(ArtifactsPane).agents = self.agents()
         rows = result_rows(pick)

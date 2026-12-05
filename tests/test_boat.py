@@ -16,7 +16,9 @@ from harbor.core import (
     GitIdentity,
     Line,
     Order,
+    OtelExport,
     Snapshot,
+    Webhook,
     parse_repo,
     snapshot_name_problem,
 )
@@ -426,3 +428,44 @@ def test_disconnect_live_removes_what_connect_made():
     api = fake_api()
     Boat(api).disconnect_live(LiveLink("wh_new", "whsec_new", otel=False))
     api.delete_telemetry.assert_not_called()
+
+
+# Webhooks and the OTel export, managed by hand
+
+
+def test_webhooks_come_back_with_how_many_events_they_get():
+    api = fake_api()
+    api.list_webhooks.return_value.webhooks = [SimpleNamespace(
+        id="wh_1", name="ci", url="https://ci.example.com/boat", events=["sandbox.error"])]
+    assert Boat(api).webhooks() == [Webhook("wh_1", "ci", "https://ci.example.com/boat", 1)]
+
+
+def test_adding_or_rotating_a_webhook_returns_its_secret_once():
+    api = fake_api()
+    api.create_webhook.return_value = SimpleNamespace(webhook=SimpleNamespace(id="wh_2"),
+                                                      secret="whsec_a")
+    api.rotate_webhook_signing_secret.return_value = SimpleNamespace(secret="whsec_b")
+    boat = Boat(api)
+    assert boat.add_webhook("ci", "https://ci.example.com/boat") == "whsec_a"
+    assert len(api.create_webhook.call_args.kwargs["webhook_create_request"].events) == 6
+    assert boat.rotate_webhook("wh_2") == "whsec_b"
+
+
+def test_the_otel_export_shows_its_endpoint_and_last_error_never_its_headers():
+    api = fake_api()
+    api.get_telemetry.return_value.telemetry = SimpleNamespace(
+        endpoint="https://otlp.example.com", headers=["dd-api-key"], last_export_at=SAVED,
+        last_error=SimpleNamespace(message="401 from collector", status=401, at=SAVED))
+    assert Boat(api).telemetry() == OtelExport("https://otlp.example.com", SAVED,
+                                               "401 from collector")
+    api.get_telemetry.return_value.telemetry = None
+    assert Boat(api).telemetry() is None
+
+
+def test_setting_the_otel_export_sends_its_headers_and_returns_the_test_result():
+    api = fake_api()
+    api.set_telemetry.return_value.test = SimpleNamespace(ok=False, status=403, message="denied")
+    answer = Boat(api).set_telemetry("https://otlp.example.com", {"dd-api-key": "k"})
+    assert answer == "Test export failed: 403 denied"
+    request = api.set_telemetry.call_args.kwargs["telemetry_set_request"]
+    assert request.headers == {"dd-api-key": "k"}

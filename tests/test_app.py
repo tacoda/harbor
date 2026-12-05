@@ -6,7 +6,19 @@ from textual.widgets import Input, RichLog, Select, Static
 from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Agent, Artifact, Box, Environment, Line, Order, Result, Snapshot, SshTarget
+from harbor.core import (
+    Agent,
+    Artifact,
+    Box,
+    Environment,
+    Line,
+    Order,
+    OtelExport,
+    Result,
+    Snapshot,
+    SshTarget,
+    Webhook,
+)
 from harbor.message_bar import MessageBar
 
 BOX = "bx_23456789"
@@ -80,6 +92,25 @@ class FakeBoat:
     def upgrade_environment(self, environment_id):
         self.calls.append(("upgrade_environment", environment_id))
         return 2, 0
+
+    def webhooks(self):
+        return [Webhook("wh_1", "ci", "https://ci.example.com/boat", 6),
+                Webhook("wh_2", "harbor-live", "https://x.trycloudflare.com/webhook", 6)]
+
+    def telemetry(self):
+        return OtelExport("https://otlp.example.com", None, "401 from collector")
+
+    def add_webhook(self, name, url):
+        self.calls.append(("add_webhook", name, url))
+        return "whsec_new"
+
+    def rotate_webhook(self, webhook_id):
+        self.calls.append(("rotate_webhook", webhook_id))
+        return "whsec_rotated"
+
+    def set_telemetry(self, endpoint, headers):
+        self.calls.append(("set_telemetry", endpoint, headers))
+        return "Test export went through."
 
     def wait_snapshot(self, name):
         self.calls.append(("wait_snapshot", name))
@@ -413,9 +444,52 @@ async def test_live_events_show_on_home_and_load_shows_on_the_agent_line():
     assert first.endswith("cpu 50%")
 
 
+async def test_an_open_agents_view_shows_its_sandbox_load():
+    from harbor.live import Gauge
+
+    def feed(app):
+        app.set_gauges([Gauge(BOX, "boat.sandbox.memory.utilization", 0.4)])
+    _, line = await run([into_agent, feed],
+                        inspect=lambda app: str(app.screen.query_one("#agent-info").render()))
+    assert line.endswith("mem 40%")
+
+
 async def test_without_live_events_home_has_no_events_panel():
     _, shown = await run([], inspect=lambda app: app.query_one("#events").display)
     assert shown is False
+
+
+async def test_W_lists_webhooks_and_the_otel_export():
+    def look(app):
+        app.seen = rows(app, "#hook-list")
+    _, listed = await run(["W", look], inspect=lambda app: app.seen)
+    assert listed[0] == "webhook  ci  https://ci.example.com/boat  6 events"
+    assert listed[1].endswith("(Harbor's live events)")
+    assert listed[2] == "otel     https://otlp.example.com  ▲ 401 from collector"
+
+
+async def test_a_new_webhooks_secret_shows_once_with_a_way_to_copy_it():
+    def look(app):
+        app.seen = screen_name(app), app.screen.copy_text()
+    boat, (name, text) = await run(["W", "n", tuple("ci2"), "enter",
+                                    tuple("https://ci.example.com/b2"), "enter", look],
+                                   inspect=lambda app: app.seen)
+    assert acted(boat) == [("add_webhook", "ci2", "https://ci.example.com/b2")]
+    assert name == "ResultScreen" and "whsec_new" in text
+
+
+async def test_r_rotates_and_x_deletes_a_webhook_after_confirming():
+    boat, _ = await run(["W", "r", "y", "escape", "x", "y"])
+    assert acted(boat) == [("rotate_webhook", "wh_1"), ("delete_webhook", "wh_1")]
+
+
+async def test_o_sets_the_otel_export_with_a_masked_header_and_x_on_it_removes_it():
+    def otel_row(app):
+        app.screen.query_one("#hook-list").highlighted = 2
+    boat, _ = await run(["W", "o", tuple("https://otlp.datadoghq.com"), "enter",
+                         tuple("dd-api-key=k"), "enter", otel_row, "x", "y"])
+    assert acted(boat) == [("set_telemetry", "https://otlp.datadoghq.com", {"dd-api-key": "k"}),
+                           ("delete_telemetry",)]
 
 
 def bash_for_ssh(monkeypatch):

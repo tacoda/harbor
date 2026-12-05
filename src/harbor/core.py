@@ -181,6 +181,25 @@ def variable_names(env_contents: str) -> tuple[str, ...]:
     return tuple(ENV_KEY.findall(env_contents))
 
 
+@dataclass(frozen=True)
+class Webhook:
+    """An account-wide endpoint Boat posts sandbox lifecycle events to."""
+
+    id: str
+    name: str
+    url: str
+    events: int  # how many event types it gets
+
+
+@dataclass(frozen=True)
+class OtelExport:
+    """The account's one OTel destination. Its headers never come back from Boat."""
+
+    endpoint: str
+    last_export: datetime | None = None
+    error: str = ""
+
+
 def snapshot_name_problem(name: str) -> str | None:
     """Why Boat would refuse this snapshot name, or None when it's fine."""
     if SNAPSHOT_NAME.fullmatch(name):
