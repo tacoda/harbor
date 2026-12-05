@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor · a terminal UI for coding agents on Boat</title>
+<meta name="description" content="Harbor runs coding agents on Boat, one sandbox each. Start, steer, approve, and close them from one terminal UI.">
+<meta name="voice-register" content="informational">
+<meta name="voice-first-person" content="exempt: product page, every claim describes what Harbor does, not a story of mine">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23242424'/%3E%3Ctext x='8' y='12' font-family='monospace' font-size='11' font-weight='700' text-anchor='middle' fill='%237ee0c0'%3Eh%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#242424;--panel:#2e2e2e;--border:#3d3d3d;--fg:#d6d6d6;--dim:#8a8a8a;--faint:#6a6a6a;--m1:#4fb89a;--m2:#7ee0c0;--m3:#a8f0d8;--m4:#3e8c74}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+code,pre{font-family:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:8vh 16px 12vh}
+header{margin-bottom:3rem}
+.wordmark{font-size:clamp(2.5rem,9vw,4.5rem);font-weight:700;letter-spacing:-.02em;margin:0;line-height:1.1}
+.wordmark span{color:var(--m1);animation:sweep 3s ease-in-out infinite}
+.wordmark span:nth-child(2){animation-delay:.15s}.wordmark span:nth-child(3){animation-delay:.3s}
+.wordmark span:nth-child(4){animation-delay:.45s}.wordmark span:nth-child(5){animation-delay:.6s}
+.wordmark span:nth-child(6){animation-delay:.75s}
+@keyframes sweep{50%{color:var(--m3)}}
+.tagline{color:var(--faint);margin:.25rem 0 0}
+.lede{font-size:1.15rem}
+h2{font-size:1.1rem;color:var(--m2);margin:2.5rem 0 .75rem}
+a{color:var(--m2);text-decoration:none;border-bottom:1px solid var(--m4)}
+a:hover{color:var(--m3);border-color:var(--m2)}
+pre{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:1rem 1.25rem;color:var(--m3);overflow-x:auto;line-height:1.45}
+p code,li code{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:.1em .4em}
+.d{color:var(--dim)}.m{color:var(--m2)}
+ul.features{list-style:none;padding:0;margin:0}
+ul.features li{color:var(--dim);padding:.5rem 0;border-top:1px solid var(--border)}
+ul.features li:last-child{border-bottom:1px solid var(--border)}
+ul.features b{color:var(--fg);font-weight:400}
+footer{margin-top:4rem;color:var(--faint)}
+footer a{border:0}
+@media (prefers-reduced-motion:reduce){.wordmark span{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1 class="wordmark" aria-label="harbor"><span>h</span><span>a</span><span>r</span><span>b</span><span>o</span><span>r</span></h1>
+<p class="tagline">a terminal UI for coding agents on Boat</p>
+</header>
+
+<p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox, your git identity, and a clone of the repo. Close the agent and its sandbox goes too, so an agent's work and its machine never drift apart.</p>
+
+<pre aria-label="Harbor's home screen, with example agents">
+<span class="d"> 2 working     1 waiting on you     $3.40 this month</span>
+
+ ● working  codex   Fix the flaky test     tacoda/harbor
+ ● working  claude  Add retries to sync    tacoda/caml
+ <span class="m">? asks</span>     claude  Bump textual to 8.3    tacoda/harbor
+ <span class="d">○ waiting, asleep  codex  Write the ADR  tacoda/otto</span>
+
+<span class="d"> enter open  n new  / commands  g refresh  q quit</span></pre>
+
+<h2>Install</h2>
+<pre>uv tool install harbor-tui
+curl -fsSL --create-dirs -o ~/.config/harbor/config.toml \
+  https://raw.githubusercontent.com/tacoda/harbor/main/config.example.toml
+export BOAT_API_KEY=...
+harbor</pre>
+<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. The config file never holds a secret: it names the env var that does.</p>
+
+<h2>One agent, one sandbox</h2>
+<p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it sleeps. When you message the agent, approve it, open a shell, or look at its artifacts, Harbor wakes that sandbox first. But results and logs read fine without waking it.</p>
+<p>Closing an agent asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then close it.</p>
+
+<h2>Keys that show up when they apply</h2>
+<p>Agents run in the background. Open one with <code>Enter</code>, and the footer shows only the keys that fit what it's doing right now.</p>
+<ul class="features">
+<li><b>y / d</b>  approve or deny, with an optional reason</li>
+<li><b>t / s</b>  steer it or stop it while it works</li>
+<li><b>p</b>  send it feedback</li>
+<li><b>c</b>  a real ssh shell on its sandbox, inside Harbor</li>
+<li><b>1-4</b>  results, artifacts (diffs, files, images), logs, shell</li>
+<li><b>C</b>  copy the reply, artifact, or log you're looking at</li>
+<li><b>x</b>  close it and delete its sandbox</li>
+<li><b>/</b>  the command palette: agents, shells, and every command above</li>
+</ul>
+
+<h2>Start agents from the shell</h2>
+<pre>harbor agent --repo tacoda/harbor --provider codex "fix the flaky test"
+gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
+harbor agent --orders sprint.toml --provider claude</pre>
+<p>An order file lists many tasks as <code>[[order]]</code> tables. Harbor checks every order before it starts any. It runs up to 8 at once and exits with 1 if one failed.</p>
+
+<h2>What it doesn't do</h2>
+<p>It doesn't manage local terminal panes, and it doesn't edit Boat environments, secrets, or webhooks. The shell pins each sandbox's host key and runs ssh with <code>StrictHostKeyChecking=yes</code>. Your private key never leaves your machine.</p>
+
+<p>Try it on one repo with one small task, then open the agent and read its diff.</p>
+
+<footer>
+<a href="https://github.com/tacoda/harbor">github</a> · <a href="https://pypi.org/project/harbor-tui/">pypi</a> · MIT · <a href="https://www.tacoda.dev">tacoda.dev</a>
+</footer>
+</div>
+</body>
+</html>
