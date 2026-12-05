@@ -15,6 +15,7 @@ from textual.widgets import Footer, Header, OptionList
 
 from harbor.core import Snapshot
 from harbor.dashboard import fill
+from harbor.dialogs import Confirm
 
 LOOKS = {"ready": ("●", "green"), "saving": ("◌", "yellow"), "failed": ("▲", "red")}
 
@@ -100,8 +101,6 @@ class SnapshotsScreen(Screen):
             self.app.action_new_agent(snapshot.name)
 
     def action_delete(self) -> None:
-        from harbor.app import Confirm  # the app imports this screen
-
         if snapshot := self.highlighted():
             question = f"Delete snapshot {snapshot.name}? New agents can't start from it after this."
             self.app.push_screen(Confirm(question, "Delete"),

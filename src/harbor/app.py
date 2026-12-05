@@ -16,9 +16,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.command import CommandPalette
-from textual.containers import Horizontal, Vertical
-from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Header, Input, Label
+from textual.widgets import Footer, Header
 
 from harbor.agent_form import AgentForm, Choices
 from harbor.agent_view import AgentScreen
@@ -27,6 +25,8 @@ from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Box, Order, error_text, snapshot_name_problem
 from harbor.dashboard import Dashboard
+from harbor.dialogs import Ask, Confirm
+from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
 from harbor.local import pin, public_key, ssh_command
 from harbor.snapshots_view import SnapshotsScreen
@@ -35,54 +35,6 @@ from harbor.view import Pick, search_text
 APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
-
-
-class Ask(ModalScreen[str | None]):
-    """One-line question. Enter answers, Escape cancels."""
-
-    BINDINGS = [Binding("escape", "dismiss", "Cancel")]
-
-    def __init__(self, question: str, value: str = ""):
-        super().__init__()
-        self.question = question
-        self.value = value
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="ask"):
-            yield Label(self.question)
-            yield Input(value=self.value)
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
-        self.dismiss(event.value.strip() or None)
-
-
-class Confirm(ModalScreen[bool]):
-    """Yes or no. Cancel has focus, so a stray Enter changes nothing. y confirms."""
-
-    BINDINGS = [Binding("y", "answer(True)", "Yes"), Binding("n", "answer(False)", "No"),
-                Binding("escape", "answer(False)", "Cancel"),
-                Binding("left,right", "app.focus_next", "Switch", show=False)]
-
-    def __init__(self, question: str, yes: str):
-        super().__init__()
-        self.question, self.yes = question, yes
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="confirm"):
-            yield Label(self.question)
-            with Horizontal(classes="buttons"):
-                yield Button(self.yes, variant="error", id="yes")
-                yield Button("Cancel", id="no")
-
-    def on_mount(self) -> None:
-        self.query_one("#no").focus()
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "yes")
-
-    def action_answer(self, yes: bool) -> None:
-        self.dismiss(yes)
 
 
 class Harbor(App):
@@ -113,6 +65,7 @@ class Harbor(App):
     BINDINGS = [
         Binding("n", "new_agent", "New agent"),
         Binding("S", "snapshots", "Snapshots"),
+        Binding("E", "environments", "Environments"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
@@ -125,9 +78,11 @@ class Harbor(App):
         self.settings = settings
         self.poll_seconds = poll_seconds
         # The form remembers your provider, model, and snapshot.
-        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "")
+        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "",
+                          environment=settings.environment or "")
         self.repos: list[str] = []  # owner/name, from gh
         self.snapshots: list[str] = []  # names of ready snapshots
+        self.environments: list[str] = []  # Boat environment names
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
         self.views: dict[str, AgentScreen] = {}  # sandbox id -> its agent's view, kept
@@ -141,6 +96,7 @@ class Harbor(App):
         self.reload()
         self.load_repos()
         self.load_snapshots()
+        self.load_environments()
         self.set_interval(self.poll_seconds, self.reload)
 
     def on_unmount(self) -> None:
@@ -156,6 +112,11 @@ class Harbor(App):
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
             self.call_from_thread(self.notify, error_text(error), title="Harbor", severity="error")
             return False, None
+
+    @work(thread=True, group="environments-names")
+    def load_environments(self) -> None:
+        ok, found = self._call(self.boat.environments)
+        self.environments = [e.name for e in found] if ok else []
 
     @work(thread=True, group="snapshots-list")
     def load_snapshots(self) -> None:
@@ -220,7 +181,9 @@ class Harbor(App):
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
                   ("refresh", "fetch everything again (g)", self.action_refresh),
                   ("snapshots", "list, delete, and start agents from snapshots (S)",
-                   self.action_snapshots)]
+                   self.action_snapshots),
+                  ("environments", "variables, secret files, and what Boat passes in (E)",
+                   self.action_environments)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
@@ -286,6 +249,9 @@ class Harbor(App):
     def action_refresh(self) -> None:
         self.reload()
 
+    def action_environments(self) -> None:
+        self.push_screen(EnvironmentsScreen())
+
     def action_snapshots(self) -> None:
         self.push_screen(SnapshotsScreen({p.box.id: p.box.name for p in self.fleet}))
 
@@ -294,11 +260,11 @@ class Harbor(App):
         def start(order: Order | None) -> None:
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model,
-                                    snapshot=order.snapshot)
+                                    snapshot=order.snapshot, environment=order.environment)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self.boat.start_agent, order,
                           self.settings.auto_stop_seconds)
-        choices = Choices(self.boat.providers, self.repos, self.snapshots)
+        choices = Choices(self.boat.providers, self.repos, self.snapshots, self.environments)
         last = replace(self.last, snapshot=snapshot) if snapshot else self.last
         form = AgentForm("New agent", last, choices)
         self.push_screen(form, start)

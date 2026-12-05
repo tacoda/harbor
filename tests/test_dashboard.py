@@ -60,3 +60,9 @@ def test_a_snapshot_row_shows_status_name_size_source_and_age():
     failed = Snapshot("old", "failed", "gone", None, "disk full", NOW - timedelta(days=3))
     assert snapshot_row(ready, names, NOW).plain == "● ready  base  1.3 GB  from agent-tools  2h ago"
     assert snapshot_row(failed, names, NOW).plain == "▲ failed: disk full  old  from gone  3d ago"
+
+
+def test_an_agents_info_line_names_its_environment():
+    from harbor.agent_view import info
+    box = Box("b1", "agent-fix", "ready", live=True, labels={"harbor/environment": "tools"})
+    assert "env tools" in info(Pick(box, agent(True))).plain

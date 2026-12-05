@@ -18,6 +18,7 @@ class Choices:
     providers: list[str]
     repos: list[str]  # owner/name, from gh
     snapshots: list[str] = ()  # ready snapshot names
+    environments: list[str] = ()  # Boat environment names
 
 
 class AgentForm(ModalScreen[Order | None]):
@@ -34,6 +35,8 @@ class AgentForm(ModalScreen[Order | None]):
         # Ready snapshots, plus the default even if Boat doesn't list it: a typo shows up
         # as Boat's error instead of an agent that quietly starts empty.
         self.snapshots = list(dict.fromkeys([*choices.snapshots, *filter(None, [last.snapshot])]))
+        self.environments = list(dict.fromkeys(
+            [*choices.environments, *filter(None, [last.environment])]))
 
     def compose(self) -> ComposeResult:
         with Vertical(id="agent-form"):
@@ -48,6 +51,10 @@ class AgentForm(ModalScreen[Order | None]):
                 yield Select([(name, name) for name in self.snapshots],
                              prompt="snapshot (none: start empty)",
                              value=self.last.snapshot or Select.NULL, id="snapshot")
+            if self.environments:
+                yield Select([(name, name) for name in self.environments],
+                             prompt="environment (Boat's default)",
+                             value=self.last.environment or Select.NULL, id="environment")
             yield Label("Enter starts the agent · Tab next field · Esc cancels", classes="hint")
 
     def _repo_field(self):
@@ -87,9 +94,11 @@ class AgentForm(ModalScreen[Order | None]):
             self.notify(str(error), severity="error")
             return
         self.dismiss(Order(prompt=prompt, provider=provider, model=self._text("model"), repo=repo,
-                           snapshot=self._snapshot()))
+                           snapshot=self._choice("snapshot"),
+                           environment=self._choice("environment")))
 
-    def _snapshot(self) -> str:
-        fields = self.query("#snapshot")
+    def _choice(self, field: str) -> str:
+        """An optional list's value, or empty when it's unset or not shown."""
+        fields = self.query(f"#{field}")
         value = fields.first(Select).value if fields else Select.NULL
         return "" if value is Select.NULL else value

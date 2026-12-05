@@ -6,7 +6,7 @@ from textual.widgets import Input, RichLog, Select, Static
 from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Agent, Artifact, Box, Line, Order, Result, Snapshot, SshTarget
+from harbor.core import Agent, Artifact, Box, Environment, Line, Order, Result, Snapshot, SshTarget
 from harbor.message_bar import MessageBar
 
 BOX = "bx_23456789"
@@ -71,6 +71,15 @@ class FakeBoat:
     def snapshots(self):
         return [Snapshot("base", "ready", BOX), Snapshot("tools", "ready", BOX),
                 Snapshot("half", "saving", BOX)]
+
+    def environments(self):
+        return [Environment("e1", "base", default=True, version=1, sandboxes=2),
+                Environment("e2", "tools", version=3, passes=("github", "secrets"),
+                            variables=("OPENAI_API_KEY",), files=(".npmrc",))]
+
+    def upgrade_environment(self, environment_id):
+        self.calls.append(("upgrade_environment", environment_id))
+        return 2, 0
 
     def wait_snapshot(self, name):
         self.calls.append(("wait_snapshot", name))
@@ -335,6 +344,59 @@ async def test_a_snapshot_still_saving_cannot_start_an_agent():
 async def test_x_deletes_a_snapshot_after_confirming():
     boat, _ = await run(["S", "x", "escape", "x", "y"])
     assert acted(boat) == [("delete_snapshot", "base")]
+
+
+def open_tools(app):
+    """Highlight the tools environment, so Enter opens it."""
+    app.screen.query_one("#environment-list").highlighted = 1
+
+
+async def test_E_lists_environments_by_name_and_never_shows_values():
+    def look(app):
+        app.seen = rows(app, "#environment-list")
+    _, listed = await run(["E", look], inspect=lambda app: app.seen)
+    assert listed[0].startswith("● base  default  v1  2 sandboxes  passes nothing")
+    assert listed[1] == "○ tools  v3  passes github, secrets  1 variable  1 file"
+
+
+async def test_n_creates_a_safe_environment_and_x_deletes_one_after_confirming():
+    boat, _ = await run(["E", "n", tuple("scratch"), "enter", open_tools, "x", "y"])
+    assert acted(boat) == [("create_environment", "scratch"), ("delete_environment", "e2")]
+
+
+async def test_one_environment_sets_a_masked_variable_and_removes_a_file():
+    async def masked(app, pilot):
+        await pilot.press("a", *"RTK_MODE", "enter")
+        await pilot.pause()
+        app.seen = app.screen.query_one(Input).password
+        await pilot.press(*"lean", "enter")
+    async def remove_file(app, pilot):
+        app.screen.query_one("#environment-items").highlighted = 1
+        await pilot.press("x", "y")
+    boat, masked_input = await run(["E", open_tools, "enter", masked, remove_file],
+                                   inspect=lambda app: app.seen)
+    assert masked_input is True
+    assert acted(boat) == [("set_variable", "e2", "RTK_MODE", "lean"),
+                           ("delete_secret_file", "e2", ".npmrc")]
+
+
+async def test_a_secret_file_is_uploaded_from_a_local_path(tmp_path):
+    (tmp_path / "npmrc").write_text("//registry/:_authToken=x")
+    boat, _ = await run(["E", open_tools, "enter", "f", tuple(".npmrc"), "enter",
+                         tuple(str(tmp_path / "npmrc")), "enter"])
+    assert acted(boat) == [("set_secret_file", "e2", ".npmrc", "//registry/:_authToken=x")]
+
+
+async def test_s_flips_safe_after_confirming_and_u_upgrades_its_sandboxes():
+    boat, _ = await run(["E", open_tools, "enter", "s", "y", "u"])
+    assert acted(boat) == [("set_safe", "e2", True), ("upgrade_environment", "e2")]
+
+
+async def test_new_agents_join_the_configured_environment_or_the_one_chosen():
+    steps = ["n", choose("provider", "pi"), "tab", "tab", "tab", tuple("go"), "enter"]
+    boat, _ = await run(steps, settings=Settings(auto_stop_minutes=30, environment="tools"))
+    boat2, _ = await run(["n", choose("environment", "base"), *steps[1:]])
+    assert acted(boat)[0][1].environment == "tools" and acted(boat2)[0][1].environment == "base"
 
 
 def bash_for_ssh(monkeypatch):

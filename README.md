@@ -35,6 +35,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # snapshot = "base"             # new agents start from this saved snapshot
+# environment = "tools"         # new agents' sandboxes join this Boat environment
 # base_url = "https://boat.dev/api/v1"
 ```
 
@@ -81,7 +82,7 @@ then one line per agent:
 | `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
 | `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
 
-`Enter` opens an agent, `n` starts one, `S` lists snapshots, `C` copies the highlighted sandbox's
+`Enter` opens an agent, `n` starts one, `S` lists snapshots, `E` lists environments, `C` copies the highlighted sandbox's
 id, `g` refreshes, and `q` quits.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
@@ -159,6 +160,9 @@ Keep API keys in a Boat environment, not in files on the image.
 
 ### Build a base image
 
+The snapshot holds the tools; an environment holds the keys they need (see
+Environments below).
+
 1. Press `n`, leave the repo empty, and give the agent a task like "install
    rtk, graphify, and the CodeScene MCP server, then check each one runs".
    Or open its shell with `c` and install things yourself.
@@ -167,6 +171,28 @@ Keep API keys in a Boat environment, not in files on the image.
    the form's snapshot field lets you pick another one or none.
 4. To add a tool later, start an agent from `base`, install it, and save as
    `base` again.
+
+## Environments
+
+A Boat environment decides what a sandbox gets passed in: your GitHub access,
+secrets, credentials, variables, and secret files. `E` on Home lists them with
+their version, how many sandboxes use them, and what they pass. Harbor shows
+names only: never a variable's value or a secret file's contents. `n` creates
+one, which starts safe (its sandboxes get nothing of yours), and `x` deletes
+one after you confirm.
+
+`Enter` opens one:
+
+| Key | Action |
+|---|---|
+| `a` | Set a variable. The value field is masked. |
+| `f` | Write a secret file, read from a local file you name, so the contents are never typed or shown |
+| `x` | Remove the highlighted variable or file |
+| `s` | Turn "safe for third parties" on or off, after you confirm |
+| `u` | Move its sandboxes to the latest version |
+
+Every change makes a new version. A new agent joins the config's
+`environment`, or the one you pick in the form, or Boat's default.
 
 ## The command line
 
@@ -180,7 +206,7 @@ harbor agent --orders sprint.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
-flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`). Flags act as
+flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`, `environment`). Flags act as
 defaults. Harbor checks every order before it starts anything, starts up to 8
 at once, prints one line per order, and exits with 1 if any failed.
 

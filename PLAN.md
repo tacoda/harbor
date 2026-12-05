@@ -158,19 +158,64 @@ Risks to check live:
   Boat environment, not in files on the image.
 - Whether an agent can be saved mid-turn, or only between turns.
 
-## Next: an inbox
+## Next: environments, live events, and an inbox
 
-Requested 2026-12-04: "an inbox pattern to easily manage agents at the global
-level, as well as in the agent view." Not started; to shape before building:
+Requested 2026-12-04: manage environments, webhooks, and OTel, and see the
+webhook and OTel data in the TUI; and "an inbox pattern to easily manage agents
+at the global level, as well as in the agent view." Built in this order, because
+each one feeds the next.
 
-- What lands in it: agents that ask, agents whose turn is over, failures,
-  finished snapshot saves, sandboxes about to sleep.
-- How an item leaves it: answered (approve, deny, feedback), dismissed, or
-  read. Whether that state lives in Harbor (local file) or on Boat (labels).
-- Global: a Home view or tab that lists only what needs you, oldest first,
-  with keys to act without opening the agent.
-- In an agent's view: that agent's items, and a key to jump to the next agent
-  that needs you.
+18. **Environments.** A screen (`E` on Home, and the palette) over Boat's
+    environments: list them with their version, sandbox count, and what they
+    pass in (GitHub, secrets, credentials). For one environment: set or remove
+    a variable, write or remove a secret file, add or remove a repo, flip
+    `safeForThirdParties`, create, delete, and upgrade its sandboxes to the
+    latest version. Values never show on screen: `env_contents` is sensitive,
+    so Harbor lists only keys, and input fields for values are masked. The `n`
+    form and `harbor agent --environment` choose one for a new agent, and the
+    config key `environment` sets the default. An environment pairs with a
+    snapshot: the snapshot holds the tools, and the environment holds the
+    keys. Verify: unit and pilot tests, then a live create, set, and delete on a
+    throwaway environment.
+    Status: done except the live check and repos. Adding a repo needs its
+    `databaseId` from `GET /repos`, so the screen shows no repos yet.
+
+19. **Live events (webhooks and OTel).** Boat pushes both to a public HTTPS
+    URL. Chosen design (2026-12-04): a local receiver and a tunnel.
+    - Harbor runs an HTTP server on `127.0.0.1` with three paths: `/webhook`,
+      `/v1/logs`, and `/v1/metrics`. `cloudflared tunnel --url` gives it a
+      public URL.
+    - On start, Harbor registers that URL: one webhook (all six event types)
+      and the OTel export. On quit, it removes both. If Harbor crashes, the
+      next start replaces them, so stale URLs don't pile up (Boat allows 10
+      webhook URLs).
+    - Security: the tunnel makes this port public. Check every webhook's
+      signature (the scheme is not in the SDK; read Boat's docs first). Give
+      OTel a random per-run bearer token through the export's `headers`, and
+      refuse anything without it. Cap body size. Never write a payload to
+      disk or run anything from it.
+    - Off by default: config `live_events = true` turns it on. Needs
+      `cloudflared` and an API key with `account.admin` for the OTel part.
+    - In the TUI: an Events tab on Home with the newest lifecycle events, and
+      per-sandbox CPU and memory gauges from the metrics, shown on the agent
+      line and in the agent's view.
+    - A management screen (`W`) lists webhooks and the OTel export, with
+      add, delete, test, and rotate-secret for webhooks you set up yourself.
+    - Cost: events sent while Harbor is closed are lost. Harbor still polls
+      state when it starts.
+    Verify: receiver unit tests (good signature, bad signature, missing token,
+    oversized body), pilot tests for the views, then a live run with the
+    tunnel.
+
+20. **Inbox.** One list of what needs you, fed by polling (agents that ask,
+    agents whose turn is over) and by phase 19 (errors, degraded sandboxes,
+    finished snapshot saves). Still to shape before building:
+    - How an item leaves it: answered (approve, deny, feedback), dismissed,
+      or read. Where that state lives: Harbor (a local file) or Boat (labels).
+    - Global: a Home view of only what needs you, oldest first, with keys to
+      act without opening the agent.
+    - In an agent's view: that agent's items, and a key to jump to the next
+      agent that needs you.
 
 ## Remaining
 
@@ -180,6 +225,5 @@ level, as well as in the agent view." Not started; to shape before building:
 ## Non-goals
 
 - No local terminal panes. herdr already does that well.
-- No secrets, environments, or webhooks screens.
 - No default provider. You choose the provider for every order.
 - No secrets in the config file. `token_env` names the env var that holds the token.
