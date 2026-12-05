@@ -36,7 +36,7 @@ def test_status_says_the_most_urgent_thing():
 
 def test_an_agent_row_shows_status_harness_task_and_repo():
     assert agent_row(Pick(UP, agent(True)), NOW).plain == (
-        "● working  codex  Fix the test  tacoda/harbor")
+        "● working  codex\nFix the test  tacoda/harbor")
 
 
 def test_result_rows_are_newest_first():
@@ -82,10 +82,17 @@ def test_an_agent_row_ends_with_its_load_when_there_is_one():
     assert agent_row(Pick(UP, agent(True)), NOW, "cpu 25%").plain.endswith("tacoda/harbor  cpu 25%")
 
 
+def test_a_row_fits_its_lines_to_the_panel():
+    from harbor.dashboard import fit
+    row = fit(agent_row(Pick(UP, agent(True)), NOW), width=14, lines=2)
+    first, second = row.plain.split("\n")
+    assert first == "● working  co…" and second == "Fix the test …"
+
+
 def test_an_inbox_row_shows_age_kind_agent_and_what_it_said():
     from harbor.dashboard import inbox_row
     from harbor.inbox import Item
     item = Item("k", "asks", "Ship it?", "b1", NOW)
-    assert inbox_row(item, {"b1": "agent-fix"}).plain == "12:00  ? asks  agent-fix  Ship it?"
+    assert inbox_row(item, {"b1": "agent-fix"}).plain == "12:00  ? asks  agent-fix\nShip it?"
     item = Item("k", "saved snapshot", "base is ready")
-    assert inbox_row(item, {}).plain == "◆ saved snapshot  base is ready"
+    assert inbox_row(item, {}).plain == "◆ saved snapshot\nbase is ready"

@@ -95,8 +95,8 @@ class Harbor(App):
     COMMANDS = {Navigate}  # only Harbor's own commands, none of Textual's system ones
     CSS = """
     #home { height: 1fr; }
-    #dashboard { width: 2fr; height: 1fr; }
-    #details { width: 3fr; height: 1fr; border: round $panel-lighten-2; }
+    #dashboard { width: 40; height: 1fr; }
+    #details { width: 1fr; height: 1fr; border: round $panel-lighten-2; }
     #inbox { height: auto; min-height: 3; max-height: 12; border: round $warning; }
     #agents { height: 1fr; border: round $panel-lighten-2; }
     #events { height: 10; border: round $panel-lighten-2; }

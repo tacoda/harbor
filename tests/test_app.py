@@ -34,8 +34,9 @@ async def test_home_lists_every_agent_with_what_it_is_doing():
     _, (title, lines) = await run([], boat=FakeBoat(IDLE), inspect=lambda app: (
         app.query_one("#agents").border_title, rows(app, "#agents")))
     assert title.startswith("Agents · 0 working")
-    assert lines[0].startswith("? asks  codex  fix tests  tacoda/harbor")
-    assert lines[1].startswith("? asks, stopped  codex  write docs")
+    # The sidebar is narrow, so rows end in …; agent_row's own test checks the whole text.
+    assert lines[0].startswith("? asks  codex\nfix tests")
+    assert lines[1].startswith("? asks, stop") and "\nwrite docs" in lines[1]
 
 
 async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():

@@ -48,7 +48,7 @@ async def test_the_inbox_sits_right_above_the_agents_and_counts_in_its_title():
         order = [w.id for w in app.query_one("#dashboard").children]
         app.seen = rows(app, "#inbox"), inbox.border_title, order
     _, (items, title, order) = await run([look], inspect=lambda app: app.seen)
-    assert len(items) == 1 and items[0].startswith("12:05  ? asks  agent-docs  Should I")
+    assert len(items) == 1 and items[0].startswith("12:05  ? ask") and "\nShould I" in items[0]
     assert title.startswith("Inbox · 1")
     assert order.index("inbox") + 1 == order.index("agents") and "metrics" not in order
 
@@ -75,4 +75,4 @@ async def test_a_finished_snapshot_save_lands_in_the_inbox():
     def home(app):
         app.seen = rows(app, "#inbox")
     _, items = await run([into_agent, "b", "y", home], inspect=lambda app: app.seen)
-    assert any("◆ saved snapshot  base is ready" in row for row in items)
+    assert any("◆" in row and "\nbase is" in row for row in items)

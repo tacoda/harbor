@@ -75,12 +75,12 @@ def event_row(at: datetime, event: LiveEvent) -> Text:
 
 
 def inbox_row(item: Item, names: dict[str, str]) -> Text:
-    """`12:00  ? asks  agent-fix  Ship it?`"""
+    """Two lines: `12:00  ? asks  agent-fix`, then what it said."""
     mark, color = INBOX_LOOKS.get(item.kind, ("·", "dim"))
     who = names.get(item.box_id, item.box_id) if item.box_id else ""
     return Text.assemble((f"{item.at:%H:%M}  " if item.at else "", "dim"),
                          (f"{mark} {item.kind}", color), (f"  {who}" if who else "", "bold"),
-                         f"  {item.text}")
+                         "\n", item.text.strip().split("\n")[0])
 
 
 def load_text(values: dict[str, float]) -> str:
@@ -91,21 +91,21 @@ def load_text(values: dict[str, float]) -> str:
 
 
 def agent_row(pick: Pick, now: datetime, load: str = "") -> Text:
-    """`● working  codex  Fix the flaky test  tacoda/harbor  cpu 25%`"""
+    """Two lines: `● working  codex`, then `Fix the flaky test  tacoda/harbor  cpu 25%`."""
     agent, labels = pick.agent, pick.box.labels
     harness = (agent.harness if agent else None) or "-"
     task = (agent.preview if agent else "") or labels.get("harbor/task") or pick.box.name
     repo = labels.get("harbor/repo", "")
-    return Text.assemble(status(pick, now), "  ", (harness, "bold"), "  ", task,
+    return Text.assemble(status(pick, now), "  ", (harness, "bold"), "\n", task,
                          (f"  {repo}" if repo else "", "dim"), (f"  {load}" if load else "", "cyan"))
 
 
-def one_line(text: Text, width: int) -> Text:
-    """A row never wraps: it ends in … where the panel ends (OptionList would wrap it)."""
-    text = text.copy()
-    text.plain = text.plain.splitlines()[0] if text.plain else ""
-    text.truncate(max(width, 10), overflow="ellipsis")
-    return text
+def fit(text: Text, width: int, lines: int = 1) -> Text:
+    """A row never wraps: it keeps its first lines, each ending in … at the panel's edge."""
+    kept = text.split("\n")[:lines] or [Text("")]
+    for line in kept:
+        line.truncate(max(width, 10), overflow="ellipsis")
+    return Text("\n").join(kept)
 
 
 def result_rows(pick: Pick) -> list[tuple[Text, str]]:
@@ -117,10 +117,12 @@ def result_rows(pick: Pick) -> list[tuple[Text, str]]:
 
 
 def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = None) -> None:
-    """Replace a list's rows, one line each, and keep a highlighted row if it still exists."""
+    """Replace a list's rows, each as many lines as the list's `row_lines` (1 by default),
+    and keep a highlighted row if it still exists."""
     width = (panel.content_region.width or 200) - SCROLLBAR  # leave room for a scrollbar
+    lines = getattr(panel, "row_lines", 1)
     panel.clear_options()
-    options = [Option(one_line(text, width)) for text in rows]
+    options = [Option(fit(text, width, lines)) for text in rows]
     panel.add_options(options or [Option(Text(empty, "dim"), disabled=True)])
     if keep is not None and keep < len(rows):
         panel.highlighted = keep
@@ -173,6 +175,8 @@ class Dashboard(Vertical):
         events = self.query_one("#events")
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
+        for two_line in ("#agents", "#inbox"):
+            self.query_one(two_line).row_lines = 2
         inbox = self.query_one("#inbox")
         inbox.border_title = inbox_title(0)
 
