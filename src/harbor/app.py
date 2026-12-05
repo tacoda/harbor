@@ -132,6 +132,7 @@ class Harbor(App):
 
 
     def on_mount(self) -> None:
+        self.theme = "gruvbox"
         self.reload()
         self.load_repos()
         self.load_snapshots()

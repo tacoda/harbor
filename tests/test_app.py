@@ -376,3 +376,8 @@ async def test_logs_are_saved_before_a_sandbox_is_deleted(tmp_path):
     boat, _ = await run([into_agent, "x", "y"])
     assert ("delete", BOX) in acted(boat)
     assert (tmp_path / "logs" / "agent-fix-tests" / "agent.log").exists()
+
+
+async def test_the_default_theme_is_gruvbox():
+    _, theme = await run([], inspect=lambda app: app.theme)
+    assert theme == "gruvbox"
