@@ -354,12 +354,18 @@ class Harbor(App):
 
     @work(thread=True)
     def action_desktop(self) -> None:
+        """Open the agent's sandbox desktop in the browser. Wakes it first."""
         pick = self.call_from_thread(self._pick)
         if not pick:
             return
-        self._call(self.boat.wake, pick.box.id)
-        ok, url = self._call(self.boat.desktop_url, pick.box.id)
+        if not pick.box.live:
+            self.call_from_thread(self.notify, "Waking its sandbox…")
+        ok, url = self._call(self._desktop_url, pick)
         if ok and url:
             webbrowser.open(url)
         elif ok:
             self.call_from_thread(self.notify, "Nothing to open yet. Try again.")
+
+    def _desktop_url(self, pick: Pick) -> str | None:
+        self.boat.wake(pick.box.id)
+        return self.boat.desktop_url(pick.box.id)

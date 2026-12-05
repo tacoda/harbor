@@ -305,6 +305,34 @@ async def test_the_shell_wakes_the_sandbox_and_pins_the_host(monkeypatch):
     assert argv[-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in argv
 
 
+def desktop_boat(monkeypatch, url="https://desk.example/abc"):
+    opened = []
+    monkeypatch.setattr("harbor.app.webbrowser.open", opened.append)
+    boat = FakeBoat()
+    boat.desktop_url = lambda box_id: boat.calls.append(("desktop", box_id)) or url
+    return boat, opened
+
+
+async def test_o_wakes_the_agents_sandbox_and_opens_its_desktop(monkeypatch):
+    boat, opened = desktop_boat(monkeypatch)
+    await run([into_sleeper, "o"], boat=boat)
+    assert boat.calls == [("wake", OFF), ("desktop", OFF)]
+    assert opened == ["https://desk.example/abc"]
+
+
+async def test_the_palette_opens_the_agents_desktop(monkeypatch):
+    boat, opened = desktop_boat(monkeypatch)
+    await run([into_agent, lambda app: None, find_step("desktop")], boat=boat)
+    assert ("desktop", BOX) in boat.calls and opened == ["https://desk.example/abc"]
+
+
+async def test_the_desktop_is_not_asked_for_when_the_sandbox_will_not_wake(monkeypatch):
+    boat, opened = desktop_boat(monkeypatch)
+    boat.wake = lambda box_id: (_ for _ in ()).throw(RuntimeError("archived for good"))
+    await run([into_sleeper, "o"], boat=boat)
+    assert boat.calls == [] and opened == []
+
+
 async def test_C_copies_what_the_screen_shows(monkeypatch):
     copied = []
     monkeypatch.setattr(Harbor, "copy_to_clipboard", lambda self, text: copied.append(text))
@@ -328,6 +356,13 @@ async def find(app, pilot, query):
     await pilot.pause(0.3)
     await pilot.press("enter")
     await pilot.pause()
+
+
+def find_step(query):
+    async def step(app, pilot):
+        await find(app, pilot, query)
+        await app.workers.wait_for_complete()
+    return step
 
 
 async def test_search_opens_an_agent():
