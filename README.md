@@ -14,8 +14,9 @@ edit Boat environments, secrets, or webhooks.
 ## Install
 
 ```bash
-uv tool install git+ssh://git@github.com/tacoda/harbor.git
-cp config.example.toml ~/.config/harbor/config.toml   # then edit it
+uv tool install harbor-tui
+curl -fsSL --create-dirs -o ~/.config/harbor/config.toml \
+  https://raw.githubusercontent.com/tacoda/harbor/main/config.example.toml   # then edit it
 export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
 harbor
 ```

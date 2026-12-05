@@ -1,5 +1,5 @@
 [project]
-name = "harbor"
+name = "harbor-tui"
 version = "0.1.0"
 description = "One-key terminal UI for Boat sandboxes and their agents"
 readme = "README.md"
@@ -15,12 +15,19 @@ dependencies = [
     "textual>=8.2.8",
 ]
 
+[project.urls]
+Homepage = "https://github.com/tacoda/harbor"
+Repository = "https://github.com/tacoda/harbor"
+
 [project.scripts]
 harbor = "harbor:main"
 
 [build-system]
 requires = ["uv_build>=0.11.8,<0.12.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "harbor"
 
 [dependency-groups]
 dev = [
