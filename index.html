@@ -34,6 +34,9 @@ ul.features{list-style:none;padding:0;margin:0}
 ul.features li{color:var(--dim);padding:.5rem 0;border-top:1px solid var(--border)}
 ul.features li:last-child{border-bottom:1px solid var(--border)}
 ul.features b{color:var(--fg);font-weight:400}
+figure{margin:1.5rem 0}
+figure img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--border)}
+figcaption{color:var(--faint);font-size:.85rem;margin-top:.5rem}
 footer{margin-top:4rem;color:var(--faint)}
 footer a{border:0}
 @media (prefers-reduced-motion:reduce){.wordmark span{animation:none}}
@@ -48,19 +51,7 @@ footer a{border:0}
 
 <p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox, your git identity, and a clone of the repo. Delete the sandbox and the agent goes with it, so an agent's work and its machine never drift apart. The agent list sits on the left of one screen, and the highlighted agent fills the right.</p>
 
-<pre aria-label="Harbor's agent list, with example agents">
-<span class="d"> Agents · 2 working · $3.40 this month</span>
-
- ● working  <b>codex</b>
- Fix the flaky test  <span class="d">tacoda/harbor</span>
- ● working  <b>claude</b>
- Add retries to sync  <span class="d">tacoda/caml</span>
- <span class="m">? needs you</span>  <b>claude</b>
- Bump textual to 8.3  <span class="d">tacoda/harbor</span>
- ✓ done<span class="d">, stopped</span>  <b>codex</b>
- Write the ADR  <span class="d">tacoda/otto</span>
-
-<span class="d"> n new  p prompt  c console  / commands  q quit</span></pre>
+<figure><img src="img/03-transcript-working.png" width="1520" height="953" alt="Harbor with one working agent: the agent list on the left, the agent's transcript on the right"><figcaption>A working agent. The transcript streams each tool call as the agent makes it.</figcaption></figure>
 
 <h2>Install</h2>
 <pre>uv tool install harbor-tui
@@ -71,6 +62,7 @@ harbor</pre>
 <p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. The config file never holds a secret: it names the env var that does.</p>
 
 <h2>One agent, one sandbox</h2>
+<figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
 <p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it's stopped. When you prompt the agent, open a console, or look at its artifacts, Harbor resumes that sandbox first. Results and the transcript read fine without it.</p>
 <p>Deleting a sandbox asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then delete it. Harbor saves the agent's logs to <code>~/.local/state/harbor/logs/</code> before the sandbox goes.</p>
 <p>Every new agent starts from your <code>base</code> snapshot. Install your tools, MCP servers, and plugins on one sandbox, press <code>b</code>, and that sandbox replaces the old <code>base</code>, so you always keep exactly one.</p>
@@ -88,6 +80,8 @@ harbor</pre>
 <li><b>x</b>  delete its sandbox</li>
 <li><b>/</b>  the command palette: agents, consoles, and every command above</li>
 </ul>
+<figure><img src="img/09-artifacts.png" width="1520" height="953" alt="The Artifacts tab: changed files on the left, the diff on the right" loading="lazy"><figcaption>Artifacts lists the diff and each changed file.</figcaption></figure>
+<figure><img src="img/10-console.png" width="1520" height="953" alt="The Console tab: a shell on the agent's sandbox, on the agent's branch" loading="lazy"><figcaption>The console is a real ssh session on the sandbox. <code>ctrl+]</code> leaves it.</figcaption></figure>
 <p>Set <code>live_events = true</code> and Harbor opens a cloudflared tunnel for Boat's webhooks and OTel export. Each agent's line then shows its sandbox's CPU and memory, and the list refreshes the moment a sandbox changes.</p>
 
 <h2>Work from the command line</h2>
