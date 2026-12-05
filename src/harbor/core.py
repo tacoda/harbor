@@ -88,17 +88,6 @@ class Line:
 
 
 @dataclass(frozen=True)
-class Snapshot:
-    """A saved snapshot: a sandbox frozen under a name, to start new sandboxes from."""
-
-    name: str
-    status: str  # saving, ready, or failed
-    source: str = ""  # the sandbox it was saved from
-    size_bytes: int | None = None
-    error: str | None = None
-
-
-@dataclass(frozen=True)
 class Artifact:
     """Something an agent made on a sandbox: a repo diff, a file, an image, or a log."""
 

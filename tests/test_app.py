@@ -8,7 +8,7 @@ from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.conversation import Conversation
-from harbor.core import Agent, Artifact, Box, Line, Order, Snapshot, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, Line, Order, SshTarget, Update
 from harbor.dashboard import Dashboard
 from harbor.local import Hidden
 from harbor.panes import Panes
@@ -63,10 +63,6 @@ class FakeBoat:
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
 
-    def snapshots(self):
-        saved = [Snapshot(c[2], "ready", BOX) for c in self.calls if c[0] == "save_snapshot"]
-        return [Snapshot("tacoda-base", "ready", BOX), Snapshot("half", "saving", BOX)] + saved
-
     def stream(self, box_id, agent_id):
         yield Update("ev:1", Line("prompt", "fix tests"))
         yield Update("msg:1", Line("response", "do"), append=True)
@@ -77,9 +73,7 @@ async def run(steps, inspect=lambda app: None, boat=None, repos=None):
     boat = boat or FakeBoat()
     hidden = Hidden(Path(tempfile.mkdtemp()) / "hidden.json")
     app = Harbor(boat, Settings(), poll_seconds=999, hidden=hidden)
-    app.snapshot_every = 0
-    app.load_repos = lambda: (setattr(app, "repos", repos or []),
-                              setattr(app, "snapshots", boat.snapshots()))  # no gh in tests
+    app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
     async with app.run_test() as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
@@ -151,7 +145,7 @@ async def test_box_keys_need_a_highlighted_row():
 
 async def test_new_sandbox_asks_for_a_name_and_escape_cancels():
     boat, _ = await run(["n", tuple("api"), "enter", "n", tuple("x"), "escape"])
-    assert acted(boat) == [("create", "api", "")]
+    assert acted(boat) == [("create", "api")]
 
 
 async def test_delete_needs_the_exact_id():
@@ -406,30 +400,3 @@ async def test_enter_on_an_image_downloads_and_opens_it(monkeypatch):
 async def test_v_needs_a_running_sandbox():
     _, open_panes = await run([row(2), "v"], inspect=lambda app: dict(app.query_one(Panes).open))
     assert open_panes == {}
-
-
-async def test_n_can_start_a_sandbox_from_a_ready_snapshot():
-    async def options(app, pilot):
-        app.seen = [v for _, v in app.screen.query_one("#snapshot", Select)._options
-                    if v is not Select.NULL]
-    boat, seen = await run(["n", options, choose("snapshot", "tacoda-base"), tuple("api"),
-                            "enter"], inspect=lambda app: app.seen)
-    assert seen == ["tacoda-base"]  # a snapshot still saving isn't offered
-    assert acted(boat) == [("create", "api", "tacoda-base")]
-
-
-async def test_S_saves_the_highlighted_sandbox_and_reports_when_ready():
-    boat, notes = await run([row(0), "S", "s", tuple("env-test-base"), "enter"],
-                            inspect=lambda app: [n.message for n in app._notifications])
-    assert acted(boat) == [("save_snapshot", BOX, "env-test-base")]
-    assert "Snapshot env-test-base ready" in notes
-
-
-async def test_S_deletes_a_snapshot_only_with_its_exact_name():
-    boat, _ = await run(["S", "x", tuple("nope"), "enter", "x", tuple("tacoda-base"), "enter"])
-    assert acted(boat) == [("delete_snapshot", "tacoda-base")]
-
-
-async def test_snapshot_names_follow_boats_rule():
-    boat, _ = await run([row(0), "S", "s", tuple("Bad Name"), "enter"])
-    assert acted(boat) == []

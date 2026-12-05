@@ -77,11 +77,51 @@ The README's key table is the current list.
     Boat's events and take prompts, steers, interrupts (F8), and disconnects
     (F4). The TUI no longer creates sandbox + agent in one step: n, then a.
     Verify: pilot tests for panes, streaming, and keys; Code Health 10.0.
-13. **Finish.**
+13. **Approvals, artifacts, inline conversation.** y/d approve or deny a
+    waiting agent by replying; p sends feedback. The artifacts pane (v) lists
+    diffs, changed files, images, conversations, and the commands Boat ran.
+    Agent panes are gone: an agent row streams its conversation under the
+    lists, with a message box. `harbor agent --boat` replaces dispatch.
+    Verify: pilot and unit tests, plus live runs for streaming, ssh, and diffs.
+14. **Snapshots (deferred).** See below.
+
+## Deferred: snapshots
+
+Boat refuses saved snapshots during its free trial: `403
+trial_saved_snapshots_not_allowed`, "Saved snapshots are not available during
+the free trial. End the trial (first payment) to unlock them." So the feature
+is out of the app until the trial ends.
+
+The goal: set up one sandbox (say `env-test`) with every tool (rtk, graphify,
+nWave, the CodeScene MCP server, and so on), save it as a snapshot, and start
+new sandboxes from that snapshot.
+
+Commit `2f85e49` has a working, unit-tested version. Bring it back from there:
+
+- `Boat.snapshots()` over `list_saved_snapshots`, `Boat.save_snapshot(id,
+  name)` over `save_saved_snapshot`, `Boat.delete_snapshot(name)` over
+  `delete_saved_snapshot`, and `Boat.create(name, snapshot)` with
+  `CreateSandboxRequest(var_from=...)`. Listing works on the trial; saving is
+  the 403.
+- `S` opens a Snapshots dialog (`snapshots.py`): `s` saves the highlighted
+  sandbox under a name (Boat's rule: 1-63 lowercase letters, digits, or dashes),
+  `x` deletes one after you type its name.
+- A save answers at once with status `saving`. Harbor checks every 10 s, for
+  up to 20 minutes, until `ready` or `failed`, then notifies.
+- `n` becomes a form with a name and a snapshot field listing ready snapshots.
+
+Still to verify live once the trial ends: a save reaching `ready`, a sandbox
+created from it keeping the files, and how long a save takes.
+
+## Remaining
+
+- Live check of `codex` agents (only `claude` has run live).
+- Boat's `events` `type=response` filter, used for last replies, has only run
+  in tests.
 
 ## Non-goals
 
 - No local terminal panes. herdr already does that well.
-- No secrets, environments, snapshots, or webhooks screens.
+- No secrets, environments, or webhooks screens. Snapshots are deferred, not dropped.
 - No default provider. You choose the provider for every order.
-- No secrets in the config file. Accounts name the env var that holds the token.
+- No secrets in the config file. `token_env` names the env var that holds the token.
