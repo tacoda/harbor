@@ -14,11 +14,11 @@ def agent(running, reply=""):
     return Agent("a1", "codex", None, running=running, preview="Fix the test", results=results)
 
 
-def test_metrics_count_working_waiting_up_and_cost():
+def test_metrics_count_working_waiting_and_cost():
     fleet = [Pick(Box("b1", "x", "running", live=True, cost=1.5), agent(True)),
              Pick(ASLEEP, agent(False)), Pick(Box("b3", "y", "archived", live=False))]
     assert metrics(fleet) == [("agents working", "1"), ("waiting on you", "1"),
-                              ("sandboxes up", "1 / 3"), ("cost this month", "$1.75")]
+                              ("cost this month", "$1.75")]
 
 
 def test_status_says_the_most_urgent_thing():

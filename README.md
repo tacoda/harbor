@@ -65,8 +65,8 @@ have the agent push first (`p`: "commit this on a branch and push it").
 
 ## Home
 
-Four numbers (agents working, agents waiting on you, sandboxes up, and cost
-this month), then one line per agent:
+Three numbers (agents working, agents waiting on you, and cost this month),
+then one line per agent:
 
 | Status | Meaning |
 |---|---|

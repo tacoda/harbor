@@ -133,9 +133,9 @@ def footer(app):
 
 async def test_home_lists_every_agent_with_what_it_is_doing():
     _, (cards, lines) = await run([], boat=FakeBoat(IDLE), inspect=lambda app: (
-        [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(4)],
+        [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(3)],
         rows(app, "#agents")))
-    assert cards == ["0", "2", "1 / 2", "n/a"]
+    assert cards == ["0", "2", "n/a"]
     assert lines[0].startswith("? asks  codex  fix tests  tacoda/harbor")
     assert lines[1].startswith("? asks, asleep  codex  write docs")
 

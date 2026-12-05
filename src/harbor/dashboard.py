@@ -1,4 +1,4 @@
-"""Home: every agent at a glance. Four numbers, then one line per agent.
+"""Home: every agent at a glance. Three numbers, then one line per agent.
 
 Each agent has exactly one sandbox, so a line is both. Home only shows; Enter
 opens an agent's view, where the work happens. The rules are plain functions,
@@ -19,6 +19,7 @@ from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
+CARDS = 3  # agents working, waiting on you, cost this month
 SCROLLBAR = 2
 
 
@@ -33,7 +34,6 @@ def metrics(fleet: list[Pick]) -> list[tuple[str, str]]:
     return [
         ("agents working", str(working)),
         ("waiting on you", str(len(waiting(fleet)))),
-        ("sandboxes up", f"{sum(p.box.live for p in fleet)} / {len(fleet)}"),
         ("cost this month", f"${sum(costs):.2f}" if costs else "n/a"),
     ]
 
@@ -109,7 +109,7 @@ class Dashboard(Vertical):
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
-            for index in range(4):
+            for index in range(CARDS):
                 yield Static(classes="metric", id=f"metric-{index}")
         yield OptionList(id="agents")
 
