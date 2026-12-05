@@ -99,35 +99,78 @@ The README's key table is the current list.
     when something needs it up. Closing an agent deletes its sandbox, after
     naming any unpushed changes. Tabs: Results, Artifacts, Logs, Shell.
     Verify: pilot tests, plus a live run (create, labels, sleep, wake, delete).
-17. **Snapshots (deferred).** See below.
+17. **Snapshots.** Save an agent's sandbox as a named snapshot, and start new
+    agents from one. The first use is a base image: your tools, plugins, and MCP
+    servers installed once, then every new agent starts with them. See below.
 
-## Deferred: snapshots
+## Snapshots
 
-Boat refuses saved snapshots during its free trial: `403
-trial_saved_snapshots_not_allowed`, "Saved snapshots are not available during
-the free trial. End the trial (first payment) to unlock them." So the feature
-is out of the app until the trial ends.
+Boat's trial blocked saved snapshots (`403 trial_saved_snapshots_not_allowed`).
+The account is upgraded now. Commit `2f85e49` has the first, sandbox-first
+version; this plan fits it to agents.
 
-The goal: set up one sandbox (say `env-test`) with every tool (rtk, graphify,
-nWave, the CodeScene MCP server, and so on), save it as a snapshot, and start
-new sandboxes from that snapshot.
+How a base image gets made:
 
-Commit `2f85e49` has a working, unit-tested version. Bring it back from there:
+1. `n` with no repo and a task like "install rtk, graphify, nWave, and the
+   CodeScene MCP server, then check each one runs". Or open the shell (`c`) and
+   install things by hand.
+2. In that agent's view, `S` saves its sandbox as `base`.
+3. Put `snapshot = "base"` in the config. Every new agent starts from it.
+4. To improve the image, start an agent from `base`, add tools, and save as
+   `base` again. Boat swaps in the new one once it's ready.
 
-- `Boat.snapshots()` over `list_saved_snapshots`, `Boat.save_snapshot(id,
-  name)` over `save_saved_snapshot`, `Boat.delete_snapshot(name)` over
-  `delete_saved_snapshot`, and `Boat.create(name, snapshot)` with
-  `CreateSandboxRequest(var_from=...)`. Listing works on the trial; saving is
-  the 403.
-- `S` opens a Snapshots dialog (`snapshots.py`): `s` saves the highlighted
-  sandbox under a name (Boat's rule: 1-63 lowercase letters, digits, or dashes),
-  `x` deletes one after you type its name.
-- A save answers at once with status `saving`. Harbor checks every 10 s, for
-  up to 20 minutes, until `ready` or `failed`, then notifies.
-- `n` becomes a form with a name and a snapshot field listing ready snapshots.
+What Boat does (from the SDK docs): a save answers `202` at once with status
+`saving`; a running sandbox takes a fresh capture first, which can run minutes.
+`GET /saved-snapshots/{name}` settles at `ready` or `failed`. A sandbox made
+`from` a snapshot starts from that exact state and inherits its source
+sandbox's env unless the request passes its own.
 
-Still to verify live once the trial ends: a save reaching `ready`, a sandbox
-created from it keeping the files, and how long a save takes.
+Phases, each with tests and the Code Health gate:
+
+a. **Boat layer.** `Snapshot` in core. `Boat.snapshots()`, `snapshot(name)`,
+   `save_snapshot(sandbox_id, name)`, `delete_snapshot(name)`. `Order.snapshot`,
+   and `start_agent` passes it as `var_from` and records it in a
+   `harbor/snapshot` label. Names follow Boat's rule: 1-63 lowercase letters,
+   digits, or dashes. Verify: unit tests against a fake API.
+b. **Save from an agent.** `S` in an agent's view asks for a name (filled with
+   the config's `snapshot`, else `base`), saves, then checks every 10 s for up
+   to 20 minutes and notifies when it's `ready` or `failed`. The dialog says a
+   snapshot keeps everything on the disk, cloned repos and files included.
+   Verify: pilot tests.
+c. **Start from a snapshot.** Config key `snapshot` is the default. The `n`
+   form gets a snapshot field (ready snapshots, plus none). `harbor agent
+   --snapshot NAME` and an order-file `snapshot` key. The agent's info line
+   shows its snapshot. Verify: pilot and CLI tests.
+d. **Snapshots screen.** From Home with `S` and from the palette: name, status,
+   size, source, and age. `x` deletes one after a Confirm. `Enter` starts a new
+   agent from it. Verify: pilot tests.
+e. **Docs and a live check.** README section "Build a base image". Live:
+   save `base`, start an agent from it, check the tools are there, time the save.
+
+Status: a-d done (97 tests, Code Health gate passing). e: docs done; the live
+check waits on a go-ahead, because a save costs storage.
+
+Risks to check live:
+
+- Whether a harness's config (`~/.claude`, `~/.codex`, MCP servers) lives on
+  the sandbox disk, so a snapshot carries it.
+- Secrets. A snapshot keeps the disk and the source's env. Put API keys in a
+  Boat environment, not in files on the image.
+- Whether an agent can be saved mid-turn, or only between turns.
+
+## Next: an inbox
+
+Requested 2026-12-04: "an inbox pattern to easily manage agents at the global
+level, as well as in the agent view." Not started; to shape before building:
+
+- What lands in it: agents that ask, agents whose turn is over, failures,
+  finished snapshot saves, sandboxes about to sleep.
+- How an item leaves it: answered (approve, deny, feedback), dismissed, or
+  read. Whether that state lives in Harbor (local file) or on Boat (labels).
+- Global: a Home view or tab that lists only what needs you, oldest first,
+  with keys to act without opening the agent.
+- In an agent's view: that agent's items, and a key to jump to the next agent
+  that needs you.
 
 ## Remaining
 
@@ -137,6 +180,6 @@ created from it keeping the files, and how long a save takes.
 ## Non-goals
 
 - No local terminal panes. herdr already does that well.
-- No secrets, environments, or webhooks screens. Snapshots are deferred, not dropped.
+- No secrets, environments, or webhooks screens.
 - No default provider. You choose the provider for every order.
 - No secrets in the config file. `token_env` names the env var that holds the token.

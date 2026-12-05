@@ -118,6 +118,7 @@ class Order:
     provider: str
     model: str = ""
     repo: str = ""
+    snapshot: str = ""  # a saved snapshot to start the sandbox from; empty starts from nothing
 
     @property
     def folder(self) -> str:
@@ -140,3 +141,25 @@ class Order:
             return self.prompt
         # The user's words come first, so previews show the task, not this note.
         return f"{self.prompt}\n\n(The repository {self.repo} is cloned at {self.folder}.)"
+
+
+SNAPSHOT_NAME = re.compile(r"[a-z0-9-]{1,63}")
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A sandbox frozen under a name. New agents can start from it."""
+
+    name: str
+    status: str  # saving, ready, or failed
+    source: str = ""  # the sandbox it was saved from
+    size_bytes: int | None = None
+    error: str | None = None
+    created: datetime | None = None
+
+
+def snapshot_name_problem(name: str) -> str | None:
+    """Why Boat would refuse this snapshot name, or None when it's fine."""
+    if SNAPSHOT_NAME.fullmatch(name):
+        return None
+    return "A snapshot name is 1-63 lowercase letters, digits, or dashes."

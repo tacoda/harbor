@@ -17,17 +17,21 @@ from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
+from boat_sdk.models.saved_snapshot import SavedSnapshot
+from boat_sdk.models.saved_snapshot_save_request import SavedSnapshotSaveRequest
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, Result, SshTarget
+from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, Result, Snapshot, SshTarget
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
+SNAPSHOT_POLL_SECONDS = 10
+SNAPSHOT_TIMEOUT_SECONDS = 1200  # a running sandbox takes a fresh capture first
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
 HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
@@ -88,7 +92,8 @@ AGENT_LABEL = "harbor/agent"  # the agent's conversation id, once it has started
 def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
     """What a sandbox remembers about its agent, so a stopped one still shows its task."""
     labels = {"harbor/harness": order.provider, "harbor/model": order.model,
-              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200]}
+              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200],
+              "harbor/snapshot": order.snapshot}
     if agent_id:
         labels[AGENT_LABEL] = agent_id
     return {key: value for key, value in labels.items() if value}
@@ -115,6 +120,10 @@ def to_box(s: Sandbox) -> Box:
     return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details,
                issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after,
                labels=dict(s.labels or {}))
+
+
+def to_snapshot(s: SavedSnapshot) -> Snapshot:
+    return Snapshot(s.name, s.status, s.source_sandbox_id or "", s.size_bytes, s.error, s.created_at)
 
 
 def to_agent(c: Conversation) -> Agent:
@@ -257,7 +266,8 @@ class Boat:
         agent's details in the sandbox's labels. Returns the sandbox id and the agent id.
         """
         request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
-                                       ttl_seconds=auto_stop_seconds)
+                                       ttl_seconds=auto_stop_seconds,
+                                       var_from=order.snapshot or None)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
         if script := order.prepare_command(self.identity):
@@ -266,6 +276,32 @@ class Boat:
         labels = agent_labels(order, agent_id)
         self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
         return sandbox_id, agent_id
+
+    # Snapshots
+
+    def snapshots(self) -> list[Snapshot]:
+        return [to_snapshot(s) for s in self.api.list_saved_snapshots().snapshots]
+
+    def snapshot(self, name: str) -> Snapshot:
+        return to_snapshot(self.api.get_saved_snapshot(name))
+
+    def save_snapshot(self, sandbox_id: str, name: str) -> None:
+        """Freeze the sandbox under this name. Boat answers at once and finishes later."""
+        request = SavedSnapshotSaveRequest(sandbox_id=sandbox_id, name=name)
+        self.api.save_saved_snapshot(saved_snapshot_save_request=request)
+
+    def wait_snapshot(self, name: str, poll: float = SNAPSHOT_POLL_SECONDS,
+                      timeout: float = SNAPSHOT_TIMEOUT_SECONDS) -> Snapshot:
+        """Check a save until Boat says ready or failed."""
+        deadline = time.monotonic() + timeout
+        while (snapshot := self.snapshot(name)).status == "saving":
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Snapshot {name} still saving after {timeout:.0f}s")
+            time.sleep(poll)
+        return snapshot
+
+    def delete_snapshot(self, name: str) -> None:
+        self.api.delete_saved_snapshot(name)
 
     def agent_of(self, box: Box) -> Agent | None:
         """The sandbox's agent: its live conversation when it's up, else what its labels say."""

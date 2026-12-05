@@ -118,3 +118,17 @@ def test_quitting_does_not_wait_for_a_stuck_thread():
     run_tui(app, exit_process=codes.append)
     release.set()
     assert codes == [0] and time.monotonic() - started < 5
+
+
+def test_snapshot_comes_from_the_flag_or_the_order_file(tmp_path):
+    _, orders, _ = run(["--provider", "pi", "--snapshot", "base", "go"])
+    assert orders[0].snapshot == "base"
+    (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nsnapshot = "tools"\n')
+    _, orders, _ = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi",
+                        "--snapshot", "base"])
+    assert orders[0].snapshot == "tools"
+
+
+def test_a_bad_snapshot_name_fails_before_any_agent():
+    code, orders, out = run(["--provider", "pi", "--snapshot", "My Base", "go"])
+    assert code == 2 and orders == [] and "lowercase letters" in out

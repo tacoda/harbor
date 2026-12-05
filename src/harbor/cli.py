@@ -35,6 +35,8 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--repo", help="owner/name or GitHub URL, cloned to ~/name")
     a.add_argument("--provider", help="required harness: claude, codex, pi, opencode, ...")
     a.add_argument("--model", help="model id (default: the harness default)")
+    a.add_argument("--snapshot", help="start each sandbox from this saved snapshot "
+                                      "(default: snapshot in the config)")
     a.add_argument("--orders", metavar="FILE.toml",
                    help="start an agent for every [[order]] in the file; flags become defaults")
     return root
@@ -85,6 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     except (ValueError, OSError) as error:
         sys.exit(f"harbor: {error}")
     if args.command == "agent":
+        args.snapshot = args.snapshot or settings.snapshot
         sys.exit(start_agents(args, settings.connect, auto_stop=settings.auto_stop_seconds))
     try:
         boat = settings.connect()

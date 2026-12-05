@@ -30,9 +30,11 @@ def info(pick: Pick) -> Text:
     box, agent = pick.box, pick.agent
     model = f"  model {agent.model}" if agent and agent.model else ""
     repo = box.labels.get("harbor/repo", "")
+    snapshot = box.labels.get("harbor/snapshot")
+    origin = f"  from {snapshot}" if snapshot else ""
     return Text.assemble(status(pick, datetime.now(UTC)), "  ",
                          ((agent.harness if agent else "") or "", "bold"),
-                         (f"{model}  {repo}  sandbox {box.name} ({box.state})", "dim"))
+                         (f"{model}  {repo}  sandbox {box.name} ({box.state}){origin}", "dim"))
 
 
 class AgentScreen(Screen):
@@ -47,6 +49,7 @@ class AgentScreen(Screen):
                 Binding("v", "tab('artifacts')", "Artifacts"),
                 Binding("l", "tab('logs')", "Logs"),
                 Binding("o", "run('desktop')", "Desktop"),
+                Binding("S", "run('snapshot')", "Snapshot"),
                 Binding("x", "run('close_agent')", "Close"),
                 Binding("1", "tab('results')", "Results", show=False),
                 Binding("2", "tab('artifacts')", "Artifacts", show=False),

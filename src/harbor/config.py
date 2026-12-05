@@ -15,7 +15,8 @@ from harbor.core import GitIdentity
 from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
-KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes"}
+KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
+        "snapshot"}
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Settings:
     gh_user: str | None = None  # gh account to list repos as; the active one when unset
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
+    snapshot: str | None = None  # new agents start from this saved snapshot
 
     @property
     def auto_stop_seconds(self) -> int | None:

@@ -34,6 +34,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
+# snapshot = "base"             # new agents start from this saved snapshot
 # base_url = "https://boat.dev/api/v1"
 ```
 
@@ -80,7 +81,7 @@ then one line per agent:
 | `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
 | `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
 
-`Enter` opens an agent, `n` starts one, `C` copies the highlighted sandbox's
+`Enter` opens an agent, `n` starts one, `S` lists snapshots, `C` copies the highlighted sandbox's
 id, `g` refreshes, and `q` quits.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
@@ -105,6 +106,7 @@ shows only the ones that fit what it's doing:
 | `c` | Open a shell on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
+| `S` | Save its sandbox as a snapshot | always |
 | `x` | Close it: its sandbox is deleted | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to Home (from the message bar: back to the results) | |
@@ -138,6 +140,34 @@ key on the sandbox, writes the host key Boat reports to
 takes you back to Results. The shell keeps running while you're elsewhere, so
 `c` brings it back.
 
+## Snapshots
+
+A snapshot is a sandbox frozen under a name, and a new agent can start from
+one. `S` in an agent's view saves its sandbox. Boat answers at once and
+finishes in the background, which can take minutes for a running sandbox, so
+Harbor checks every 10 seconds and tells you when it's ready or failed. Saving
+under a name you already used replaces that snapshot once the new save is
+ready.
+
+`S` on Home lists every snapshot with its status, size, source, and age.
+`Enter` on a ready one opens the new agent form with it chosen, and `x`
+deletes one after you confirm.
+
+A snapshot keeps everything on the sandbox's disk, cloned repos included, and
+a sandbox started from it inherits the env of the sandbox it was saved from.
+Keep API keys in a Boat environment, not in files on the image.
+
+### Build a base image
+
+1. Press `n`, leave the repo empty, and give the agent a task like "install
+   rtk, graphify, and the CodeScene MCP server, then check each one runs".
+   Or open its shell with `c` and install things yourself.
+2. When it's done, press `S` in its view and save it as `base`.
+3. Add `snapshot = "base"` to the config. Every new agent starts from it, and
+   the form's snapshot field lets you pick another one or none.
+4. To add a tool later, start an agent from `base`, install it, and save as
+   `base` again.
+
 ## The command line
 
 `harbor agent` starts agents without the TUI, each with its own new sandbox.
@@ -150,7 +180,7 @@ harbor agent --orders sprint.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
-flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`). Flags act as
+flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`). Flags act as
 defaults. Harbor checks every order before it starts anything, starts up to 8
 at once, prints one line per order, and exits with 1 if any failed.
 

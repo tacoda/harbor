@@ -1,12 +1,23 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import create_autospec
 
 import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
+from boat_sdk.models.saved_snapshot import SavedSnapshot
 
 from harbor.boat import Boat, to_line
-from harbor.core import Agent, Box, GitIdentity, Line, Order, parse_repo
+from harbor.core import (
+    Agent,
+    Box,
+    GitIdentity,
+    Line,
+    Order,
+    Snapshot,
+    parse_repo,
+    snapshot_name_problem,
+)
 
 ID = "bx_23456789"
 
@@ -209,3 +220,76 @@ def test_results_are_every_reply_with_text_newest_first():
     assert [r.text for r in results] == ["second", "first"]
     assert results[0].at.year == 2026 and results[1].at is None
     assert api.events.call_args.kwargs["type"] == "response"
+
+
+# Snapshots
+
+SAVED = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+
+
+def snapshot_model(name="base", status="ready", **extra):
+    return SavedSnapshot(name=name, status=status, source_sandbox_id=ID, size_bytes=2048,
+                         created_at=SAVED, **extra)
+
+
+def test_snapshots_come_back_as_harbor_types():
+    api = fake_api()
+    api.list_saved_snapshots.return_value.snapshots = [
+        snapshot_model(), snapshot_model("old", "failed", error="disk full")]
+    assert Boat(api).snapshots() == [Snapshot("base", "ready", ID, 2048, None, SAVED),
+                                     Snapshot("old", "failed", ID, 2048, "disk full", SAVED)]
+
+
+def test_save_snapshot_freezes_the_sandbox_under_a_name():
+    api = fake_api()
+    Boat(api).save_snapshot(ID, "base")
+    request = api.save_saved_snapshot.call_args.kwargs["saved_snapshot_save_request"]
+    assert (request.sandbox_id, request.name) == (ID, "base")
+
+
+def test_one_snapshot_is_read_by_name_and_deleted_by_name():
+    api = fake_api()
+    api.get_saved_snapshot.return_value = snapshot_model(status="saving")
+    boat = Boat(api)
+    assert boat.snapshot("base").status == "saving"
+    boat.delete_snapshot("base")
+    api.delete_saved_snapshot.assert_called_once_with("base")
+
+
+@pytest.mark.parametrize("name", ["base", "py-3-12", "a" * 63])
+def test_good_snapshot_names(name):
+    assert snapshot_name_problem(name) is None
+
+
+@pytest.mark.parametrize("name", ["", "Base", "my base", "under_score", "a" * 64])
+def test_bad_snapshot_names_say_why(name):
+    assert "lowercase letters, digits, or dashes" in snapshot_name_problem(name)
+
+
+def test_an_agent_starts_from_a_snapshot_and_remembers_it():
+    api = stub_api()
+    order = Order(prompt="Fix it", provider="claude", snapshot="base")
+    Boat(api).start_agent(order)
+    assert api.create.call_args.kwargs["create_sandbox_request"].var_from == "base"
+    assert api.update.call_args.args[1].labels["harbor/snapshot"] == "base"
+
+
+def test_an_agent_without_a_snapshot_starts_from_nothing():
+    api = stub_api()
+    Boat(api).start_agent(Order(prompt="Fix it", provider="claude"))
+    assert api.create.call_args.kwargs["create_sandbox_request"].var_from is None
+
+
+def test_wait_snapshot_checks_until_the_save_settles():
+    api = fake_api()
+    api.get_saved_snapshot.side_effect = [snapshot_model(status="saving"),
+                                          snapshot_model(status="ready")]
+    assert Boat(api).wait_snapshot("base", poll=0).status == "ready"
+    assert api.get_saved_snapshot.call_count == 2
+
+
+def test_wait_snapshot_gives_up_after_its_timeout():
+    api = fake_api()
+    api.get_saved_snapshot.return_value = snapshot_model(status="saving")
+    with pytest.raises(TimeoutError, match="base"):
+        Boat(api).wait_snapshot("base", poll=0, timeout=0)

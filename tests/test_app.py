@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
 from inspect import iscoroutinefunction
 
-from textual.widgets import RichLog, Select, Static
+from textual.widgets import Input, RichLog, Select, Static
 
 from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Agent, Artifact, Box, Line, Order, Result, SshTarget
+from harbor.core import Agent, Artifact, Box, Line, Order, Result, Snapshot, SshTarget
 from harbor.message_bar import MessageBar
 
 BOX = "bx_23456789"
@@ -68,23 +68,39 @@ class FakeBoat:
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
 
+    def snapshots(self):
+        return [Snapshot("base", "ready", BOX), Snapshot("tools", "ready", BOX),
+                Snapshot("half", "saving", BOX)]
 
-async def run(steps, inspect=lambda app: None, boat=None, repos=None):
-    boat = boat or FakeBoat()
-    app = Harbor(boat, Settings(auto_stop_minutes=30), poll_seconds=999)
+    def wait_snapshot(self, name):
+        self.calls.append(("wait_snapshot", name))
+        return Snapshot(name, "ready", BOX)
+
+
+def make_app(boat, repos=None, settings=None):
+    app = Harbor(boat, settings or Settings(auto_stop_minutes=30), poll_seconds=999)
     app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
+    return app
+
+
+async def press(step, app, pilot):
+    """A step is a coroutine, a plain function of the app, a tuple of keys, or one key."""
+    if iscoroutinefunction(step):
+        await step(app, pilot)
+    elif callable(step):
+        step(app)
+    else:
+        await pilot.press(*(step if isinstance(step, tuple) else (step,)))
+
+
+async def run(steps, inspect=lambda app: None, boat=None, **options):
+    boat = boat or FakeBoat()
+    app = make_app(boat, **options)
     async with app.run_test(size=(120, 36)) as pilot:
         await app.workers.wait_for_complete()
         await pilot.pause()
         for step in steps:
-            if iscoroutinefunction(step):
-                await step(app, pilot)
-            elif callable(step):
-                step(app)
-            elif isinstance(step, tuple):
-                await pilot.press(*step)
-            else:
-                await pilot.press(step)
+            await press(step, app, pilot)
             await pilot.pause()
         await app.workers.wait_for_complete()
         await pilot.pause()
@@ -145,6 +161,15 @@ async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
                          tuple("gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
                                                  repo="tacoda/harbor"), 1800)]
+
+
+async def test_new_agents_start_from_the_configured_snapshot_or_the_one_chosen():
+    steps = ["n", choose("provider", "pi"), "tab", "tab", "tab", tuple("go"), "enter"]
+    boat, _ = await run(steps, settings=Settings(auto_stop_minutes=30, snapshot="base"))
+    boat2, offered = await run(["n", choose("snapshot", "tools"), *steps[1:]],
+                               inspect=lambda app: app.snapshots)
+    assert acted(boat)[0][1].snapshot == "base" and acted(boat2)[0][1].snapshot == "tools"
+    assert offered == ["base", "tools"]  # only ready ones
 
 
 async def test_the_agent_form_needs_a_provider_and_a_good_repo():
@@ -271,6 +296,45 @@ async def test_close_names_unpushed_changes_and_the_button_closes_it():
     boat, (question, width, room) = await run([into_agent, look], inspect=lambda app: app.seen)
     assert "Unpushed changes in: harbor." in question and acted(boat) == [("delete", BOX)]
     assert width <= room  # the question wraps inside the dialog instead of being cut off
+
+
+async def test_S_saves_the_agents_sandbox_as_a_snapshot_and_waits_for_it():
+    async def save(app, pilot):
+        await pilot.press("S")
+        await pilot.pause()
+        app.seen = app.screen.query_one(Input).value
+        await pilot.press("enter")
+    boat, filled = await run([into_sleeper, save], inspect=lambda app: app.seen)
+    assert filled == "base"
+    assert boat.calls == [("save_snapshot", OFF, "base"), ("wait_snapshot", "base")]
+
+
+async def test_S_refuses_a_name_boat_would_refuse():
+    boat, _ = await run([into_agent, "S", ("space", "X"), "enter"])
+    assert boat.calls == []
+
+
+async def test_S_on_home_lists_snapshots_and_enter_starts_an_agent_from_one():
+    def rows_and_form(app):
+        app.seen = rows(app, "#snapshot-list")
+    steps = ["S", rows_and_form, "enter", choose("provider", "pi"), "tab", "tab", "tab",
+             tuple("go"), "enter"]
+    boat, listed = await run(steps, inspect=lambda app: app.seen)
+    assert [row.split("  ")[1] for row in listed] == ["base", "tools", "half"]
+    assert acted(boat)[-1][1].snapshot == "base"
+
+
+async def test_a_snapshot_still_saving_cannot_start_an_agent():
+    async def pick_saving(app, pilot):
+        app.screen.query_one("#snapshot-list").highlighted = 2
+        await pilot.press("enter")
+    _, name = await run(["S", pick_saving], inspect=screen_name)
+    assert name == "SnapshotsScreen"
+
+
+async def test_x_deletes_a_snapshot_after_confirming():
+    boat, _ = await run(["S", "x", "escape", "x", "y"])
+    assert acted(boat) == [("delete_snapshot", "base")]
 
 
 def bash_for_ssh(monkeypatch):
