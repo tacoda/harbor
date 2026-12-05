@@ -264,11 +264,13 @@ async def test_close_names_unpushed_changes_and_the_button_closes_it():
         await pilot.press("x")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        app.seen = str(app.screen.query_one("Label").render())
+        label = app.screen.query_one("Label")
+        app.seen = str(label.render()), label.size.width, label.parent.content_region.width
         await pilot.click("#yes")
         await pilot.pause()
-    boat, question = await run([into_agent, look], inspect=lambda app: app.seen)
+    boat, (question, width, room) = await run([into_agent, look], inspect=lambda app: app.seen)
     assert "Unpushed changes in: harbor." in question and acted(boat) == [("delete", BOX)]
+    assert width <= room  # the question wraps inside the dialog instead of being cut off
 
 
 def bash_for_ssh(monkeypatch):

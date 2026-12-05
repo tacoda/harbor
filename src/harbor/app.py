@@ -100,6 +100,7 @@ class Harbor(App):
     ResultScreen { align: center middle; }
     Ask, Confirm { align: center middle; }
     #confirm { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $error; }
+    #confirm Label { width: 1fr; }
     #confirm .buttons { height: auto; margin-top: 1; align: right middle; }
     #confirm Button { margin-left: 2; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
