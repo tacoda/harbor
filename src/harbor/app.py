@@ -49,12 +49,24 @@ from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
 # The highlighted agent's keys. Those that fit only one state hide in the other.
+EVIDENCE_PROMPT = """Gather evidence that your change works, for a reviewer. Save every file \
+into ~/harbor-evidence/STAMP/ (create it). Record the desktop while you work: run \
+`ascii-record-desktop start ~/harbor-evidence/STAMP/run.mp4` first and \
+`ascii-record-desktop stop` when you're done. Then show the change, in the way that fits this \
+project:
+- a web app: start it, open it in Chrome on the desktop (DISPLAY=:0), and take screenshots of \
+what changed;
+- a CLI: run the changed commands and save their output as text;
+- a TUI or GUI: run it on the desktop and take screenshots;
+- an MCP server: call the changed tools and save each request and its response.
+Finish with a list of the files and what each one shows."""
 # Follow-ups go through the prompt bar (p), which also steers a running turn.
 AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("i", "stop_agent", "Interrupt"),
               Binding("c", "shell", "Shell"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
+              Binding("e", "evidence", "Evidence"),
               Binding("right_square_bracket", "next_inbox", "Next in inbox"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
@@ -533,6 +545,33 @@ class Harbor(App):
     def _wake_and_serve(self, box_id: str, folder: str, commands) -> str:
         self.boat.wake(box_id)
         return self.boat.serve(box_id, folder, commands.serve, commands.port)
+
+    def action_evidence(self) -> None:
+        """Show the change working: the repo's own evidence command, or else the agent."""
+        if not (pick := self._pick()):
+            return
+        repo = pick.box.labels.get("harbor/repo", "")
+        command = self.settings.commands_for(repo).evidence
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        if command:
+            self.notify("Gathering evidence. The Artifacts tab lists it when it's done.")
+            folder = Order(prompt="", provider="", repo=repo).folder
+            self._act("Evidence saved. See the Artifacts tab.", self._resume_and_run_evidence,
+                      pick.box.id, folder, command, stamp)
+        elif pick.agent and not pick.agent.running:
+            self._act("Asked the agent for evidence", self._resume_and_prompt, pick,
+                      EVIDENCE_PROMPT.replace("STAMP", stamp))
+        else:
+            self.notify("It's working. Ask for evidence when its turn ends, or add an evidence "
+                        f'command under [repo."{repo or "owner/name"}"].', severity="warning")
+
+    def _resume_and_run_evidence(self, box_id: str, folder: str, command: str, stamp: str):
+        self.boat.wake(box_id)
+        return self.boat.evidence(box_id, folder, command, stamp)
+
+    def _resume_and_prompt(self, pick: Pick, text: str) -> None:
+        self.boat.wake(pick.box.id)
+        self.boat.prompt(pick.box.id, pick.agent, text)
 
     def record_save(self, snapshot) -> None:
         self.saves.append((datetime.now(UTC), snapshot))

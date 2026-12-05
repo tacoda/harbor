@@ -17,7 +17,7 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
         "snapshot", "environment", "live_events", "repo"}
-REPO_KEYS = {"setup", "serve", "port"}
+REPO_KEYS = {"setup", "serve", "port", "evidence"}
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class RepoCommands:
     setup: str = ""  # runs in the clone before the agent starts; a failure stops the start
     serve: str = ""  # runs the project for UAT
     port: int | None = None  # where serve listens
+    evidence: str = ""  # shows the change working; Harbor records the desktop around it
 
     @property
     def servable(self) -> bool:

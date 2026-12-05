@@ -46,6 +46,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # setup = "make setup"          # runs in the clone before the agent starts
 # serve = "make serve"          # runs the project for UAT
 # port = 8000                   # where serve listens
+# evidence = "make evidence"    # shows the change working; Harbor records the desktop
 ```
 
 The `git` profile does two things. Its `user.name` and `user.email` go onto a
@@ -130,6 +131,7 @@ it's doing:
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
 | `u` | Serve its repo for UAT and show the URL | always |
+| `e` | Gather evidence that its change works | always |
 | `]` | Highlight the next agent with something in the inbox | always |
 | `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
@@ -179,6 +181,26 @@ table in the config:
 serve = "make serve"
 port = 8000
 ```
+
+## Evidence
+
+`e` gathers evidence that the highlighted agent's change works, for any kind of
+project: web, CLI, MCP server, TUI, or GUI. Web projects get this evidence
+and manual UAT (`u`) on top.
+
+If the repo has an `evidence` command in its table, Harbor runs it inside the
+clone on the sandbox's desktop (`DISPLAY=:0`) and records the desktop to MP4
+while it runs. The command can save its own files (a Chrome screenshot of a
+page, a transcript) into `$EVIDENCE_DIR`, which is
+`~/harbor-evidence/<time>/`. Harbor adds the command's output and a final
+screenshot there.
+
+Without an `evidence` command, `e` asks the agent instead, once its turn is
+over: it uses its computer tools to show the change and saves screenshots, a
+recording, and text into the same kind of folder.
+
+Either way, the files show on the Artifacts tab, where `Enter` opens one and
+`s` saves it to `~/Downloads/harbor/`.
 
 ## Saved snapshots
 

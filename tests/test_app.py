@@ -323,3 +323,23 @@ async def test_a_palette_command_runs_on_the_agent():
         await find(app, pilot, "interrupt")
     boat, _ = await run([into_agent, stop])
     assert acted(boat) == [("interrupt", BOX, AGENT)]
+
+
+async def test_e_gathers_evidence_with_the_repos_own_command():
+    from harbor.config import RepoCommands
+    settings = Settings(repo={"tacoda/harbor": RepoCommands(evidence="make evidence")})
+    boat, _ = await run([into_agent, "e"], settings=settings)
+    assert acted(boat) == [("evidence", BOX, "~/harbor", "make evidence")]
+    assert ("wake", BOX) in boat.calls
+
+
+async def test_e_without_a_command_asks_a_waiting_agent_for_evidence():
+    boat, _ = await run([into_agent, "e"], boat=FakeBoat(IDLE))
+    [(name, box, _agent, text)] = acted(boat)
+    assert (name, box) == ("prompt", BOX)
+    assert "~/harbor-evidence/" in text and "ascii-record-desktop" in text
+
+
+async def test_e_without_a_command_waits_for_a_working_agents_turn_to_end():
+    boat, _ = await run([into_agent, "e"])
+    assert acted(boat) == []

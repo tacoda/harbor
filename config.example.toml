@@ -18,3 +18,4 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # setup = "make setup"          # runs in the clone before the agent starts
 # serve = "make serve"          # runs the project for UAT
 # port = 8000                   # where serve listens
+# evidence = "make evidence"    # shows the change working; Harbor records the desktop

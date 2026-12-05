@@ -25,7 +25,7 @@ STYLES = (("###", "bold magenta"), ("diff --git", "bold"), ("+++", "bold"), ("--
           ("@@", "cyan"), ("+", "green"), ("-", "red"))
 KIND_STYLE = {"diff": "magenta", "file": "", "image": "yellow", "conversation": "cyan",
               "commands": "cyan"}
-IMAGE_NOTE = "An image. Press Enter to open it on this machine."
+IMAGE_NOTE = "Press Enter to open it on this machine, or s to save it to Downloads."
 
 
 def diff_line(line: str) -> Text:
@@ -116,7 +116,7 @@ class ArtifactsPane(Horizontal):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         item = self.items[event.option_index]
-        if item.kind == "image":
+        if item.kind in ("image", "evidence"):
             self.open_image(item)
 
     @work(thread=True, exclusive=True, group="view")
