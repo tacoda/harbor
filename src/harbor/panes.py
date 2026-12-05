@@ -1,7 +1,7 @@
-"""The panes grid: shell panes and diff panes, tiled, each kept until it closes.
+"""The panes grid: shell panes and artifact panes, tiled, each kept until it closes.
 
 One pane fills the screen. More panes tile two to a row. F2 moves to the next
-pane. A shell's key is (box id, None); a diff's is (box id, "diff").
+pane. A shell's key is (box id, None); artifacts' is (box id, "artifacts").
 """
 
 from math import ceil
@@ -9,8 +9,8 @@ from math import ceil
 from textual.containers import Grid
 from textual.widget import Widget
 
+from harbor.artifacts_pane import ArtifactsPane
 from harbor.console import Console
-from harbor.diff_pane import DiffPane
 
 
 class Panes(Grid):
@@ -32,8 +32,8 @@ class Panes(Grid):
 
     def show(self, key: tuple) -> None:
         pane = self.open[key]
-        if isinstance(pane, DiffPane):
-            self.call_after_refresh(pane.focus_log)
+        if isinstance(pane, ArtifactsPane):
+            self.call_after_refresh(pane.focus_list)
         else:
             pane.focus()
 

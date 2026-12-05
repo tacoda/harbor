@@ -18,13 +18,13 @@ from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label
 
 from harbor.agent_form import AgentForm
+from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.conversation import Conversation
 from harbor.core import Agent, Box, Order
 from harbor.dashboard import Dashboard
-from harbor.diff_pane import DiffPane
 from harbor.find import Navigate
 from harbor.local import Hidden, pin, public_key, ssh_command
 from harbor.panes import Panes
@@ -99,7 +99,7 @@ class Harbor(App):
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
         Binding("c", "shell", "Shell"),
-        Binding("v", "diff", "Diff"),
+        Binding("v", "artifacts", "Artifacts"),
         Binding("o", "desktop", "Open"),
         Binding("w", "panes", "Panes"),
         Binding("f2", "next_pane", "Next pane"),
@@ -268,19 +268,20 @@ class Harbor(App):
         self._show_conversation()
         self.call_after_refresh(self.query_one(Conversation).focus_input)
 
-    def on_diff_pane_closed(self, message: DiffPane.Closed) -> None:
+    def on_artifacts_pane_closed(self, message: ArtifactsPane.Closed) -> None:
         self._close(message.pane)
 
-    def action_diff(self) -> None:
-        """A diff pane for the highlighted sandbox (or the agent's sandbox)."""
+    def action_artifacts(self) -> None:
+        """The artifacts pane for the highlighted sandbox (or the agent's sandbox)."""
         if not (p := self._box()):
             return
         if not p.box.live:
             self.notify("Start it first (r).", severity="warning")
             return
-        key, panes = (p.box.id, "diff"), self.query_one(Panes)
+        key, panes = (p.box.id, "artifacts"), self.query_one(Panes)
         if key not in panes.open:
-            panes.add(key, DiffPane(p.box, self.boat))
+            agents = next((agents for box, agents in self.fleet if box.id == p.box.id), [])
+            panes.add(key, ArtifactsPane(p.box, self.boat, agents))
         self._show_pane(key)
 
     def on_console_closed(self, message: Console.Closed) -> None:

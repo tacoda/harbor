@@ -8,7 +8,7 @@ from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.conversation import Conversation
-from harbor.core import Agent, Box, Line, Order, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, Line, Order, SshTarget, Update
 from harbor.dashboard import Dashboard
 from harbor.local import Hidden
 from harbor.panes import Panes
@@ -43,8 +43,25 @@ class FakeBoat:
     def last_reply(self, box_id, agent_id):
         return "Should I also update the docs?"
 
-    def diff(self, box_id):
+    def diff(self, box_id, repo=None):
         return "### /home/user/harbor (against origin/main)\n+added line\n-removed line"
+
+    def artifacts(self, box_id):
+        return [Artifact("diff", "harbor", "/home/user/harbor"),
+                Artifact("file", "harbor/app.py", "/home/user/harbor/app.py"),
+                Artifact("image", "/tmp/home.png", "/tmp/home.png")]
+
+    def read_text(self, box_id, path):
+        return "print('hi')"
+
+    def download(self, box_id, path):
+        return b"PNG"
+
+    def events(self, box_id, agent_id):
+        return [Line("prompt", "fix tests"), Line("response", "done")]
+
+    def commands(self, box_id):
+        return "12:00:00  exit 0  git status"
 
     def stream(self, box_id, agent_id):
         yield Update("ev:1", Line("prompt", "fix tests"))
@@ -206,7 +223,7 @@ async def test_f2_moves_between_panes(monkeypatch):
         app.seen.append(type(app.focused).__name__)
     _, seen = await run([row(0), "v", "escape", row(0), "enter", cycle],
                         inspect=lambda app: app.seen)
-    assert seen == ["Console", "RichLog"]
+    assert seen == ["Console", "OptionList"]
 
 
 async def test_enter_on_an_agent_sends_messages_inline():
@@ -332,20 +349,52 @@ async def test_approve_and_deny_wait_for_the_turn_to_end():
     assert acted(boat) == []
 
 
-async def test_v_opens_the_sandbox_diff_and_f4_closes_it():
-    from harbor.diff_pane import DiffPane
+def viewer_text(app):
+    from harbor.artifacts_pane import ArtifactsPane
+    return "\n".join(line.text for line in app.query_one(ArtifactsPane).query_one(RichLog).lines)
 
-    async def check(app, pilot):
+
+def pick_artifact(index):
+    async def step(app, pilot):
+        from harbor.artifacts_pane import ArtifactsPane
+        await app.workers.wait_for_complete()
+        app.query_one(ArtifactsPane).query_one("OptionList").highlighted = index
         await app.workers.wait_for_complete()
         await pilot.pause()
-        log = app.query_one(DiffPane).query_one(RichLog)
-        app.seen = [line.text for line in log.lines]
+    return step
+
+
+async def test_v_lists_artifacts_and_views_each_kind():
+    async def look(app, pilot):
+        from harbor.artifacts_pane import ArtifactsPane
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        pane = app.query_one(ArtifactsPane)
+        app.seen = [[(a.kind, a.title) for a in pane.items], viewer_text(app)]
+        for index in (1, 3, 4):
+            await pick_artifact(index)(app, pilot)
+            app.seen.append(viewer_text(app))
         await pilot.press("f4")
         await pilot.pause()
         app.seen.append(dict(app.query_one(Panes).open))
-    _, seen = await run([row(1), "v", check], inspect=lambda app: app.seen)
-    assert seen == ["### /home/user/harbor (against origin/main)", "+added line",
-                    "-removed line", {}]
+    _, seen = await run([row(1), "v", look], inspect=lambda app: app.seen)
+    kinds, diff, file, conversation, commands, closed = seen
+    assert kinds == [("diff", "harbor"), ("file", "harbor/app.py"), ("image", "/tmp/home.png"),
+                     ("conversation", "codex: fix tests"), ("commands", "commands Boat ran")]
+    assert diff.startswith("### /home/user/harbor") and "print('hi')" in file
+    assert conversation == "› fix tests\ndone" and "git status" in commands and closed == {}
+
+
+async def test_enter_on_an_image_downloads_and_opens_it(monkeypatch):
+    opened = []
+    monkeypatch.setattr("harbor.artifacts_pane.webbrowser.open", opened.append)
+
+    async def enter(app, pilot):
+        await pick_artifact(2)(app, pilot)
+        await pilot.press("enter")
+        await app.workers.wait_for_complete()
+    await run([row(0), "v", enter])
+    assert len(opened) == 1 and opened[0].endswith("/harbor/home.png")
 
 
 async def test_v_needs_a_running_sandbox():

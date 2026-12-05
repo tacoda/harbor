@@ -5,6 +5,7 @@ Line), so the app and its tests never touch the SDK.
 """
 
 import base64
+import shlex
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -21,7 +22,7 @@ from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Box, GitIdentity, Line, Order, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, SshTarget, Update
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
@@ -31,11 +32,21 @@ POLL_SECONDS = 2
 STREAM_WINDOW_SECONDS = 60  # reconnect this often, so a reader can stop
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
-# Every git repo under ~ that has changes: commits not upstream, status, and the full
-# diff against upstream (or origin/HEAD, or HEAD). Read-only: it never touches the index.
-DIFF_SCRIPT = r"""for d in ~/*/; do
+HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
+
+
+def one_line(command: str) -> str:
+    lines = command.strip().splitlines() or [""]
+    return lines[0] + (" …" if len(lines) > 1 else "")
+
+
+# The bases for a diff: upstream, else origin/HEAD, else HEAD.
+BASE = """for base in '@{u}' origin/HEAD HEAD; do git -C "$d" rev-parse -q --verify "$base" >/dev/null && break; done"""
+# Every repo in REPOS that has changes: commits not upstream, status, and the full diff.
+# Read-only: it never touches the index.
+DIFF_SCRIPT = r"""for d in REPOS; do
   [ -d "$d.git" ] || continue
-  for base in '@{u}' origin/HEAD HEAD; do git -C "$d" rev-parse -q --verify "$base" >/dev/null && break; done
+  BASE
   status=$(git -C "$d" status --short)
   ahead=$(git -C "$d" log --oneline "$base"..HEAD)
   [ -z "$status$ahead" ] && continue
@@ -43,7 +54,23 @@ DIFF_SCRIPT = r"""for d in ~/*/; do
   [ -n "$ahead" ] && echo "$ahead"
   [ -n "$status" ] && echo "$status"
   git -C "$d" --no-pager diff "$base"
-done"""
+done""".replace("BASE", BASE)
+# Tab-separated `kind<TAB>path` lines: changed repos and their changed files, then
+# images from the last day under ~ and /tmp.
+LIST_SCRIPT = r"""for d in ~/*/; do
+  [ -d "$d.git" ] || continue
+  BASE
+  [ -z "$(git -C "$d" status --porcelain)$(git -C "$d" log --oneline "$base"..HEAD)" ] && continue
+  printf 'diff	%s
+' "${d%/}"
+  { git -C "$d" diff --name-only --diff-filter=d "$base"; git -C "$d" ls-files --others --exclude-standard; } |
+    while read -r f; do printf 'file	%s/%s
+' "${d%/}" "$f"; done
+done
+find ~ /tmp -maxdepth 4 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' \
+  -o -iname '*.webp' \) -mmin -1440 -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null |
+  head -50 | while read -r f; do printf 'image	%s
+' "$f"; done""".replace("BASE", BASE)
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -217,6 +244,28 @@ class Boat:
                 pass
             yield None
 
+    def artifacts(self, sandbox_id: str) -> list[Artifact]:
+        """Changed repos and files, and recent images, found by one shell call."""
+        listing = self._run(sandbox_id, LIST_SCRIPT, "Artifact search").stdout
+        rows = [line.partition("\t")[::2] for line in listing.splitlines()]
+        images = {path for kind, path in rows if kind == "image"}
+        return [Artifact(kind, path.removeprefix("/home/user/"), path) for kind, path in rows
+                if kind in ("diff", "file", "image") and path
+                and not (kind == "file" and path in images)]  # an image is listed once
+
+    def read_text(self, sandbox_id: str, path: str) -> str:
+        return self.api.read_file(sandbox_id, path=path).content
+
+    def download(self, sandbox_id: str, path: str) -> bytes:
+        return bytes(self.api.artifact(sandbox_id, path=path))
+
+    def commands(self, sandbox_id: str) -> str:
+        """The commands Boat ran on the sandbox, newest last."""
+        page = self.api.command_history(sandbox_id, mode="commands", limit=100)
+        theirs = [c for c in reversed(page.commands) if not c.command.startswith(HARBOR_MARK)]
+        return "\n".join(f"{c.started_at:%H:%M:%S}  exit {c.exit_code}  {one_line(c.command)}"
+                         for c in theirs)
+
     def last_reply(self, sandbox_id: str, agent_id: str) -> str:
         """The agent's newest reply with text in it (tool-only turns have none)."""
         page = self.api.events(sandbox_id, limit=10, sort="desc", type="response",
@@ -271,6 +320,7 @@ class Boat:
 
     def _run(self, sandbox_id: str, script: str, what: str):
         """Run a shell command on the sandbox and return Boat's finished result."""
+        script = f"{HARBOR_MARK}\n{script}"  # so the commands log can leave Harbor's own out
         answer = exec_command(self.api, sandbox_id, script, timeout_seconds=CLONE_TIMEOUT_SECONDS)
         result = answer.actual_instance  # a oneOf: finished (CommandResponse) or only started
         if not getattr(result, "success", False):
@@ -280,9 +330,10 @@ class Boat:
     def _run_setup(self, sandbox_id: str, script: str) -> None:
         self._run(sandbox_id, script, "Setup")
 
-    def diff(self, sandbox_id: str) -> str:
-        """What the agents changed in every repo under ~, as git shows it."""
-        result = self._run(sandbox_id, DIFF_SCRIPT, "Diff")
+    def diff(self, sandbox_id: str, repo: str | None = None) -> str:
+        """What the agents changed in one repo (or every repo under ~), as git shows it."""
+        repos = shlex.quote(repo.rstrip("/") + "/") if repo else "~/*/"
+        result = self._run(sandbox_id, DIFF_SCRIPT.replace("REPOS", repos), "Diff")
         cut = "\n… (Boat cut the output short)" if result.stdout_truncated else ""
         return result.stdout + cut
 

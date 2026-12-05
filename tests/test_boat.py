@@ -80,7 +80,7 @@ def test_start_agent_starts_a_stopped_boat_clones_and_prompts():
     assert Boat(api).start_agent(order) == (ID, "c2")
     api.create.assert_not_called()
     api.resume.assert_called_once_with(ID)
-    command = api.command.call_args.args[1].command
+    command = api.command.call_args.args[1].command.removeprefix("# harbor\n")
     assert command.startswith("[ -d ~/harbor ] || gh repo clone tacoda/harbor ~/harbor")
 
 
@@ -114,7 +114,7 @@ def test_git_identity_and_clone_run_before_the_agent():
     api = stub_live_api(state="running")
     Boat(api, identity=identity).start_agent(Order(prompt="go", provider="pi", repo="a/b",
                                                    boat="web"))
-    script = api.command.call_args.args[1].command
+    script = api.command.call_args.args[1].command.removeprefix("# harbor\n")
     assert script.startswith("git config --global user.name 'Ian Johnson'")
     assert script.endswith("git clone https://github.com/a/b.git ~/b")
 
@@ -175,6 +175,34 @@ def test_diff_says_when_boat_cut_the_output():
 
 
 def test_diff_lines_are_colored_by_kind():
-    from harbor.diff_pane import diff_line
+    from harbor.artifacts_pane import diff_line
     styles = [str(diff_line(text).style) for text in ("### repo", "+x", "-y", "@@ 1", "ctx")]
     assert styles == ["bold magenta", "green", "red", "cyan", ""]
+
+
+def test_artifacts_list_changed_repos_files_and_images_once():
+    api = fake_api()
+    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
+        success=True, stderr="", stdout_truncated=False,
+        stdout="diff\t/home/user/harbor\nfile\t/home/user/harbor/a.py\n"
+               "file\t/home/user/harbor/shot.png\nimage\t/home/user/harbor/shot.png\n"))
+    assert [(a.kind, a.title) for a in Boat(api).artifacts(ID)] == [
+        ("diff", "harbor"), ("file", "harbor/a.py"), ("image", "harbor/shot.png")]
+
+
+def test_diff_can_target_one_repo():
+    api = fake_api()
+    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
+        success=True, stdout="", stderr="", stdout_truncated=False))
+    Boat(api).diff(ID, "/home/user/my repo")
+    assert "for d in '/home/user/my repo/'; do" in api.command.call_args.args[1].command
+
+
+def test_commands_log_leaves_out_harbors_own_and_keeps_one_line_each():
+    from datetime import datetime
+    api = fake_api()
+    at = datetime(2026, 12, 4, 12, 0)
+    api.command_history.return_value.commands = [
+        SimpleNamespace(command="npm test\n--watch", started_at=at, exit_code=1),
+        SimpleNamespace(command="# harbor\nfor d in ~/*/", started_at=at, exit_code=0)]
+    assert Boat(api).commands(ID) == "12:00:00  exit 1  npm test …"

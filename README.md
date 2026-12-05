@@ -72,7 +72,7 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
 | `Enter` | On an agent: type a message to it. On a sandbox: open a shell pane. |
 | `c` | Open a shell pane on the sandbox |
-| `v` | Open a diff pane: what changed in every repo on the sandbox |
+| `v` | Open the artifacts pane: diffs, changed files, images, and logs |
 | `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
 | `f` | Fork the sandbox |
 | `e` | Rename the sandbox |
@@ -105,17 +105,26 @@ stops Harbor from following; the agent keeps working on Boat.
 Panes tile: one fills the screen, and more sit two to a row. Each pane keeps
 running when you go back to the dashboard, and its row shows `▣ pane open`.
 
-Panes hold shells and diffs. **A shell pane** is a real terminal inside Harbor. Harbor authorizes your
+Panes hold shells and artifacts. **A shell pane** is a real terminal inside Harbor. Harbor authorizes your
 public key on the sandbox, writes the host key Boat reports to
 `~/.config/harbor/known_hosts`, and runs `ssh` with
 `StrictHostKeyChecking=yes`. Every key goes to the shell except `F2`, and
 `ctrl+]`, which takes you back to the dashboard. Exiting the shell closes the
 pane. A stopped sandbox needs `r` first.
 
-**A diff pane** shows what the agents changed, for every git repo under `~` on
-the sandbox: commits that aren't upstream yet, `git status` (untracked files by
-name), and the full diff against the upstream branch. It only reads; it never
-touches the index. `F5` runs it again, and `F4` closes it.
+**The artifacts pane** lists what the agents made on a sandbox, with a viewer
+beside the list:
+
+| Artifact | What you see |
+|---|---|
+| diff | One per changed repo under `~`: commits not upstream yet, `git status`, and the full diff against the upstream branch |
+| file | Each changed or new file in those repos, with syntax colors |
+| image | Images from the last day under `~` and `/tmp`. `Enter` downloads one and opens it on this machine. |
+| conversation | Each agent's full conversation |
+| commands | The commands Boat ran on the sandbox, without Harbor's own |
+
+It only reads; it never touches a repo's index. `F5` lists again, and `F4`
+closes it.
 
 ## The command line
 

@@ -79,6 +79,15 @@ class Line:
 
 
 @dataclass(frozen=True)
+class Artifact:
+    """Something an agent made on a sandbox: a repo diff, a file, an image, or a log."""
+
+    kind: str  # diff, file, image, conversation, or commands
+    title: str
+    ref: str = ""  # a path for diff, file, and image; an agent id for conversation
+
+
+@dataclass(frozen=True)
 class Update:
     """One change to a transcript: a new or changed line, or more text for a line."""
 
