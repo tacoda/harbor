@@ -18,20 +18,24 @@ environment (`base`).
 
 ```bash
 uv tool install harbor-tui
-curl -fsSL --create-dirs -o ~/.config/harbor/config.toml \
-  https://raw.githubusercontent.com/tacoda/harbor/main/config.example.toml   # then edit it
-export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
 harbor
 ```
+
+Harbor needs a [Boat API key](https://boat.dev/dashboard?tab=api-keys). Put it
+in `~/.config/harbor/config.toml` as `api_key = "..."`, then run
+`chmod 600 ~/.config/harbor/config.toml` so only you can read it. If
+`BOAT_API_KEY` is set, it wins over the file.
 
 To run from a clone instead, use `uv run harbor`.
 
 ## Config
 
-Every key is optional, and the file never holds a secret:
+Every key is optional except a Boat API key, which can come from the
+environment instead. The file holds that key, so keep it `chmod 600`:
 
 ```toml
-token_env = "BOAT_API_KEY"      # the env var that holds your Boat API key
+api_key = "..."                 # your Boat API key
+# token_env = "BOAT_API_KEY"    # an env var that, when set, wins over api_key
 git = "~/.gitconfig-tacoda"     # a gitconfig profile file
 repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as

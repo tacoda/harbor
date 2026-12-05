@@ -1,7 +1,7 @@
 """Settings, read from ~/.config/harbor/config.toml. Every key is optional.
 
-The file never holds a secret: `token_env` names the env var with the Boat API
-key. `git` names a gitconfig profile file: its user.name and user.email go onto
+The Boat API key comes from the env var `token_env` names, or else from
+`api_key` in this file (keep the file private: `chmod 600`). `git` names a gitconfig profile file: its user.name and user.email go onto
 every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox.
 """
 
@@ -15,7 +15,7 @@ from harbor.core import GitIdentity
 from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
-KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
+KEYS = {"token_env", "api_key", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
         "snapshot", "live_events", "repo"}
 REPO_KEYS = {"setup", "serve", "port"}
 
@@ -36,6 +36,7 @@ class RepoCommands:
 @dataclass(frozen=True)
 class Settings:
     token_env: str = "BOAT_API_KEY"
+    api_key: str | None = field(default=None, repr=False)  # used when token_env is unset
     base_url: str | None = None
     git: str | None = None  # gitconfig profile file, e.g. ~/.gitconfig-tacoda
     repo_owners: tuple[str, ...] = ()  # gh owners for the repo list; yours when empty
@@ -67,13 +68,17 @@ class Settings:
     def repos(self) -> list[str]:
         return list_repos(self.repo_owners, self.gh_user)
 
+    @property
+    def token(self) -> str | None:
+        """The Boat API key: the env var when it's set, else the config's `api_key`."""
+        return os.environ.get(self.token_env) or self.api_key
+
     def connect(self) -> Boat:
         """Build the Boat client. No network call happens here."""
-        token = os.environ.get(self.token_env)
-        if not token:
-            raise ValueError(f"Set {self.token_env}. Create a key at "
-                             "https://boat.dev/dashboard?tab=api-keys")
-        return Boat.connect(token, self.base_url, self.identity())
+        if not self.token:
+            raise ValueError(f"Set api_key in {CONFIG_PATH} or {self.token_env}. Create a key "
+                             "at https://boat.dev/dashboard?tab=api-keys")
+        return Boat.connect(self.token, self.base_url, self.identity())
 
 
 def load(path: Path = CONFIG_PATH) -> Settings:

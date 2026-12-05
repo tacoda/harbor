@@ -28,7 +28,7 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="harbor", description="One-key terminal UI for Boat sandboxes and their agents.",
         epilog="Config: ~/.config/harbor/config.toml (optional). "
-               "The Boat API key comes from BOAT_API_KEY.")
+               "The Boat API key comes from its api_key, or BOAT_API_KEY.")
     sub = root.add_subparsers(dest="command")
     a = sub.add_parser("agent", help="start agents, each with its own sandbox, without the TUI",
                        epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -26,6 +26,18 @@ def test_a_missing_token_names_the_env_var(monkeypatch):
         Settings(token_env="MY_BOAT").connect()
 
 
+def test_the_api_key_can_come_from_the_config(tmp_path, monkeypatch):
+    monkeypatch.delenv("BOAT_API_KEY", raising=False)
+    path = tmp_path / "config.toml"
+    path.write_text('api_key = "from-file"\n')
+    assert load(path).connect() is not None
+
+
+def test_the_env_var_wins_over_the_config(monkeypatch):
+    monkeypatch.setenv("BOAT_API_KEY", "from-env")
+    assert Settings(api_key="from-file").token == "from-env"
+
+
 def test_unknown_keys_are_rejected(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text('[workspaces.x]\naccount = "y"\n')
