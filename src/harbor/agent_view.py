@@ -20,8 +20,19 @@ from harbor.view import Pick, agent_label
 
 class AgentScreen(Screen):
     BINDINGS = [Binding("escape", "back", "Back"),
+                Binding("y", "run('approve')", "Approve"),
+                Binding("d", "run('deny')", "Deny"),
+                Binding("r", "run('continue_agent')", "Continue"),
+                Binding("t", "run('steer')", "Steer"),
+                Binding("s", "run('stop_agent')", "Stop agent"),
+                Binding("p", "run('prompt')", "Feedback"),
+                Binding("x", "run('hide_agent')", "Hide"),
+                Binding("v", "tab('artifacts')", "Artifacts"),
                 Binding("1", "tab('results')", "Results", show=False),
                 Binding("2", "tab('artifacts')", "Artifacts", show=False)]
+    # Keys that only make sense in one state are hidden in the other.
+    WHEN_WORKING = {"steer", "stop_agent"}
+    WHEN_WAITING = {"approve", "deny", "continue_agent"}
 
     def __init__(self, pick: Pick, boat: Boat):
         super().__init__()
@@ -56,6 +67,18 @@ class AgentScreen(Screen):
         self.replies = [text for _, _, text in rows]
         panel = self.query_one("#result-list", OptionList)
         fill(panel, [row for row, _, _ in rows], "No results yet.", panel.highlighted)
+        self.refresh_bindings()  # its keys follow whether it is working
+
+    def action_run(self, action: str) -> None:
+        getattr(self.app, f"action_{action}")()
+
+    def check_action(self, action: str, parameters: tuple) -> bool:
+        if action != "run":
+            return True
+        name, working = parameters[0], self.target.agent.running
+        if name in self.WHEN_WORKING:
+            return working
+        return not working if name in self.WHEN_WAITING else True
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id != "result-list" or event.option_index >= len(self.replies):

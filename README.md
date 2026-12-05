@@ -71,19 +71,20 @@ Everything refreshes every 5 seconds.
 ## A sandbox's view
 
 Its details sit on top, with two tabs: **Agents** (`1`) and **Shell** (`2`).
-Keys act on the sandbox:
+Keys act on the sandbox, and the footer shows only the ones that fit its state:
 
-| Key | Action |
-|---|---|
-| `r` / `s` | Start or stop it |
-| `a` | Start an agent: repo, provider, model, prompt |
-| `c` | Open its shell |
-| `f` / `e` | Fork or rename it |
-| `x` | Delete it for good (type its id to confirm) |
-| `o` | Open its desktop in your browser |
-| `h` | Show hidden agents |
-| `Enter` | Open the highlighted agent's view |
-| `escape` | Back to Home |
+| Key | Action | Shown |
+|---|---|---|
+| `r` | Start it | when it's stopped |
+| `s` | Stop it | when it's running |
+| `a` | New agent: repo, provider, model, prompt | always |
+| `c` | Open its shell | when it's running |
+| `o` | Open its desktop in your browser | when it's running |
+| `f` / `e` | Fork or rename it | always |
+| `x` | Delete it for good (type its id to confirm) | always |
+| `h` | Show hidden agents | always |
+| `Enter` | Open the highlighted agent's view | |
+| `escape` | Back to Home | |
 
 The agent form has no default provider, so you pick one the first time; after
 that it remembers your provider and model. The repo field is your gh repo
@@ -99,18 +100,19 @@ elsewhere, so `c` brings it back. Exiting the shell closes it.
 ## An agent's view
 
 Two tabs, **Results** (`1`) and **Artifacts** (`2`), and the message bar at
-the bottom. Keys act on the agent:
+the bottom. Keys act on the agent, and the footer shows only the ones that fit
+what it's doing:
 
-| Key | Action |
-|---|---|
-| `y` / `d` | Approve or deny it once its turn is over. Deny asks for an optional reason. |
-| `p` | Send it feedback |
-| `t` | Steer it while it works |
-| `i` or `s` | Stop it. The sandbox stays up. |
-| `r` | Continue a stopped agent |
-| `x` | Remove it from Harbor; it still exists on Boat |
-| `v` | Show the Artifacts tab |
-| `escape` | Back to the sandbox (from the message bar: back to the results) |
+| Key | Action | Shown |
+|---|---|---|
+| `y` / `d` | Approve or deny. Deny asks for an optional reason. | when its turn is over |
+| `r` | Continue it | when its turn is over |
+| `t` | Steer it | while it works |
+| `s` | Stop it. The sandbox stays up. | while it works |
+| `p` | Send it feedback | always |
+| `x` | Hide it from Harbor (Boat keeps it), or bring a hidden one back | always |
+| `v` | Show the Artifacts tab | always |
+| `escape` | Back to the sandbox (from the message bar: back to the results) | |
 
 Agents always run in the background. Boat has no approval gate, so approving
 and denying are replies: `y` sends "Approved. Go ahead.", `d` sends "Denied.

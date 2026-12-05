@@ -35,15 +35,6 @@ APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
 HIDDEN_NOTE = "Removed from Harbor; it still exists on Boat. h shows hidden agents."
-# Which keys work on which screen. Home takes none of these; s, r, and x mean the
-# sandbox in its view and the agent in the agent's view.
-SANDBOX_ACTIONS = {"new_agent", "stop", "resume", "fork", "rename", "delete", "shell", "desktop",
-                   "toggle_hidden"}
-AGENT_ACTIONS = {"approve", "deny", "prompt", "steer", "interrupt", "stop", "resume", "delete",
-                 "artifacts"}
-SCOPED = SANDBOX_ACTIONS | AGENT_ACTIONS
-
-
 class Ask(ModalScreen[str | None]):
     """One-line question. Enter answers, Escape cancels."""
 
@@ -87,21 +78,6 @@ class Harbor(App):
     """
     BINDINGS = [
         Binding("n", "new_sandbox", "New sandbox"),
-        Binding("a", "new_agent", "Agent"),
-        Binding("r", "resume", "Start"),
-        Binding("s", "stop", "Stop"),
-        Binding("y", "approve", "Approve"),
-        Binding("d", "deny", "Deny"),
-        Binding("p", "prompt", "Feedback"),
-        Binding("t", "steer", "Steer"),
-        Binding("i", "interrupt", "Interrupt"),
-        Binding("c", "shell", "Shell"),
-        Binding("v", "artifacts", "Artifacts"),
-        Binding("f", "fork", "Fork"),
-        Binding("e", "rename", "Rename"),
-        Binding("x", "delete", "Delete"),
-        Binding("o", "desktop", "Desktop"),
-        Binding("h", "toggle_hidden", "Hidden"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
@@ -136,14 +112,6 @@ class Harbor(App):
     def on_unmount(self) -> None:
         for view in self.views.values():
             view.close()
-
-    def check_action(self, action: str, parameters: tuple) -> bool:
-        """A key works, and shows in the footer, only on the screen it belongs to."""
-        if action not in SCOPED:
-            return True
-        if isinstance(self.screen, AgentScreen):
-            return action in AGENT_ACTIONS
-        return isinstance(self.screen, SandboxScreen) and action in SANDBOX_ACTIONS
 
     # Loading
 
@@ -308,25 +276,15 @@ class Harbor(App):
         self._ask("Name for the new sandbox", lambda name: self._act(
             f"Creating {name}", self.boat.create, name))
 
-    def action_stop(self) -> None:
-        """Stop what is highlighted: an agent row stops the agent, a sandbox row the sandbox."""
-        if not (p := self._box()):
-            return
-        if p.agent:
-            self._act("Agent stopped", self.boat.interrupt, p.box.id, p.agent.id)
-        else:
-            self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
+    # The sandbox view's keys call these.
 
-    def action_resume(self) -> None:
-        """Start what is highlighted: an agent row continues the agent, a sandbox row starts it."""
-        if not (p := self._box()):
-            return
-        if not p.agent:
+    def action_start_sandbox(self) -> None:
+        if p := self._box():
             self._act(f"Starting {p.box.name}", self.boat.resume, p.box.id)
-        elif p.agent.running:
-            self.notify("That agent is already working.")
-        else:
-            self._act("Agent resumed", self.boat.prompt, p.box.id, p.agent, RESUME_PROMPT)
+
+    def action_stop_sandbox(self) -> None:
+        if p := self._box():
+            self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
 
     def action_fork(self) -> None:
         if p := self._box():
@@ -337,14 +295,8 @@ class Harbor(App):
             self._ask("New name", lambda name: self._act(
                 f"Renamed to {name}", self.boat.rename, p.box.id, name), p.box.name)
 
-    def action_delete(self) -> None:
-        if (p := self._box()) and p.agent:
-            hidden = self.hidden.toggle(p.agent.id)
-            self.notify(HIDDEN_NOTE if hidden else "Agent restored.")
-            if hidden:
-                self.pop_screen()  # back to the sandbox, where it no longer shows
-            self._show_fleet(self.raw_fleet)
-        elif p:
+    def action_delete_sandbox(self) -> None:
+        if p := self._box():
             self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
                       lambda typed: self._delete(p, typed))
 
@@ -368,6 +320,25 @@ class Harbor(App):
                 self._act("Agent started", self.boat.start_agent, replace(order, boat=p.box.id))
         form = AgentForm(f"New agent on {p.box.name}", self.last, self.boat.providers, self.repos)
         self.push_screen(form, start)
+
+    # The agent view's keys call these.
+
+    def action_stop_agent(self) -> None:
+        if p := self._agent():
+            self._act("Agent stopped", self.boat.interrupt, p.box.id, p.agent.id)
+
+    def action_continue_agent(self) -> None:
+        if p := self._waiting():
+            self._act("Agent continued", self.boat.prompt, p.box.id, p.agent, RESUME_PROMPT)
+
+    def action_hide_agent(self) -> None:
+        """Remove the agent from Harbor (Boat keeps it), or bring a hidden one back."""
+        if p := self._agent():
+            hidden = self.hidden.toggle(p.agent.id)
+            self.notify(HIDDEN_NOTE if hidden else "Agent restored.")
+            if hidden:
+                self.pop_screen()  # back to the sandbox, where it no longer shows
+            self._show_fleet(self.raw_fleet)
 
     def action_prompt(self) -> None:
         if p := self._agent():
@@ -400,10 +371,6 @@ class Harbor(App):
             self._ask("Steer the running turn", lambda text: self._act(
                 "Steer sent", self.boat.steer, p.box.id, p.agent.id, text))
 
-    def action_interrupt(self) -> None:
-        if p := self._agent():
-            self._act("Interrupted", self.boat.interrupt, p.box.id, p.agent.id)
-
     @work(thread=True)
     def action_shell(self) -> None:
         """The Shell tab: ssh into the sandbox, inside Harbor. One shell per sandbox."""
@@ -424,12 +391,6 @@ class Harbor(App):
         key = self.settings.key
         target = self.boat.ssh(pick.box.id, public_key(key))
         return ssh_command(target, key, pinned=pin(target))
-
-    def action_artifacts(self) -> None:
-        if (p := self._box()) and not p.box.live:
-            self.notify("Start it first (r).", severity="warning")
-        elif p:
-            self.screen.show_tab("artifacts")
 
     @work(thread=True)
     def action_desktop(self) -> None:

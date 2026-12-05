@@ -28,8 +28,20 @@ def details(box: Box) -> Text:
 
 class SandboxScreen(Screen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Home"),
+                Binding("r", "run('start_sandbox')", "Start"),
+                Binding("s", "run('stop_sandbox')", "Stop"),
+                Binding("a", "run('new_agent')", "New agent"),
+                Binding("c", "run('shell')", "Shell"),
+                Binding("f", "run('fork')", "Fork"),
+                Binding("e", "run('rename')", "Rename"),
+                Binding("x", "run('delete_sandbox')", "Delete"),
+                Binding("o", "run('desktop')", "Desktop"),
+                Binding("h", "run('toggle_hidden')", "Hidden agents"),
                 Binding("1", "tab('agents')", "Agents", show=False),
                 Binding("2", "tab('shell')", "Shell", show=False)]
+    # Keys that only make sense in one state are hidden in the other.
+    WHEN_STOPPED = {"start_sandbox"}
+    WHEN_RUNNING = {"stop_sandbox", "shell", "desktop"}
 
     class AgentOpened(Message):
         def __init__(self, pick: Pick):
@@ -72,6 +84,18 @@ class SandboxScreen(Screen):
         keys = [p.key for p in self.rows]
         fill(panel, rows, "No agents yet. Press a to start one.",
              keys.index(keep) if keep in keys else 0)
+        self.refresh_bindings()  # Start and Stop follow the sandbox's state
+
+    def action_run(self, action: str) -> None:
+        getattr(self.app, f"action_{action}")()
+
+    def check_action(self, action: str, parameters: tuple) -> bool:
+        if action != "run":
+            return True
+        name = parameters[0]
+        if name in self.WHEN_STOPPED:
+            return not self.box.live
+        return self.box.live if name in self.WHEN_RUNNING else True
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()

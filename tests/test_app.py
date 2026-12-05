@@ -161,9 +161,30 @@ async def test_a_long_badge_line_stays_on_one_line():
 
 
 async def test_enter_opens_the_sandbox_and_keys_act_on_it():
-    boat, name = await run([into_web, "s", "r", "f"], inspect=screen_name)
+    boat, name = await run([into_web, "r", "s", "f"], inspect=screen_name)
     assert name == "SandboxScreen"
-    assert acted(boat) == [("stop", BOX), ("resume", BOX), ("fork", BOX)]
+    assert acted(boat) == [("stop", BOX), ("fork", BOX)]  # r: it's running already
+
+
+async def into_old(app, pilot):
+    app.open_sandbox(OFF)
+    await pilot.pause()
+
+
+async def test_a_stopped_sandbox_starts_with_r_and_has_no_stop_or_shell():
+    boat, _ = await run([into_old, "s", "c", "r"])
+    assert acted(boat) == [("resume", OFF)]
+
+
+async def test_each_screen_shows_only_its_own_keys():
+    def footer(app):
+        return sorted(key for key, b in app.active_bindings.items() if b.binding.show and b.enabled)
+    _, home = await run([], inspect=footer)
+    _, box = await run([into_web], inspect=footer)
+    _, agent = await run([into_agent], inspect=footer)
+    assert {"r", "s", "x", "a", "y"}.isdisjoint(home)
+    assert {"s", "a", "c", "x"} <= set(box) and "r" not in box  # running: no Start
+    assert {"s", "t", "x", "p"} <= set(agent) and not {"y", "d", "r"} & set(agent)
 
 
 async def test_escape_goes_back_home():
@@ -222,9 +243,6 @@ async def test_the_shell_tab_survives_going_home_and_back(monkeypatch):
 
 
 async def test_the_shell_needs_a_running_sandbox():
-    async def into_old(app, pilot):
-        app.open_sandbox(OFF)
-        await pilot.pause()
     _, consoles = await run([into_old, "c"], inspect=lambda app: len(app.screen.query(Console)))
     assert consoles == 0
 
@@ -252,9 +270,8 @@ async def test_enter_on_an_agent_opens_its_view_and_escape_goes_back():
 
 
 async def test_agent_keys_act_on_the_agent():
-    boat, _ = await run([into_agent, "i", "t", tuple("stop"), "enter", "s"])
-    assert acted(boat) == [("interrupt", BOX, AGENT), ("steer", BOX, AGENT, "stop"),
-                           ("interrupt", BOX, AGENT)]
+    boat, _ = await run([into_agent, "t", tuple("this way"), "enter", "s"])
+    assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
 
 
 async def test_y_d_p_answer_a_waiting_agent():
