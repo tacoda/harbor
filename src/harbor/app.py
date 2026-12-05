@@ -1,8 +1,9 @@
-"""Harbor: Home, then a sandbox's view, then an agent's view. Escape steps back.
+"""Harbor: your agents, each with exactly one sandbox.
 
-Home is a global view: four numbers and one line per sandbox. A sandbox's view
-holds its agents and a shell, and its keys act on the sandbox. An agent's view
-holds its results and artifacts with a message bar, and its keys act on the agent.
+Home lists every agent. `n` starts one, which creates its sandbox; `Enter` opens
+an agent's view (results, artifacts, logs, and a shell, with a message bar).
+Closing an agent deletes its sandbox. Each sandbox stops itself after it sits
+idle (`auto_stop_minutes`), and Harbor wakes it whenever you need it up.
 """
 
 import shutil
@@ -23,18 +24,18 @@ from harbor.agent_view import AgentScreen
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Agent, Box, Order, error_text
+from harbor.core import Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.find import Navigate
-from harbor.local import Hidden, pin, public_key, ssh_command
-from harbor.sandbox_view import SandboxScreen
-from harbor.view import Pick, picks, search_text
+from harbor.local import pin, public_key, ssh_command
+from harbor.view import Pick, search_text
 
-NO_TARGET = "Open a sandbox first: Enter on its row, or press / to search."
 APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
-HIDDEN_NOTE = "Removed from Harbor; it still exists on Boat. h shows hidden agents."
+CLOSE_WORD = "close"
+
+
 class Ask(ModalScreen[str | None]):
     """One-line question. Enter answers, Escape cancels."""
 
@@ -63,8 +64,8 @@ class Harbor(App):
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
-    #sandboxes { height: 1fr; border: round $panel-lighten-2; }
-    #box-info { height: 1; padding: 0 1; }
+    #agents { height: 1fr; border: round $panel-lighten-2; }
+    #agent-info { height: 1; padding: 0 1; }
     #tabs { height: 1fr; }
     #tabs OptionList { height: 1fr; border: none; }
     #result { width: 90%; height: 85%; padding: 1 2; background: $panel; border: tall $accent; }
@@ -77,27 +78,23 @@ class Harbor(App):
     #agent-form .hint { color: $text-muted; margin-top: 1; }
     """
     BINDINGS = [
-        Binding("n", "new_sandbox", "New sandbox"),
+        Binding("n", "new_agent", "New agent"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
 
-    def __init__(self, boat: Boat, settings: Settings, poll_seconds: float = 5.0,
-                 hidden: Hidden | None = None):
+    def __init__(self, boat: Boat, settings: Settings, poll_seconds: float = 5.0):
         super().__init__()
-        self.hidden = hidden or Hidden()  # agents removed from the screens, not from Boat
-        self.show_hidden = False
-        self.raw_fleet: list = []  # what Boat reported, hidden agents included
         self.boat = boat
         self.settings = settings
         self.poll_seconds = poll_seconds
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.repos: list[str] = []  # owner/name, from gh
-        self.fleet: list = []  # [(box, [agent])] from the last refresh
+        self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
-        self.views: dict[str, SandboxScreen] = {}  # box id -> its view, kept while you're away
+        self.views: dict[str, AgentScreen] = {}  # sandbox id -> its agent's view, kept
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -128,104 +125,68 @@ class Harbor(App):
         ok, repos = self._call(self.settings.repos)
         self.repos = repos if ok else []
 
-    def _agents_of(self, box: Box) -> list[Agent]:
-        if not box.live:
-            return []
-        ok, agents = self._call(self.boat.agents, box.id)
-        return [self._with_results(box, agent) for agent in agents] if ok else []
-
-    def _with_results(self, box: Box, agent: Agent) -> Agent:
-        """The agent with every reply it wrote. Fetched again only when its turn changes."""
+    def _pick_for(self, box: Box) -> Pick:
+        """The sandbox with its agent, and every reply that agent wrote."""
+        ok, agent = self._call(self.boat.agent_of, box)
+        if not (ok and agent):
+            return Pick(box)
         turn = (agent.id, agent.prompts, agent.running)
         if turn not in self.results:
             ok, results = self._call(self.boat.results, box.id, agent.id)
             if not ok:
-                return agent
+                return Pick(box, agent)
             self.results[turn] = tuple(results)
-        return replace(agent, results=self.results[turn])
+        return Pick(box, replace(agent, results=self.results[turn]))
 
     @work(thread=True, exclusive=True, group="load")
     def reload(self) -> None:
         ok, boxes = self._call(self.boat.boxes)
         if ok:
-            self.call_from_thread(self._show_fleet, [(box, self._agents_of(box)) for box in boxes])
+            self.call_from_thread(self._show_fleet, [self._pick_for(box) for box in boxes])
 
-    def _show_fleet(self, fleet) -> None:
-        """New data everywhere: Home, every sandbox view, and an open agent view."""
-        self.raw_fleet = fleet
-        self.fleet = [(box, self._visible(agents)) for box, agents in fleet]
-        self.query_one(Dashboard).show(self.fleet)
-        self._refresh_sandbox_views()
-        self._refresh_agent_views()
-
-    def _visible(self, agents: list[Agent]) -> list[Agent]:
-        return [a for a in agents if self.show_hidden or a.id not in self.hidden]
-
-    def _refresh_sandbox_views(self) -> None:
-        hidden = {pick.key: "⊘ hidden" for pick in picks(self.fleet)
-                  if pick.agent and pick.agent.id in self.hidden}
-        for box, agents in self.fleet:
-            if view := self.views.get(box.id):
-                view.update(box, agents, hidden)
-
-    def _refresh_agent_views(self) -> None:
-        fresh = {pick.key: pick for pick in picks(self.fleet)}
-        for screen in self.screen_stack:
-            if isinstance(screen, AgentScreen) and screen.target.key in fresh:
-                screen.update(fresh[screen.target.key])
-
-    def action_toggle_hidden(self) -> None:
-        self.show_hidden = not self.show_hidden
-        self.notify("Showing hidden agents." if self.show_hidden else "Hiding hidden agents.")
-        self._show_fleet(self.raw_fleet)
+    def _show_fleet(self, fleet: list[Pick]) -> None:
+        """New data everywhere: Home, and every agent view."""
+        self.fleet = fleet
+        self.query_one(Dashboard).show(fleet)
+        for pick in fleet:
+            if view := self.views.get(pick.box.id):
+                view.update(pick)
 
     # Screens
 
     def on_dashboard_opened(self, message: Dashboard.Opened) -> None:
-        self.open_sandbox(message.box.id)
+        self.open_agent(message.pick.box.id)
 
-    def open_sandbox(self, box_id: str, tab: str = "agents", agent_id: str | None = None):
-        """Open a sandbox's view, made once and kept, so its shell lives while you're away."""
-        box, agents = next(((b, a) for b, a in self.fleet if b.id == box_id), (None, []))
-        if box is None:
+    def open_agent(self, box_id: str) -> AgentScreen | None:
+        """Open an agent's view, made once and kept, so its shell lives while you're away."""
+        pick = next((p for p in self.fleet if p.box.id == box_id), None)
+        if pick is None:
             return None
         if box_id not in self.views:
-            self.views[box_id] = SandboxScreen(box, agents)
-            self.install_screen(self.views[box_id], name=f"sandbox-{box_id}")
+            self.views[box_id] = AgentScreen(pick, self.boat)
+            self.install_screen(self.views[box_id], name=f"agent-{box_id}")
         while len(self.screen_stack) > 1:
             self.pop_screen()
-        self.push_screen(f"sandbox-{box_id}")
-        view = self.views[box_id]
-        self.call_after_refresh(view.show_tab, tab)
-        agent = next((a for a in agents if a.id == agent_id), None)
-        if agent:
-            self.open_agent(Pick(box, agent))
-        return view
-
-    def on_sandbox_screen_agent_opened(self, message: SandboxScreen.AgentOpened) -> None:
-        self.open_agent(message.pick)
-
-    def open_agent(self, pick: Pick) -> None:
-        self.push_screen(AgentScreen(pick, self.boat))
+        self.push_screen(f"agent-{box_id}")
+        return self.views[box_id]
 
     def entries(self) -> list[tuple[str, str, object]]:
-        """What search offers: (text, help, action) for every sandbox, agent, and live shell."""
+        """What search offers: every agent, and a shell for every agent whose sandbox is up."""
         found = []
-        for pick in picks(self.fleet):
-            agent_id = pick.agent.id if pick.agent else None
-            go = partial(self.open_sandbox, pick.box.id, "agents", agent_id)
-            found.append((search_text(pick), "open", go))
+        for pick in self.fleet:
+            text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
+            found.append((text, "open", partial(self.open_agent, pick.box.id)))
             if pick.shell:
-                go = partial(self.open_shell, pick.box.id)
-                found.append((f"shell {pick.box.name}", "a shell inside Harbor", go))
+                found.append((f"shell {pick.box.name}", "a shell inside Harbor",
+                              partial(self.open_shell, pick.box.id)))
         return found
 
     def open_shell(self, box_id: str) -> None:
-        if self.open_sandbox(box_id):
+        if self.open_agent(box_id):
             self.call_after_refresh(self.action_shell)
 
     def action_copy(self) -> None:
-        """Copy what the screen is showing: a reply, an artifact, or an id."""
+        """Copy what the screen is showing: a reply, an artifact, a log, or an id."""
         source = self.screen if hasattr(self.screen, "copy_text") else self.query_one(Dashboard)
         text = source.copy_text()
         if not text:
@@ -239,23 +200,20 @@ class Harbor(App):
     # The target
 
     def _pick(self) -> Pick | None:
-        """What the screen is about: a sandbox, or an agent. Home has none."""
-        on_a_view = isinstance(self.screen, SandboxScreen | AgentScreen)
-        return self.screen.target if on_a_view else None
-
-    def _box(self) -> Pick | None:
-        pick = self._pick()
-        if not (pick and pick.box):
-            self.notify(NO_TARGET, severity="warning")
-            return None
-        return pick
+        """The agent on screen, with its sandbox. Home has none."""
+        return self.screen.target if isinstance(self.screen, AgentScreen) else None
 
     def _agent(self) -> Pick | None:
         pick = self._pick()
-        if not (pick and pick.agent):
-            self.notify("Highlight an agent first.", severity="warning")
+        return pick if pick and pick.agent else None
+
+    def _waiting(self) -> Pick | None:
+        """The agent on screen, if its turn is over. A working agent gets steered instead."""
+        p = self._agent()
+        if p and p.agent.running:
+            self.notify("It's still working. Steer it with t.", severity="warning")
             return None
-        return pick
+        return p
 
     # Doing things
 
@@ -269,59 +227,27 @@ class Harbor(App):
             self.call_from_thread(self.notify, done)
             self.call_from_thread(self.reload)
 
+    def _tell(self, done: str, pick: Pick, text: str) -> None:
+        """Send the agent a message, waking its sandbox first if it's asleep."""
+        self._act(done, self._wake_and_prompt, pick, text)
+
+    def _wake_and_prompt(self, pick: Pick, text: str) -> None:
+        self.boat.wake(pick.box.id)
+        self.boat.prompt(pick.box.id, pick.agent, text)
+
     def action_refresh(self) -> None:
         self.reload()
 
-    def action_new_sandbox(self) -> None:
-        self._ask("Name for the new sandbox", lambda name: self._act(
-            f"Creating {name}", self.boat.create, name))
-
-    # The sandbox view's keys call these.
-
-    def action_start_sandbox(self) -> None:
-        if p := self._box():
-            self._act(f"Starting {p.box.name}", self.boat.resume, p.box.id)
-
-    def action_stop_sandbox(self) -> None:
-        if p := self._box():
-            self._act(f"Stopping {p.box.name}", self.boat.stop, p.box.id)
-
-    def action_fork(self) -> None:
-        if p := self._box():
-            self._act(f"Forking {p.box.name}", self.boat.fork, p.box.id)
-
-    def action_rename(self) -> None:
-        if p := self._box():
-            self._ask("New name", lambda name: self._act(
-                f"Renamed to {name}", self.boat.rename, p.box.id, name), p.box.name)
-
-    def action_delete_sandbox(self) -> None:
-        if p := self._box():
-            self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
-                      lambda typed: self._delete(p, typed))
-
-    def _delete(self, pick: Pick, typed: str) -> None:
-        if typed != pick.box.id:
-            self.notify("Delete canceled: the id did not match.", severity="warning")
-            return
-        self._act(f"Deleting {pick.box.name}", self.boat.delete, pick.box.id)
-        self.pop_screen()  # its view goes with it
-        self.uninstall_screen(f"sandbox-{pick.box.id}")
-        self.views.pop(pick.box.id).close()
-
     def action_new_agent(self) -> None:
-        """A new agent on the highlighted sandbox: repo, provider, model, prompt."""
-        if not (p := self._box()):
-            return
-
+        """A new agent, with its own new sandbox: repo, provider, model, prompt."""
         def start(order: Order | None) -> None:
             if order:
                 self.last = replace(self.last, provider=order.provider, model=order.model)
-                self._act("Agent started", self.boat.start_agent, replace(order, boat=p.box.id))
-        form = AgentForm(f"New agent on {p.box.name}", self.last, self.boat.providers, self.repos)
+                self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
+                self._act("Agent started", self.boat.start_agent, order,
+                          self.settings.auto_stop_seconds)
+        form = AgentForm("New agent", self.last, self.boat.providers, self.repos)
         self.push_screen(form, start)
-
-    # The agent view's keys call these.
 
     def action_stop_agent(self) -> None:
         if p := self._agent():
@@ -329,42 +255,20 @@ class Harbor(App):
 
     def action_continue_agent(self) -> None:
         if p := self._waiting():
-            self._act("Agent continued", self.boat.prompt, p.box.id, p.agent, RESUME_PROMPT)
-
-    def action_hide_agent(self) -> None:
-        """Remove the agent from Harbor (Boat keeps it), or bring a hidden one back."""
-        if p := self._agent():
-            hidden = self.hidden.toggle(p.agent.id)
-            self.notify(HIDDEN_NOTE if hidden else "Agent restored.")
-            if hidden:
-                self.pop_screen()  # back to the sandbox, where it no longer shows
-            self._show_fleet(self.raw_fleet)
+            self._tell("Agent continued", p, RESUME_PROMPT)
 
     def action_prompt(self) -> None:
         if p := self._agent():
-            self._ask("Feedback for the agent", lambda text: self._act(
-                "Feedback sent", self.boat.prompt, p.box.id, p.agent, text))
-
-    def _waiting(self) -> Pick | None:
-        """The highlighted agent, if its turn is over. A working agent gets steered instead."""
-        p = self._agent()
-        if p and p.agent.running:
-            self.notify("It's still working. Steer it with t.", severity="warning")
-            return None
-        return p
+            self._ask("Feedback for the agent", lambda text: self._tell("Feedback sent", p, text))
 
     def action_approve(self) -> None:
         if p := self._waiting():
-            self._act("Approved", self.boat.prompt, p.box.id, p.agent, APPROVE)
+            self._tell("Approved", p, APPROVE)
 
     def action_deny(self) -> None:
         if p := self._waiting():
             self.push_screen(Ask("Why not? (optional, Enter to skip)"),
-                             lambda reason: self._deny(p, reason))
-
-    def _deny(self, pick: Pick, reason: str | None) -> None:
-        text = f"{DENY} {reason}" if reason else DENY
-        self._act("Denied", self.boat.prompt, pick.box.id, pick.agent, text)
+                             lambda reason: self._tell("Denied", p, f"{DENY} {reason or ''}".strip()))
 
     def action_steer(self) -> None:
         if p := self._agent():
@@ -372,31 +276,56 @@ class Harbor(App):
                 "Steer sent", self.boat.steer, p.box.id, p.agent.id, text))
 
     @work(thread=True)
-    def action_shell(self) -> None:
-        """The Shell tab: ssh into the sandbox, inside Harbor. One shell per sandbox."""
-        pick, view = self.call_from_thread(lambda: (self._box(), self.screen))
+    def action_close_agent(self) -> None:
+        """Close the agent: its sandbox is deleted, and with it anything not pushed."""
+        pick = self.call_from_thread(self._pick)
         if not pick:
             return
-        if not pick.box.live:
-            self.call_from_thread(self.notify, "Start it first (r).", severity="warning")
+        changed = []
+        if pick.box.live:
+            ok, items = self._call(self.boat.artifacts, pick.box.id)
+            changed = [a.title for a in items if a.kind == "diff"] if ok else []
+        warning = f" Unpushed changes in: {', '.join(changed)}." if changed else ""
+        question = (f"Close this agent? Its sandbox {pick.box.name} is deleted for good."
+                    f"{warning} Type {CLOSE_WORD} to confirm")
+        self.call_from_thread(self._ask, question, lambda typed: self._close(pick, typed))
+
+    def _close(self, pick: Pick, typed: str) -> None:
+        if typed != CLOSE_WORD:
+            self.notify("Close canceled.", severity="warning")
+            return
+        self._act(f"Closed. Deleting {pick.box.name}", self.boat.delete, pick.box.id)
+        self.pop_screen()
+        self.uninstall_screen(f"agent-{pick.box.id}")
+        self.views.pop(pick.box.id).close()
+
+    @work(thread=True)
+    def action_shell(self) -> None:
+        """The Shell tab: ssh into the agent's sandbox, inside Harbor. Wakes it first."""
+        pick, view = self.call_from_thread(lambda: (self._pick(), self.screen))
+        if not pick:
             return
         if view.console():
             self.call_from_thread(view.show_shell)
             return
+        if not pick.box.live:
+            self.call_from_thread(self.notify, "Waking its sandbox…")
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
             self.call_from_thread(view.attach, Console(argv, f"shell {pick.box.name}"))
 
     def _ssh_argv(self, pick: Pick) -> list[str]:
+        self.boat.wake(pick.box.id)
         key = self.settings.key
         target = self.boat.ssh(pick.box.id, public_key(key))
         return ssh_command(target, key, pinned=pin(target))
 
     @work(thread=True)
     def action_desktop(self) -> None:
-        pick = self.call_from_thread(self._box)
+        pick = self.call_from_thread(self._pick)
         if not pick:
             return
+        self._call(self.boat.wake, pick.box.id)
         ok, url = self._call(self.boat.desktop_url, pick.box.id)
         if ok and url:
             webbrowser.open(url)

@@ -8,3 +8,4 @@ git = "~/.gitconfig-tacoda"     # user.name/email for commits on the box; its -i
 repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # gh_user = "tacoda"            # gh account to list as (default: the active gh account)
 # ssh_key = "~/.ssh/id_tacoda"  # override the key from the git profile
+# auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops

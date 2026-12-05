@@ -15,7 +15,7 @@ class FakeBoat:
         if order.provider not in ("claude", "codex", "pi"):
             raise ValueError(f"unknown provider {order.provider}")
 
-    def start_agent(self, order: Order):
+    def start_agent(self, order: Order, auto_stop=None):
         self.orders.append(order)
         if order.prompt == self.fail_on:
             raise RuntimeError("Setup failed: auth")
@@ -31,18 +31,18 @@ def run(argv, stdin="", boat=None):
 
 
 def test_flags_make_one_order():
-    code, orders, out = run(["--boat", "web", "--repo", "tacoda/harbor", "--provider", "codex",
+    code, orders, out = run(["--repo", "tacoda/harbor", "--provider", "codex",
                              "--model", "gpt-5", "fix it"])
     assert code == 0 and "ok    bx_23456789" in out
     assert orders == [Order(prompt="fix it", provider="codex", model="gpt-5",
-                            repo="tacoda/harbor", boat="web")]
+                            repo="tacoda/harbor")]
 
 
 def test_prompt_from_stdin_and_from_a_file(tmp_path):
-    _, orders, _ = run(["--boat", "web", "--provider", "pi", "-"], stdin="from stdin\n")
+    _, orders, _ = run(["--provider", "pi", "-"], stdin="from stdin\n")
     assert orders[0].prompt == "from stdin"
     (tmp_path / "task.md").write_text("from file")
-    _, orders, _ = run(["--boat", "web", "--provider", "pi", "--prompt-file",
+    _, orders, _ = run(["--provider", "pi", "--prompt-file",
                         str(tmp_path / "task.md")])
     assert orders[0].prompt == "from file"
 
@@ -51,39 +51,35 @@ def test_orders_file_fans_out_with_flags_as_defaults(tmp_path):
     (tmp_path / "issue.md").write_text("issue body")
     (tmp_path / "sprint.toml").write_text('''
 [[order]]
-boat = "web"
 repo = "tacoda/harbor"
 prompt = "first"
 
 [[order]]
-boat = "api"
 provider = "codex"
 prompt_file = "issue.md"
 ''')
     code, orders, _ = run(["--orders", str(tmp_path / "sprint.toml"), "--provider", "claude",
                            "--model", "m1"])
     assert code == 0
-    first, second = sorted(orders, key=lambda o: o.boat, reverse=True)
-    assert (first.boat, first.provider, first.model, first.repo) == ("web", "claude", "m1",
-                                                                     "tacoda/harbor")
-    assert (second.boat, second.provider, second.prompt) == ("api", "codex", "issue body")
+    first, second = sorted(orders, key=lambda o: o.prompt)
+    assert (first.provider, first.model, first.repo) == ("claude", "m1", "tacoda/harbor")
+    assert (second.provider, second.prompt) == ("codex", "issue body")
 
 
 def test_one_failed_order_does_not_stop_the_rest(tmp_path):
     (tmp_path / "o.toml").write_text(
         '[[order]]\nprompt = "bad"\n[[order]]\nprompt = "good"\n')
-    code, orders, out = run(["--orders", str(tmp_path / "o.toml"), "--boat", "web",
-                             "--provider", "pi"], boat=FakeBoat(fail_on="bad"))
+    code, orders, out = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"],
+                            boat=FakeBoat(fail_on="bad"))
     assert code == 1 and len(orders) == 2
     assert "FAIL  bad: Setup failed: auth" in out and "good" in out
 
 
 @pytest.mark.parametrize("argv, message", [
-    (["--boat", "web", "--provider", "pi"], "needs a prompt"),
-    (["--boat", "web", "x"], "needs a provider"),
-    (["--provider", "pi", "x"], "needs a boat"),
-    (["--boat", "web", "--provider", "gpt", "x"], "provider"),
-    (["--boat", "web", "--provider", "pi", "--repo", "not a repo", "x"], "owner/name"),
+    (["--provider", "pi"], "needs a prompt"),
+    (["x"], "needs a provider"),
+    (["--provider", "gpt", "x"], "provider"),
+    (["--provider", "pi", "--repo", "not a repo", "x"], "owner/name"),
 ])
 def test_bad_input_fails_before_any_agent(argv, message):
     code, orders, out = run(argv)
@@ -92,7 +88,7 @@ def test_bad_input_fails_before_any_agent(argv, message):
 
 def test_unknown_keys_in_an_order_file_are_rejected(tmp_path):
     (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nsandbox = "x"\n')
-    code, _, out = run(["--orders", str(tmp_path / "o.toml"), "--boat", "web", "--provider", "pi"])
+    code, _, out = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"])
     assert code == 2 and "sandbox" in out
 
 

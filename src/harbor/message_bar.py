@@ -55,7 +55,12 @@ class MessageBar(Horizontal):
         if agent.running:
             self.send("Steer sent", self.boat.steer, box, agent.id, text)
         else:
-            self.send("Message sent", self.boat.prompt, box, agent, text)
+            self.send("Message sent", self.wake_and_prompt, box, agent, text)
+
+    def wake_and_prompt(self, box: str, agent, text: str) -> None:
+        """An idle agent's sandbox may be asleep: wake it, then send."""
+        self.boat.wake(box)
+        self.boat.prompt(box, agent, text)
 
     def action_interrupt(self) -> None:
         if self.pick:

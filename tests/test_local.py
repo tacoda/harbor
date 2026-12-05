@@ -45,11 +45,3 @@ def test_ssh_command_checks_the_pinned_host_key(tmp_path):
                              known_hosts=tmp_path / "kh")
     assert argv[:5] == ["ssh", "-i", "/k/id", "-p", "22"]
     assert "StrictHostKeyChecking=yes" in argv and argv[-1] == "user@1.2.3.4"
-
-
-def test_hidden_agents_persist_and_toggle_back(tmp_path):
-    path = tmp_path / "hidden.json"
-    assert local.Hidden(path).toggle("a1") is True
-    again = local.Hidden(path)
-    assert "a1" in again
-    assert again.toggle("a1") is False and "a1" not in local.Hidden(path)

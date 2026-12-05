@@ -6,7 +6,7 @@ from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
 from harbor.boat import Boat, to_line
-from harbor.core import Agent, GitIdentity, Line, Order, parse_repo
+from harbor.core import Agent, Box, GitIdentity, Line, Order, parse_repo
 
 ID = "bx_23456789"
 
@@ -62,40 +62,59 @@ def test_order_without_repo_has_a_plain_task():
     assert Order(prompt="hi", provider="codex").task() == "hi"
 
 
-def stub_live_api(state="archived"):
+def stub_api(state="ready"):
     api = fake_api()
-    stopped = SimpleNamespace(id=ID, name="web", state=state, error=None)
-    api.sandboxes.return_value.sandboxes = [stopped]
-    api.get.return_value.sandbox = SimpleNamespace(id=ID, state="ready", setup_status=None,
-                                                   error=None)
+    api.create.return_value.sandbox.id = ID
+    api.get.return_value.sandbox = SimpleNamespace(id=ID, state=state, error=None)
     api.command.return_value = SimpleNamespace(
         actual_instance=SimpleNamespace(success=True, stderr=""))
     api.prompt.return_value.prompt_run.conversation_id = "c2"
     return api
 
 
-def test_start_agent_starts_a_stopped_boat_clones_and_prompts():
-    api = stub_live_api()
-    order = Order(prompt="go", provider="pi", repo="tacoda/harbor", boat="web")
-    assert Boat(api).start_agent(order) == (ID, "c2")
-    api.create.assert_not_called()
+def test_start_agent_makes_its_own_sandbox_then_records_the_agent_in_its_labels():
+    identity = GitIdentity("Ian Johnson", "tacoda@hey.com")
+    api = stub_api()
+    order = Order(prompt="Fix the flaky test", provider="codex", model="gpt-5", repo="a/b")
+    assert Boat(api, identity=identity).start_agent(order, 1800) == (ID, "c2")
+    request = api.create.call_args.kwargs["create_sandbox_request"]
+    assert (request.name, request.ttl_seconds) == ("agent-fix-the-flaky-test", 1800)
+    script = api.command.call_args.args[1].command.removeprefix("# harbor\n")
+    assert script.startswith("git config --global user.name 'Ian Johnson'")
+    assert script.endswith("git clone https://github.com/a/b.git ~/b")
+    labels = api.update.call_args.args[1].labels
+    assert labels == {"harbor/agent": "c2", "harbor/harness": "codex", "harbor/model": "gpt-5",
+                      "harbor/repo": "a/b", "harbor/task": "Fix the flaky test"}
+
+
+def test_a_sleeping_sandbox_still_knows_its_agent_from_its_labels():
+    box = Box(ID, "agent-fix", "archived", live=False,
+              labels={"harbor/agent": "c2", "harbor/harness": "codex", "harbor/task": "Fix it"})
+    agent = Boat(fake_api()).agent_of(box)
+    assert (agent.id, agent.harness, agent.running, agent.preview) == ("c2", "codex", False, "Fix it")
+    assert Boat(fake_api()).agent_of(Box(ID, "x", "archived", live=False)) is None
+
+
+def test_a_running_sandbox_reports_its_agent_live():
+    api = stub_api()
+    api.conversations.return_value.conversations = [SimpleNamespace(
+        id="c9", last_harness="claude", last_model=None, running=True,
+        last_prompt_preview="other", prompts=1, last_prompt_at=None), SimpleNamespace(
+        id="c2", last_harness="codex", last_model=None, running=True,
+        last_prompt_preview="mine", prompts=2, last_prompt_at=None)]
+    box = Box(ID, "agent-fix", "ready", live=True, labels={"harbor/agent": "c2"})
+    assert Boat(api).agent_of(box).preview == "mine"
+
+
+def test_wake_starts_a_sleeping_sandbox_and_leaves_a_running_one():
+    api = stub_api(state="archived")
+    api.get.side_effect = [SimpleNamespace(sandbox=SimpleNamespace(state="archived")),
+                           SimpleNamespace(sandbox=SimpleNamespace(state="ready", error=None))]
+    Boat(api).wake(ID)
     api.resume.assert_called_once_with(ID)
-    command = api.command.call_args.args[1].command.removeprefix("# harbor\n")
-    assert command.startswith("[ -d ~/harbor ] || gh repo clone tacoda/harbor ~/harbor")
-
-
-def test_start_agent_on_a_running_boat_skips_start():
-    api = stub_live_api(state="running")
-    Boat(api).start_agent(Order(prompt="go", provider="pi", boat="web"))
+    api = stub_api(state="running")
+    Boat(api).wake(ID)
     api.resume.assert_not_called()
-    api.command.assert_not_called()
-
-
-def test_find_refuses_an_ambiguous_name():
-    api = stub_live_api()
-    api.sandboxes.return_value.sandboxes *= 2
-    with pytest.raises(ValueError, match="2 sandboxes"):
-        Boat(api).find("web")
 
 
 def test_ssh_authorizes_the_key_and_reads_the_endpoint():
@@ -107,22 +126,6 @@ def test_ssh_authorizes_the_key_and_reads_the_endpoint():
     assert api.ssh_key.call_args.args[1].key == "ssh-ed25519 AAAA me"
     api.ssh_key.return_value.ssh_endpoint, api.ssh_key.return_value.machine_ip = None, "1.2.3.4"
     assert Boat(api).ssh(ID, "k").port == 22
-
-
-def test_git_identity_and_clone_run_before_the_agent():
-    identity = GitIdentity("Ian Johnson", "tacoda@hey.com")
-    api = stub_live_api(state="running")
-    Boat(api, identity=identity).start_agent(Order(prompt="go", provider="pi", repo="a/b",
-                                                   boat="web"))
-    script = api.command.call_args.args[1].command.removeprefix("# harbor\n")
-    assert script.startswith("git config --global user.name 'Ian Johnson'")
-    assert script.endswith("git clone https://github.com/a/b.git ~/b")
-
-
-def test_start_agent_needs_a_boat():
-    with pytest.raises(ValueError, match="needs a boat"):
-        Boat(fake_api()).start_agent(Order(prompt="go", provider="pi"))
-
 
 
 def event(kind, **data):

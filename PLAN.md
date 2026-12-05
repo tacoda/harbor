@@ -15,8 +15,8 @@ them, from one screen, with one-key shortcuts.
   class. Tests swap in a fake with the same methods.
 - The SDK is synchronous. The app calls it from Textual thread workers and
   updates widgets with `call_from_thread`.
-- Layout: Home (global, read-only), then a sandbox's view, then an agent's
-  view. Each screen's keys act on that screen's subject.
+- Layout: Home lists agents (each with exactly one sandbox); an agent's view
+  holds its results, artifacts, logs, and shell. Its keys act on the agent.
 - Shortcuts are single keys with no prefix. herdr uses a `ctrl+b` prefix
   chord for most actions; Harbor does not.
 
@@ -93,7 +93,13 @@ The README's key table is the current list.
     Results and Artifacts with the message bar; its keys act on the agent.
     The panes grid is gone. Escape steps back one level.
     Verify: pilot tests for every screen and key.
-16. **Snapshots (deferred).** See below.
+16. **One sandbox per agent.** Agents are the main view. `n` creates an
+    agent with its own sandbox (labels record the agent, task, and repo; an
+    auto-stop timer that Boat resets while it works). Harbor wakes the sandbox
+    when something needs it up. Closing an agent deletes its sandbox, after
+    naming any unpushed changes. Tabs: Results, Artifacts, Logs, Shell.
+    Verify: pilot tests, plus a live run (create, labels, sleep, wake, delete).
+17. **Snapshots (deferred).** See below.
 
 ## Deferred: snapshots
 

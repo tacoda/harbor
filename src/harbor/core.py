@@ -7,7 +7,7 @@ a vendor model.
 import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 # owner/name only: the value goes into a shell script.
@@ -62,6 +62,7 @@ class Box:
     issue: str | None = None  # why it needs a person: an error, degraded health, failed setup
     cost: float | None = None  # dollars this month, when the backend reports it
     stops_at: datetime | None = None  # when it stops by itself, when it will
+    labels: dict[str, str] = field(default_factory=dict)  # what Harbor recorded about its agent
 
 
 @dataclass(frozen=True)
@@ -111,13 +112,12 @@ class Artifact:
 
 @dataclass(frozen=True)
 class Order:
-    """Start an agent: this task, on this repo, in this boat, with this provider and model."""
+    """Start an agent: this task, on this repo, with this provider and model."""
 
     prompt: str
     provider: str
     model: str = ""
     repo: str = ""
-    boat: str = ""  # the boat (sandbox) id or name; start_agent needs one
 
     @property
     def folder(self) -> str:

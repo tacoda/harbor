@@ -1,4 +1,4 @@
-"""What the screens show: picks (a sandbox, or an agent in one) and their labels."""
+"""What the screens show: a pick (a sandbox and its agent) and its labels."""
 
 from dataclasses import dataclass
 
@@ -14,7 +14,7 @@ STATE_STYLE = {"ready": "green", "idle": "green", "running": "cyan", "error": "r
 
 @dataclass(frozen=True)
 class Pick:
-    """A sandbox, or one agent in it."""
+    """A sandbox and its agent (None when it has none yet)."""
 
     box: Box
     agent: Agent | None = None
@@ -25,8 +25,8 @@ class Pick:
 
     @property
     def shell(self) -> bool:
-        """A sandbox row (not an agent) that is up, so `ssh` can reach it."""
-        return self.agent is None and self.box.live
+        """The sandbox is up, so `ssh` can reach it."""
+        return self.box.live
 
 
 def box_label(box: Box) -> Text:
@@ -38,15 +38,6 @@ def agent_label(agent: Agent) -> Text:
     dot = ("● ", "cyan") if agent.running else ("○ ", "dim")
     preview = agent.preview or "(no prompt yet)"
     return Text.assemble(dot, (agent.harness or "agent", "bold"), "  ", (preview, "dim"))
-
-
-def picks(fleet) -> list[Pick]:
-    """Every sandbox, each followed by its agents. `fleet` is [(box, [agent])]."""
-    found = []
-    for box, agents in fleet:
-        found.append(Pick(box))
-        found += [Pick(box, agent) for agent in agents]
-    return found
 
 
 def search_text(pick: Pick) -> str:

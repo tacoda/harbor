@@ -1,8 +1,8 @@
 """Turn command-line flags and TOML order files into Orders.
 
 Every input becomes a plain dict (a spec) first. Flags are defaults, and each
-`[[order]]` in a file overrides them. Every order names a boat and a provider;
-there are no defaults. Boat checks the provider before anything runs.
+`[[order]]` in a file overrides them. Every order names a provider; there is no
+default. Boat checks the provider before anything runs.
 """
 
 import tomllib
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from harbor.core import Order, parse_repo
 
-KEYS = {"prompt", "prompt_file", "repo", "boat", "provider", "model"}
+KEYS = {"prompt", "prompt_file", "repo", "provider", "model"}
 
 
 def resolve(path: str, base: Path) -> Path:
@@ -43,7 +43,7 @@ def build(spec: dict, base: Path) -> Order:
     """Check one spec. Fails before any agent starts."""
     check_keys(spec)
     return Order(prompt=spec_prompt(spec, base).strip(), provider=required(spec, "provider"),
-                 boat=required(spec, "boat"), model=spec.get("model", ""),
+                 model=spec.get("model", ""),
                  repo=parse_repo(spec["repo"]) if spec.get("repo") else "")
 
 
@@ -64,7 +64,7 @@ def read_prompt(text: str | None, prompt_file: str | None, stdin) -> str:
 
 def from_args(args, stdin) -> list[Order]:
     flags = {"prompt": read_prompt(args.prompt, args.prompt_file, stdin), "repo": args.repo,
-             "boat": args.boat, "provider": args.provider, "model": args.model}
+             "provider": args.provider, "model": args.model}
     defaults = {key: value for key, value in flags.items() if value}
     if args.orders:
         return load_orders(Path(args.orders), defaults)

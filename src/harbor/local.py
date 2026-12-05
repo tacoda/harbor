@@ -5,7 +5,6 @@ box and pins the host key the backend reports, so the first connection is
 checked too.
 """
 
-import json
 import os
 import shlex
 import subprocess
@@ -96,24 +95,3 @@ def ssh_command(target: SshTarget, key: str, pinned: bool,
     return ["ssh", "-i", str(Path(key).expanduser()), "-p", str(target.port),
             "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={known_hosts}",
             "-o", f"StrictHostKeyChecking={checking}", f"{target.user}@{target.host}"]
-
-
-HIDDEN = Path("~/.config/harbor/hidden.json").expanduser()
-
-
-class Hidden:
-    """Agent ids removed from Harbor's screens. Boat still has them."""
-
-    def __init__(self, path: Path = HIDDEN):
-        self.path = path
-        self.ids: set[str] = set(json.loads(path.read_text())) if path.exists() else set()
-
-    def __contains__(self, agent_id: str) -> bool:
-        return agent_id in self.ids
-
-    def toggle(self, agent_id: str) -> bool:
-        """Hide the agent, or show it again. True when it is now hidden."""
-        self.ids ^= {agent_id}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(sorted(self.ids)))
-        return agent_id in self.ids

@@ -4,6 +4,7 @@ Everything here turns Boat's SDK models into Harbor's small types (Box, Agent,
 Line), so the app and its tests never touch the SDK.
 """
 
+import re
 import shlex
 import time
 from datetime import UTC, datetime
@@ -81,12 +82,39 @@ def issue(s: Sandbox) -> str | None:
     return next((text for found, text in problems if found), None)
 
 
+AGENT_LABEL = "harbor/agent"  # the agent's conversation id, once it has started
+
+
+def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
+    """What a sandbox remembers about its agent, so a stopped one still shows its task."""
+    labels = {"harbor/harness": order.provider, "harbor/model": order.model,
+              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200]}
+    if agent_id:
+        labels[AGENT_LABEL] = agent_id
+    return {key: value for key, value in labels.items() if value}
+
+
+def agent_from_labels(labels: dict[str, str]) -> Agent | None:
+    if AGENT_LABEL not in labels:
+        return None
+    return Agent(labels[AGENT_LABEL], labels.get("harbor/harness"),
+                 labels.get("harbor/model") or None, running=False,
+                 preview=labels.get("harbor/task", ""))
+
+
+def sandbox_name(prompt: str) -> str:
+    """`agent-fix-the-flaky-test`: the first words of the task."""
+    words = re.findall(r"[a-z0-9]+", prompt.lower())[:6]
+    return "-".join(["agent", *words])[:60]
+
+
 def to_box(s: Sandbox) -> Box:
     details = (("sandbox", s.name), ("id", s.id), ("state", s.state), ("type", s.type),
                ("environment", s.environment), ("auto-stop", s.archive_after),
                ("desktop", s.desktop_available), ("error", s.error))
     return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details,
-               issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after)
+               issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after,
+               labels=dict(s.labels or {}))
 
 
 def to_agent(c: Conversation) -> Agent:
@@ -151,9 +179,6 @@ class Boat:
 
     def boxes(self) -> list[Box]:
         return [to_box(s) for s in self.api.sandboxes().sandboxes]
-
-    def create(self, name: str) -> None:
-        self.api.create(create_sandbox_request=CreateSandboxRequest(name=name))
 
     def stop(self, sandbox_id: str) -> None:
         self.api.stop(sandbox_id)
@@ -224,35 +249,39 @@ class Boat:
             provider=order.provider, model=order.model or None, prompt=order.task(), new=True)
         return self.api.prompt(sandbox_id, request).prompt_run.conversation_id
 
-    def start_agent(self, order: Order) -> tuple[str, str | None]:
-        """Start an agent: this task, on this repo, in this boat, with this provider and model.
+    def start_agent(self, order: Order, auto_stop_seconds: int | None = None) -> tuple[str, str]:
+        """A new agent with its own new sandbox: this task, repo, provider, and model.
 
-        Starts the boat if it is stopped, sets the git identity, and clones the repo.
-        Blocks until the agent starts. Returns the boat id and the agent's id.
+        Creates the sandbox (with the auto-stop timer, which Boat resets while the agent
+        works), sets the git identity, clones the repo, starts the agent, and records the
+        agent's details in the sandbox's labels. Returns the sandbox id and the agent id.
         """
-        if not order.boat:
-            raise ValueError("An agent needs a boat. Create one first.")
-        sandbox_id = self._ready(order)
-        return sandbox_id, self.new_agent(sandbox_id, order)
+        request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
+                                       ttl_seconds=auto_stop_seconds)
+        sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
+        self._wait_live(sandbox_id)
+        if script := order.prepare_command(self.identity):
+            self._run_setup(sandbox_id, script)
+        agent_id = self.new_agent(sandbox_id, order)
+        labels = agent_labels(order, agent_id)
+        self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
+        return sandbox_id, agent_id
 
-    def find(self, ref: str) -> Sandbox:
-        """A sandbox by id (`bx_...`) or by exact name."""
-        if ref.startswith("bx_"):
-            return self.api.get(ref).sandbox
-        matches = [s for s in self.api.sandboxes(name=ref).sandboxes if s.name == ref]
-        if len(matches) != 1:
-            raise ValueError(f"{len(matches)} sandboxes are named {ref!r}. Use the id.")
-        return matches[0]
+    def agent_of(self, box: Box) -> Agent | None:
+        """The sandbox's agent: its live conversation when it's up, else what its labels say."""
+        if box.live:
+            agents = self.agents(box.id)  # most recently prompted first
+            mine = box.labels.get(AGENT_LABEL)
+            found = next((a for a in agents if a.id == mine), agents[0] if agents else None)
+            if found:
+                return found
+        return agent_from_labels(box.labels)
 
-    def _ready(self, order: Order) -> str:
-        sandbox = self.find(order.boat)
-        if sandbox.state not in LIVE:
-            self.api.resume(sandbox.id)
-        self._wait_live(sandbox.id)
-        script = order.prepare_command(self.identity)
-        if script:
-            self._run_setup(sandbox.id, script)
-        return sandbox.id
+    def wake(self, sandbox_id: str) -> None:
+        """Start the sandbox if it's stopped, and wait until it's up."""
+        if self.api.get(sandbox_id).sandbox.state not in LIVE:
+            self.api.resume(sandbox_id)
+        self._wait_live(sandbox_id)
 
     def _wait_live(self, sandbox_id: str) -> None:
         deadline = time.monotonic() + READY_TIMEOUT_SECONDS

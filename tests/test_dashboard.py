@@ -1,43 +1,46 @@
 from datetime import UTC, datetime, timedelta
 
 from harbor.core import Agent, Box, Result
-from harbor.dashboard import badges, metrics, result_rows
-from harbor.view import picks
+from harbor.dashboard import agent_row, metrics, result_rows, status
+from harbor.view import Pick
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
+UP = Box("b1", "agent-fix", "ready", live=True, labels={"harbor/repo": "tacoda/harbor"})
+ASLEEP = Box("b2", "agent-docs", "archived", live=False, cost=0.25)
 
 
-def agent(running, id_="a1", reply=""):
+def agent(running, reply=""):
     results = (Result(reply, NOW),) if reply else ()
-    return Agent(id_, "codex", None, running=running, preview="fix", results=results)
+    return Agent("a1", "codex", None, running=running, preview="Fix the test", results=results)
 
 
-def test_metrics_count_up_running_waiting_and_cost():
-    items = picks([(Box("b1", "web", "running", live=True, cost=1.5),
-                    [agent(True), agent(False, "a2")]),
-                   (Box("b2", "old", "archived", live=False, cost=0.25), [])])
-    assert metrics(items) == [("sandboxes up", "1 / 2"), ("agents running", "1"),
-                              ("waiting on you", "1"), ("cost this month", "$1.75")]
+def test_metrics_count_working_waiting_up_and_cost():
+    fleet = [Pick(Box("b1", "x", "running", live=True, cost=1.5), agent(True)),
+             Pick(ASLEEP, agent(False)), Pick(Box("b3", "y", "archived", live=False))]
+    assert metrics(fleet) == [("agents working", "1"), ("waiting on you", "1"),
+                              ("sandboxes up", "1 / 3"), ("cost this month", "$1.75")]
 
 
-def test_badges_put_problems_first_and_say_what_waits():
-    box = Box("b1", "web", "running", live=True, issue="degraded: firewall",
-              stops_at=NOW + timedelta(minutes=5))
-    text = badges(box, [agent(True), agent(False, "a2", "Ship it?"), agent(False, "a3", "Done.")],
-                  NOW).plain
-    assert text == "▲ degraded: firewall  ◷ stops soon  ● 1 running  ? 1 asks  ○ 1 waiting"
+def test_status_says_the_most_urgent_thing():
+    broken = Box("b1", "x", "error", live=False, issue="error: boom")
+    soon = Box("b1", "x", "idle", live=True, stops_at=NOW + timedelta(minutes=5))
+    assert status(Pick(broken, agent(True)), NOW).plain == "▲ error: boom"
+    assert status(Pick(UP, agent(True)), NOW).plain == "● working"
+    assert status(Pick(UP, agent(False, "Ship it?")), NOW).plain == "? asks"
+    assert status(Pick(soon, agent(False, "Done.")), NOW).plain == "○ waiting  ◷ sleeps soon"
+    assert status(Pick(ASLEEP, agent(False)), NOW).plain == "○ waiting, asleep"
+    assert status(Pick(ASLEEP, agent(False, "Ship it?")), NOW).plain == "? asks, asleep"
+    assert status(Pick(ASLEEP), NOW).plain == "■ archived, no agent"
 
 
-def test_an_idle_sandbox_says_it_still_bills_and_a_stopped_one_says_nothing():
-    assert badges(Box("b1", "web", "idle", live=True), [], NOW).plain == "$ idle, still billing"
-    assert badges(Box("b2", "old", "archived", live=False), [], NOW).plain == ""
+def test_an_agent_row_shows_status_harness_task_and_repo():
+    assert agent_row(Pick(UP, agent(True)), NOW).plain == (
+        "● working  codex  Fix the test  tacoda/harbor")
 
 
-def test_result_rows_are_newest_first_across_agents():
-    box = Box("b1", "web", "idle", live=True)
-    old = Agent("a1", "codex", None, False, results=(Result("first", NOW),))
-    new = Agent("a2", "claude", None, False,
-                results=(Result("second", NOW + timedelta(minutes=1)),))
-    rows = result_rows(box, [old, new])
-    assert [text for _, _, text in rows] == ["second", "first"]
-    assert rows[0][0].plain == "12:01  claude  second"
+def test_result_rows_are_newest_first():
+    many = Agent("a1", "codex", None, False, results=(
+        Result("first", NOW), Result("second", NOW + timedelta(minutes=1))))
+    rows = result_rows(Pick(UP, many))
+    assert [text for _, text in rows] == ["second", "first"]
+    assert rows[0][0].plain == "12:01  second"

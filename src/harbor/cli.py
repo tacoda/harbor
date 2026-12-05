@@ -16,8 +16,8 @@ from harbor.orders import from_args
 MAX_PARALLEL = 8
 
 EXAMPLES = """examples:
-  harbor agent --boat web --repo tacoda/harbor --provider codex --model gpt-5 "fix the test"
-  gh issue view 42 | harbor agent --boat web --repo tacoda/harbor --provider claude -
+  harbor agent --repo tacoda/harbor --provider codex --model gpt-5 "fix the test"
+  gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
   harbor agent --orders sprint.toml --provider codex
 """
 
@@ -28,11 +28,10 @@ def parser() -> argparse.ArgumentParser:
         epilog="Config: ~/.config/harbor/config.toml (optional). "
                "The Boat API key comes from BOAT_API_KEY.")
     sub = root.add_subparsers(dest="command")
-    a = sub.add_parser("agent", help="start agents on boats without the TUI",
+    a = sub.add_parser("agent", help="start agents, each with its own sandbox, without the TUI",
                        epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("prompt", nargs="?", help='the task, or "-" to read it from stdin')
     a.add_argument("--prompt-file", metavar="PATH", help="read the task from a file")
-    a.add_argument("--boat", help="required: the boat (sandbox) id or name to run on")
     a.add_argument("--repo", help="owner/name or GitHub URL, cloned to ~/name")
     a.add_argument("--provider", help="required harness: claude, codex, pi, opencode, ...")
     a.add_argument("--model", help="model id (default: the harness default)")
@@ -45,9 +44,9 @@ def label(order: Order) -> str:
     return order.repo or order.prompt.splitlines()[0][:40]
 
 
-def attempt(boat: Boat, order: Order) -> tuple[bool, str]:
+def attempt(boat: Boat, order: Order, auto_stop: int | None) -> tuple[bool, str]:
     try:
-        boat_id, agent_id = boat.start_agent(order)
+        boat_id, agent_id = boat.start_agent(order, auto_stop)
         return True, f"ok    {boat_id}  agent {agent_id}  {label(order)}"
     except Exception as error:  # noqa: BLE001 - one failed order must not stop the others
         return False, f"FAIL  {label(order)}: {error_text(error)}"
@@ -60,7 +59,7 @@ class Streams:
     stdin: TextIO = field(default_factory=lambda: sys.stdin)
 
 
-def start_agents(args, connect, io: Streams | None = None) -> int:
+def start_agents(args, connect, io: Streams | None = None, auto_stop: int | None = None) -> int:
     """Read every order, let Boat check each one, then run them in parallel."""
     io = io or Streams()
     try:
@@ -73,7 +72,7 @@ def start_agents(args, connect, io: Streams | None = None) -> int:
         return 2
     print(f"Starting {len(orders)} agent(s)…", file=io.err)
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(orders))) as pool:
-        results = list(pool.map(lambda order: attempt(boat, order), orders))
+        results = list(pool.map(lambda order: attempt(boat, order, auto_stop), orders))
     for _, line in results:
         print(line, file=io.out)
     return 0 if all(ok for ok, _ in results) else 1
@@ -86,7 +85,7 @@ def main(argv: list[str] | None = None) -> None:
     except (ValueError, OSError) as error:
         sys.exit(f"harbor: {error}")
     if args.command == "agent":
-        sys.exit(start_agents(args, settings.connect))
+        sys.exit(start_agents(args, settings.connect, auto_stop=settings.auto_stop_seconds))
     try:
         boat = settings.connect()
     except ValueError as error:

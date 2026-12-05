@@ -1,7 +1,8 @@
-"""Home: a global view of what is going on. Four numbers, then one line per sandbox.
+"""Home: every agent at a glance. Four numbers, then one line per agent.
 
-Home only shows. Every operation happens in a sandbox's view (Enter opens it).
-The rules are plain functions, so they are easy to test.
+Each agent has exactly one sandbox, so a line is both. Home only shows; Enter
+opens an agent's view, where the work happens. The rules are plain functions,
+so they are easy to test.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -14,26 +15,25 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from harbor.core import Box
-from harbor.view import Pick, agent_label, box_label, picks
+from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
 SCROLLBAR = 2
 
 
-def waiting(items: list[Pick]) -> list[Pick]:
-    """Agents that finished on a box that is still up: they wait for a person."""
-    return [p for p in items if p.agent and not p.agent.running and p.box.live]
+def waiting(fleet: list[Pick]) -> list[Pick]:
+    """Agents whose turn is over: they wait for a person."""
+    return [p for p in fleet if p.agent and not p.agent.running]
 
 
-def metrics(items: list[Pick]) -> list[tuple[str, str]]:
-    boxes = [p.box for p in items if not p.agent]
-    costs = [b.cost for b in boxes if b.cost is not None]
-    running = sum(1 for p in items if p.agent and p.agent.running)
+def metrics(fleet: list[Pick]) -> list[tuple[str, str]]:
+    costs = [p.box.cost for p in fleet if p.box.cost is not None]
+    working = sum(1 for p in fleet if p.agent and p.agent.running)
     return [
-        ("sandboxes up", f"{sum(b.live for b in boxes)} / {len(boxes)}"),
-        ("agents running", str(running)),
-        ("waiting on you", str(len(waiting(items)))),
+        ("agents working", str(working)),
+        ("waiting on you", str(len(waiting(fleet)))),
+        ("sandboxes up", f"{sum(p.box.live for p in fleet)} / {len(fleet)}"),
         ("cost this month", f"${sum(costs):.2f}" if costs else "n/a"),
     ]
 
@@ -42,32 +42,31 @@ def stops_soon(box: Box, now: datetime) -> bool:
     return box.stops_at is not None and box.stops_at - now < STOP_WARNING
 
 
-def count(mark: str, number: int, word: str, style: str) -> Text | None:
-    return Text(f"{mark} {number} {word}", style) if number else None
+def status(pick: Pick, now: datetime) -> Text:
+    """What one agent is doing, most urgent first."""
+    box, agent = pick.box, pick.agent
+    if box.issue:
+        return Text(f"▲ {box.issue}", "red")
+    if not agent:
+        return Text(f"■ {box.state}, no agent", "dim")
+    if agent.running:
+        return Text("● working", "cyan")
+    when = "  ◷ sleeps soon" if stops_soon(box, now) else ""
+    if not box.live:
+        when = ", asleep"
+    if agent.asks:
+        return Text(f"? asks{when}", "yellow")
+    return Text(f"○ waiting{when}", "dim")
 
 
-def problem(box: Box) -> Text | None:
-    return Text(f"▲ {box.issue}", "red") if box.issue else None
-
-
-def stopping(box: Box, running: int, now: datetime) -> Text | None:
-    """Only worth saying while an agent works: the stop would cut it off."""
-    return Text("◷ stops soon", "yellow") if running and stops_soon(box, now) else None
-
-
-def idle(box: Box, running: int) -> Text | None:
-    return Text("$ idle, still billing", "yellow") if box.live and not running else None
-
-
-def badges(box: Box, agents: list, now: datetime) -> Text:
-    """What needs a look on one sandbox, most urgent first."""
-    running = sum(a.running for a in agents)
-    done = [a for a in agents if not a.running] if box.live else []
-    asks = sum(a.asks for a in done)
-    found = [problem(box), stopping(box, running, now), count("●", running, "running", "cyan"),
-             count("?", asks, "asks", "yellow"), count("○", len(done) - asks, "waiting", "dim"),
-             idle(box, running)]
-    return Text("  ").join(text for text in found if text)
+def agent_row(pick: Pick, now: datetime) -> Text:
+    """`● working  codex  Fix the flaky test  tacoda/harbor`"""
+    agent, labels = pick.agent, pick.box.labels
+    harness = (agent.harness if agent else None) or "-"
+    task = (agent.preview if agent else "") or labels.get("harbor/task") or pick.box.name
+    repo = labels.get("harbor/repo", "")
+    return Text.assemble(status(pick, now), "  ", (harness, "bold"), "  ", task,
+                         (f"  {repo}" if repo else "", "dim"))
 
 
 def one_line(text: Text, width: int) -> Text:
@@ -78,27 +77,12 @@ def one_line(text: Text, width: int) -> Text:
     return text
 
 
-def agent_rows(box: Box, agents: list, marks: dict) -> list[tuple[Text, Pick]]:
-    """The sandbox's own row, then one row per agent."""
-    rows = [(box_label(box), Pick(box))]
-    for agent in agents:
-        pick = Pick(box, agent)
-        mark = Text(f"  {marks[pick.key]}", "cyan") if pick.key in marks else Text()
-        rows.append((Text("    ") + agent_label(agent) + mark, pick))
-    return rows
-
-
-def result_rows(box: Box, agents: list) -> list[tuple[Text, Pick, str]]:
-    """Every reply the sandbox's agents wrote, newest first: (row, its agent, the reply)."""
-    found = [(result, Pick(box, agent)) for agent in agents for result in agent.results]
-    found.sort(key=lambda pair: pair[0].at.timestamp() if pair[0].at else 0, reverse=True)
-    rows = []
-    for result, pick in found[:RESULT_LIMIT]:
-        when = f"{result.at:%H:%M}  " if result.at else ""
-        head = Text.assemble((when, "dim"), (pick.agent.harness or "agent", "bold"), "  ",
-                             result.text.strip())
-        rows.append((head, pick, result.text))
-    return rows
+def result_rows(pick: Pick) -> list[tuple[Text, str]]:
+    """Every reply the agent wrote, newest first: (row, the whole reply)."""
+    results = sorted(pick.agent.results if pick.agent else (),
+                     key=lambda r: r.at.timestamp() if r.at else 0, reverse=True)
+    return [(Text.assemble((f"{r.at:%H:%M}  " if r.at else "", "dim"), r.text.strip()), r.text)
+            for r in results[:RESULT_LIMIT]]
 
 
 def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = None) -> None:
@@ -113,52 +97,44 @@ def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = Non
 
 class Dashboard(Vertical):
     class Opened(Message):
-        """Enter on a sandbox: open its view."""
+        """Enter on an agent: open its view."""
 
-        def __init__(self, box: Box):
+        def __init__(self, pick: Pick):
             super().__init__()
-            self.box = box
+            self.pick = pick
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.boxes: list[Box] = []
+        self.fleet: list[Pick] = []
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
             for index in range(4):
                 yield Static(classes="metric", id=f"metric-{index}")
-        yield OptionList(id="sandboxes")
+        yield OptionList(id="agents")
 
     def on_mount(self) -> None:
-        self.query_one("#sandboxes").border_title = "Sandboxes · Enter opens one"
+        self.query_one("#agents").border_title = "Agents · Enter opens one · n starts one"
 
-    def show(self, fleet, now: datetime | None = None) -> None:
-        for index, (label, value) in enumerate(metrics(picks(fleet))):
+    def show(self, fleet: list[Pick], now: datetime | None = None) -> None:
+        for index, (label, value) in enumerate(metrics(fleet)):
             card = Text.assemble((value, "bold"), "\n", (label, "dim"))
             self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
-        panel = self.query_one("#sandboxes", OptionList)
+        panel = self.query_one("#agents", OptionList)
         keep = self.key_at(panel.highlighted)
-        self.boxes = [box for box, _ in fleet]
-        rows = [box_label(box) + Text("   ") + badges(box, agents, now) for box, agents in fleet]
-        ids = [box.id for box in self.boxes]
-        fill(panel, rows, "No sandboxes. Press n to create one.",
+        self.fleet = fleet
+        ids = [p.box.id for p in fleet]
+        fill(panel, [agent_row(p, now) for p in fleet], "No agents. Press n to start one.",
              ids.index(keep) if keep in ids else 0)
 
     def key_at(self, index: int | None) -> str | None:
-        return self.boxes[index].id if index is not None and index < len(self.boxes) else None
+        return self.fleet[index].box.id if index is not None and index < len(self.fleet) else None
 
     def copy_text(self) -> str:
-        return self.key_at(self.query_one("#sandboxes", OptionList).highlighted) or ""
-
-    def highlight(self, box_id: str) -> None:
-        panel = self.query_one("#sandboxes", OptionList)
-        ids = [box.id for box in self.boxes]
-        if box_id in ids:
-            panel.highlighted = ids.index(box_id)
-        panel.focus()
+        return self.key_at(self.query_one("#agents", OptionList).highlighted) or ""
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        if event.option_index < len(self.boxes):
-            self.post_message(self.Opened(self.boxes[event.option_index]))
+        if event.option_index < len(self.fleet):
+            self.post_message(self.Opened(self.fleet[event.option_index]))

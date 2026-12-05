@@ -1,8 +1,8 @@
-"""The artifacts pane: what agents made on a sandbox, in a list with a viewer.
+"""The artifacts pane: what the agent made on its sandbox, in a list with a viewer.
 
-Artifacts are repo diffs, changed files, recent images, each agent's
-conversation, and the commands Boat ran. A terminal can't draw an image, so
-Enter on one downloads it and opens it on this machine. F5 lists again.
+Artifacts are repo diffs, changed files, and recent images. A terminal can't
+draw an image, so Enter on one downloads it and opens it on this machine. F5
+lists again.
 """
 
 import tempfile
@@ -20,7 +20,6 @@ from textual.widgets.option_list import Option
 
 from harbor.boat import Boat
 from harbor.core import Agent, Artifact, Box, error_text
-from harbor.view import render_line
 
 STYLES = (("###", "bold magenta"), ("diff --git", "bold"), ("+++", "bold"), ("---", "bold"),
           ("@@", "cyan"), ("+", "green"), ("-", "red"))
@@ -32,12 +31,6 @@ IMAGE_NOTE = "An image. Press Enter to open it on this machine."
 def diff_line(line: str) -> Text:
     style = next((style for start, style in STYLES if line.startswith(start)), "")
     return Text(line, style=style)
-
-
-def logs(agents: list[Agent]) -> list[Artifact]:
-    """Each agent's conversation, then the commands Boat ran."""
-    talks = [Artifact("conversation", f"{a.harness or 'agent'}: {a.preview}", a.id) for a in agents]
-    return talks + [Artifact("commands", "commands Boat ran")]
 
 
 def label(artifact: Artifact) -> Text:
@@ -60,14 +53,18 @@ class ArtifactsPane(Horizontal):
         self.box, self.boat, self.agents = box, boat, agents
         self.items: list[Artifact] = []
         self.shown = ""  # the plain text of what the viewer shows, for copying
+        self.loaded = False
         self.border_subtitle = "Enter opens an image · F5 refresh"
 
     def compose(self) -> ComposeResult:
         yield OptionList()
         yield RichLog(wrap=False)
 
-    def on_mount(self) -> None:
-        self.action_refresh_list()
+    def load(self) -> None:
+        """List the artifacts the first time they're shown. F5 lists them again."""
+        if not self.loaded:
+            self.loaded = True
+            self.action_refresh_list()
 
     def focus_list(self) -> None:
         self.query_one(OptionList).focus()
@@ -75,11 +72,12 @@ class ArtifactsPane(Horizontal):
     @work(thread=True, exclusive=True, group="list")
     def action_refresh_list(self) -> None:
         try:
+            self.boat.wake(self.box.id)  # diffs and files need the sandbox up
             found = self.boat.artifacts(self.box.id)
         except Exception as error:  # noqa: BLE001 - shown, not raised
             self.app.call_from_thread(self.app.notify, error_text(error), severity="error")
             found = []
-        self.app.call_from_thread(self.show_list, found + logs(self.agents))
+        self.app.call_from_thread(self.show_list, found)
 
     def show_list(self, items: list[Artifact]) -> None:
         self.items = items
@@ -108,8 +106,7 @@ class ArtifactsPane(Horizontal):
 
     def render_artifact(self, item: Artifact) -> tuple[str, list]:
         """The artifact's plain text (for copying) and what the viewer shows. In a worker."""
-        loaders = {"diff": self._diff, "file": self._file, "conversation": self._conversation,
-                   "commands": self._commands}
+        loaders = {"diff": self._diff, "file": self._file}
         return loaders.get(item.kind, self._image)(item)
 
     def _diff(self, item: Artifact) -> tuple[str, list]:
@@ -119,14 +116,6 @@ class ArtifactsPane(Horizontal):
     def _file(self, item: Artifact) -> tuple[str, list]:
         text = self.boat.read_text(self.box.id, item.ref)
         return text, [Syntax(text, Syntax.guess_lexer(item.ref, text), line_numbers=True)]
-
-    def _conversation(self, item: Artifact) -> tuple[str, list]:
-        lines = [render_line(line) for line in self.boat.events(self.box.id, item.ref)]
-        return "\n".join(line.plain for line in lines), lines
-
-    def _commands(self, item: Artifact) -> tuple[str, list]:
-        text = self.boat.commands(self.box.id)
-        return text, [Text(text or "No commands yet.")]
 
     def _image(self, item: Artifact) -> tuple[str, list]:
         return item.ref, [Text(IMAGE_NOTE, "yellow")]

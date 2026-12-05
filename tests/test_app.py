@@ -1,7 +1,5 @@
-import tempfile
 from datetime import UTC, datetime
 from inspect import iscoroutinefunction
-from pathlib import Path
 
 from textual.widgets import RichLog, Select, Static
 
@@ -9,7 +7,6 @@ from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Agent, Artifact, Box, Line, Order, Result, SshTarget
-from harbor.local import Hidden
 from harbor.message_bar import MessageBar
 
 BOX = "bx_23456789"
@@ -18,6 +15,8 @@ AGENT = "c0a8f6c2-0000-4000-8000-000000000001"
 RUNNING = Agent(AGENT, "codex", None, running=True, preview="fix tests", prompts=1)
 IDLE = Agent(AGENT, "codex", None, running=False, preview="fix tests", prompts=1)
 BASH = ["bash", "--norc", "--noprofile", "-i"]
+LABELS = {"harbor/agent": AGENT, "harbor/harness": "codex", "harbor/task": "fix tests",
+          "harbor/repo": "tacoda/harbor"}
 
 
 class FakeBoat:
@@ -35,10 +34,15 @@ class FakeBoat:
         return record
 
     def boxes(self):
-        return [Box(BOX, "web", "ready", live=True), Box(OFF, "old", "archived", live=False)]
+        return [Box(BOX, "agent-fix-tests", "ready", live=True, labels=LABELS),
+                Box(OFF, "agent-docs", "archived", live=False,
+                    labels={**LABELS, "harbor/agent": "c2", "harbor/task": "write docs"})]
 
-    def agents(self, box_id):
-        return [self.agent]
+    def agent_of(self, box):
+        if box.live:
+            return self.agent
+        return Agent(box.labels["harbor/agent"], "codex", None, running=False,
+                     preview=box.labels["harbor/task"])
 
     def results(self, box_id, agent_id):
         return [Result("Should I also update the docs?", datetime(2026, 12, 4, 12, 5, tzinfo=UTC)),
@@ -67,8 +71,7 @@ class FakeBoat:
 
 async def run(steps, inspect=lambda app: None, boat=None, repos=None):
     boat = boat or FakeBoat()
-    hidden = Hidden(Path(tempfile.mkdtemp()) / "hidden.json")
-    app = Harbor(boat, Settings(), poll_seconds=999, hidden=hidden)
+    app = Harbor(boat, Settings(auto_stop_minutes=30), poll_seconds=999)
     app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
     async with app.run_test(size=(120, 36)) as pilot:
         await app.workers.wait_for_complete()
@@ -88,19 +91,17 @@ async def run(steps, inspect=lambda app: None, boat=None, repos=None):
         return boat, inspect(app)
 
 
-async def into_web(app, pilot):
-    """Open the web sandbox's view from Home."""
-    app.query_one("#sandboxes").highlighted = 0
-    app.query_one("#sandboxes").focus()
-    await pilot.press("enter")
-    await pilot.pause()
+def open_row(index):
+    """Open the agent on this Home row: 0 is up, 1 is asleep."""
+    async def step(app, pilot):
+        app.query_one("#agents").highlighted = index
+        app.query_one("#agents").focus()
+        await pilot.press("enter")
+        await pilot.pause()
+    return step
 
 
-async def into_agent(app, pilot):
-    """From Home, open the web sandbox's agent."""
-    await into_web(app, pilot)
-    await pilot.press("enter")
-    await pilot.pause()
+into_agent, into_sleeper = open_row(0), open_row(1)
 
 
 def choose(field, value):
@@ -110,11 +111,8 @@ def choose(field, value):
 
 
 def acted(boat):
-    return boat.calls
-
-
-def by_id(calls):
-    return [tuple(a.id if isinstance(a, Agent) else a for a in call) for call in calls]
+    """What changed on Boat, leaving out the wakes that come before it."""
+    return [call for call in boat.calls if call[0] != "wake"]
 
 
 def screen_name(app):
@@ -126,99 +124,139 @@ def rows(app, selector):
     return [str(panel.get_option_at_index(i).prompt) for i in range(panel.option_count)]
 
 
+def footer(app):
+    return {key for key, b in app.active_bindings.items() if b.binding.show and b.enabled}
+
+
 # Home
 
 
-async def test_home_shows_numbers_and_one_line_per_sandbox():
+async def test_home_lists_every_agent_with_what_it_is_doing():
     _, (cards, lines) = await run([], boat=FakeBoat(IDLE), inspect=lambda app: (
         [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(4)],
-        rows(app, "#sandboxes")))
-    assert cards == ["1 / 2", "0", "1", "n/a"]
-    assert lines[0].startswith("■ web  ready   ? 1 asks  $ idle, still billing")
-    assert lines[1].startswith("■ old  archived")
+        rows(app, "#agents")))
+    assert cards == ["0", "2", "1 / 2", "n/a"]
+    assert lines[0].startswith("? asks  codex  fix tests  tacoda/harbor")
+    assert lines[1].startswith("? asks, asleep  codex  write docs")
 
 
-async def test_home_only_shows_so_sandbox_keys_do_nothing_there():
-    boat, _ = await run(["s", "r", "x", "a", "c"])
-    assert acted(boat) == []
-
-
-async def test_new_sandbox_from_home_and_escape_cancels():
-    boat, _ = await run(["n", tuple("api"), "enter", "n", tuple("x"), "escape"])
-    assert acted(boat) == [("create", "api")]
-
-
-async def test_a_long_badge_line_stays_on_one_line():
-    class Broken(FakeBoat):
-        def boxes(self):
-            return [Box(BOX, "web", "error", live=False, issue="error: " + "boom " * 60)]
-    _, (lines, width) = await run([], boat=Broken(), inspect=lambda app: (
-        rows(app, "#sandboxes"), app.query_one("#sandboxes").content_region.width))
-    assert lines[0].endswith("…") and len(lines[0]) <= width
-
-
-# Sandbox view
-
-
-async def test_enter_opens_the_sandbox_and_keys_act_on_it():
-    boat, name = await run([into_web, "r", "s", "f"], inspect=screen_name)
-    assert name == "SandboxScreen"
-    assert acted(boat) == [("stop", BOX), ("fork", BOX)]  # r: it's running already
-
-
-async def into_old(app, pilot):
-    app.open_sandbox(OFF)
-    await pilot.pause()
-
-
-async def test_a_stopped_sandbox_starts_with_r_and_has_no_stop_or_shell():
-    boat, _ = await run([into_old, "s", "c", "r"])
-    assert acted(boat) == [("resume", OFF)]
-
-
-async def test_each_screen_shows_only_its_own_keys():
-    def footer(app):
-        return sorted(key for key, b in app.active_bindings.items() if b.binding.show and b.enabled)
-    _, home = await run([], inspect=footer)
-    _, box = await run([into_web], inspect=footer)
-    _, agent = await run([into_agent], inspect=footer)
-    assert {"r", "s", "x", "a", "y"}.isdisjoint(home)
-    assert {"s", "a", "c", "x"} <= set(box) and "r" not in box  # running: no Start
-    assert {"s", "t", "x", "p"} <= set(agent) and not {"y", "d", "r"} & set(agent)
-
-
-async def test_escape_goes_back_home():
-    _, name = await run([into_web, "escape"], inspect=screen_name)
-    assert name == "Screen"
-
-
-async def test_delete_needs_the_exact_id_and_returns_home():
-    boat, name = await run([into_web, "x", tuple("nope"), "enter", "x", tuple(BOX), "enter"],
-                           inspect=screen_name)
-    assert acted(boat) == [("delete", BOX)] and name == "Screen"
-
-
-TO_PROMPT = ["tab", "tab", "tab"]  # repo -> provider -> model -> prompt
-
-
-async def test_a_starts_an_agent_on_the_sandbox():
-    boat, _ = await run([into_web, "a", choose("provider", "codex"), tuple("tacoda/harbor"),
-                         "tab", "tab", tuple("gpt-5"), "tab", tuple("go"), "enter"])
+async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
+    boat, _ = await run(["n", choose("provider", "codex"), tuple("tacoda/harbor"), "tab", "tab",
+                         tuple("gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
-                                                 repo="tacoda/harbor", boat=BOX))]
+                                                 repo="tacoda/harbor"), 1800)]
 
 
 async def test_the_agent_form_needs_a_provider_and_a_good_repo():
-    boat, _ = await run([into_web, "a", *TO_PROMPT, tuple("hi"), "enter", "escape",
-                         "a", choose("provider", "pi"), tuple("not a repo"), *TO_PROMPT,
-                         tuple("go"), "enter"])
+    boat, _ = await run(["n", "tab", "tab", "tab", tuple("hi"), "enter", "escape",
+                         "n", choose("provider", "pi"), tuple("not a repo"), "tab", "tab",
+                         "tab", tuple("go"), "enter"])
     assert acted(boat) == []
 
 
 async def test_repo_comes_from_the_gh_list():
-    boat, _ = await run([into_web, "a", choose("repo", "tacoda/kiln"), choose("provider", "pi"),
-                         *TO_PROMPT, tuple("go"), "enter"], repos=["tacoda/harbor", "tacoda/kiln"])
+    boat, _ = await run(["n", choose("repo", "tacoda/kiln"), choose("provider", "pi"),
+                         "tab", "tab", "tab", tuple("go"), "enter"],
+                        repos=["tacoda/harbor", "tacoda/kiln"])
     assert acted(boat)[0][1].repo == "tacoda/kiln"
+
+
+async def test_home_has_only_global_keys():
+    _, keys = await run([], inspect=footer)
+    assert {"n", "C", "q"} <= keys and not {"y", "s", "x", "c"} & keys
+
+
+# The agent view
+
+
+async def test_enter_opens_an_agent_and_escape_goes_home():
+    _, names = await run([into_agent, lambda app: setattr(app, "seen", [screen_name(app)]),
+                          "escape"], inspect=lambda app: app.seen + [screen_name(app)])
+    assert names == ["AgentScreen", "Screen"]
+
+
+async def test_a_working_agent_can_be_steered_and_stopped():
+    boat, keys = await run([into_agent, "t", tuple("this way"), "enter", "s"], inspect=footer)
+    assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
+    assert {"t", "s"} <= keys and not {"y", "d", "r"} & keys
+
+
+async def test_y_d_p_r_answer_a_waiting_agent_waking_its_sandbox():
+    boat, keys = await run([into_agent, "y", "d", tuple("too risky"), "enter", "p",
+                            tuple("use v2"), "enter", "r"], boat=FakeBoat(IDLE), inspect=footer)
+    assert [call[3] for call in acted(boat)] == [
+        "Approved. Go ahead.", "Denied. Don't do that. too risky", "use v2",
+        "Continue where you left off."]
+    assert ("wake", BOX) in boat.calls
+    assert {"y", "d", "r"} <= keys and not {"t", "s"} & keys
+
+
+async def test_messaging_a_sleeping_agent_wakes_its_sandbox_first():
+    async def say(app, pilot):
+        app.screen.query_one(MessageBar).focus_input()
+        await pilot.press(*"hello", "enter")
+    boat, _ = await run([into_sleeper, say])
+    assert boat.calls[0] == ("wake", OFF) and boat.calls[1][0] == "prompt"
+
+
+async def test_results_list_every_reply_and_enter_shows_one():
+    async def open_first(app, pilot):
+        app.screen.query_one("#result-list").highlighted = 0
+        await pilot.press("enter")
+        await pilot.pause()
+    _, (lines, name) = await run(
+        [into_agent, lambda app: setattr(app, "seen", rows(app, "#result-list")), open_first],
+        inspect=lambda app: (app.seen, screen_name(app)))
+    assert lines[0].startswith("12:05  Should I also update the docs?")
+    assert name == "ResultScreen"
+
+
+async def test_the_message_bar_sends_or_steers_and_f8_interrupts():
+    async def say(app, pilot):
+        app.screen.query_one(MessageBar).focus_input()
+        await pilot.press(*"more", "enter", "f8")
+    boat, _ = await run([into_agent, say])
+    assert acted(boat) == [("steer", BOX, AGENT, "more"), ("interrupt", BOX, AGENT)]
+
+
+async def test_logs_show_the_conversation_and_commands_without_waking():
+    async def logs(app, pilot):
+        await pilot.press("l")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        log = app.screen.query_one("#log-view", RichLog)
+        app.seen = "\n".join(line.text for line in log.lines)
+    boat, text = await run([into_sleeper, logs], inspect=lambda app: app.seen)
+    assert "› fix tests" in text and "done" in text and "git status" in text
+    assert boat.calls == []  # reading logs never wakes the sandbox
+
+
+async def test_artifacts_wake_the_sandbox_and_hold_only_what_it_made():
+    async def look(app, pilot):
+        from harbor.artifacts_pane import ArtifactsPane
+        await pilot.press("v")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        pane = app.screen.query_one(ArtifactsPane)
+        app.seen = [[(a.kind, a.title) for a in pane.items]]
+        pane.query_one("OptionList").highlighted = 1
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        app.seen.append("\n".join(line.text for line in pane.query_one(RichLog).lines))
+    boat, (kinds, file) = await run([into_sleeper, look], inspect=lambda app: app.seen)
+    assert kinds == [("diff", "harbor"), ("file", "harbor/app.py"), ("image", "/tmp/home.png")]
+    assert "print('hi')" in file and ("wake", OFF) in boat.calls
+
+
+async def test_opening_an_agent_does_not_wake_its_sandbox():
+    boat, _ = await run([into_sleeper])
+    assert boat.calls == []
+
+
+async def test_x_closes_the_agent_and_deletes_its_sandbox_after_confirming():
+    boat, name = await run([into_agent, "x", tuple("nope"), "enter", "x", tuple("close"),
+                            "enter"], inspect=screen_name)
+    assert acted(boat) == [("delete", BOX)] and name == "Screen"
 
 
 def bash_for_ssh(monkeypatch):
@@ -234,126 +272,38 @@ async def test_the_shell_tab_survives_going_home_and_back(monkeypatch):
         await pilot.press("ctrl+right_square_bracket", "escape")
         await pilot.pause()
         app.seen.append(screen_name(app))
-        await into_web(app, pilot)
+        await into_agent(app, pilot)
         await pilot.press("c")
         await pilot.pause()
         app.seen.append(isinstance(app.focused, Console))
-    _, seen = await run([into_web, "c", check], inspect=lambda app: app.seen)
+    _, seen = await run([into_agent, "c", check], inspect=lambda app: app.seen)
     assert seen == [True, "Screen", True]
 
 
-async def test_the_shell_needs_a_running_sandbox():
-    _, consoles = await run([into_old, "c"], inspect=lambda app: len(app.screen.query(Console)))
-    assert consoles == 0
-
-
-async def test_shell_authorizes_the_key_and_pins_the_host(monkeypatch):
+async def test_the_shell_wakes_the_sandbox_and_pins_the_host(monkeypatch):
     monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
     monkeypatch.setattr("harbor.app.pin", lambda target: True)
-    monkeypatch.setattr("harbor.sandbox_view.SandboxScreen.attach",
+    monkeypatch.setattr("harbor.agent_view.AgentScreen.attach",
                         lambda self, console: setattr(self.app, "argv", console.argv))
     boat = FakeBoat()
     boat.ssh = lambda box_id, key: (boat.calls.append(("ssh", box_id, key)) or
                                     SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
-    _, argv = await run([into_web, "c"], boat=boat, inspect=lambda app: app.argv)
-    assert boat.calls == [("ssh", BOX, "ssh-ed25519 AAAA me")]
+    _, argv = await run([into_sleeper, "c"], boat=boat, inspect=lambda app: app.argv)
+    assert boat.calls == [("wake", OFF), ("ssh", OFF, "ssh-ed25519 AAAA me")]
     assert argv[-1] == "user@1.2.3.4" and "StrictHostKeyChecking=yes" in argv
 
 
-# Agent view
+async def test_C_copies_what_the_screen_shows(monkeypatch):
+    copied = []
+    monkeypatch.setattr(Harbor, "copy_to_clipboard", lambda self, text: copied.append(text))
+    monkeypatch.setattr("harbor.app.shutil.which", lambda name: None)
 
-
-async def test_enter_on_an_agent_opens_its_view_and_escape_goes_back():
-    _, names = await run([into_agent, lambda app: setattr(app, "seen", [screen_name(app)]),
-                          "escape"], inspect=lambda app: app.seen + [screen_name(app)])
-    assert names == ["AgentScreen", "SandboxScreen"]
-
-
-async def test_agent_keys_act_on_the_agent():
-    boat, _ = await run([into_agent, "t", tuple("this way"), "enter", "s"])
-    assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
-
-
-async def test_y_d_p_answer_a_waiting_agent():
-    boat, _ = await run([into_agent, "y", "d", tuple("too risky"), "enter", "d", "enter",
-                         "p", tuple("use v2"), "enter"], boat=FakeBoat(IDLE))
-    assert [call[3] for call in acted(boat)] == [
-        "Approved. Go ahead.", "Denied. Don't do that. too risky", "Denied. Don't do that.",
-        "use v2"]
-
-
-async def test_y_and_d_wait_for_the_turn_to_end_and_r_continues_one():
-    boat, _ = await run([into_agent, "y", "d", "r"])
-    assert acted(boat) == []
-    boat, _ = await run([into_agent, "r"], boat=FakeBoat(IDLE))
-    assert by_id(acted(boat)) == [("prompt", BOX, AGENT, "Continue where you left off.")]
-
-
-async def test_results_list_every_reply_and_enter_shows_one():
-    async def open_first(app, pilot):
-        app.screen.query_one("#result-list").highlighted = 0
-        await pilot.press("enter")
+    async def reply(app, pilot):
+        app.screen.query_one("#result-list").highlighted = 1
+        await pilot.press("C", "enter")
         await pilot.pause()
-    _, (lines, name) = await run(
-        [into_agent, lambda app: setattr(app, "seen", rows(app, "#result-list")), open_first],
-        inspect=lambda app: (app.seen, screen_name(app)))
-    assert lines[0].startswith("12:05  codex  Should I also update the docs?")
-    assert lines[1].startswith("12:00  codex  I read the repo.")
-    assert name == "ResultScreen"
-
-
-async def test_the_message_bar_sends_or_steers_and_f8_interrupts():
-    async def say(app, pilot):
-        app.screen.query_one(MessageBar).focus_input()
-        await pilot.press(*"more", "enter", "f8")
-    boat, _ = await run([into_agent, say])
-    assert acted(boat) == [("steer", BOX, AGENT, "more"), ("interrupt", BOX, AGENT)]
-    boat, _ = await run([into_agent, say], boat=FakeBoat(IDLE))
-    assert by_id(acted(boat))[0] == ("prompt", BOX, AGENT, "more")
-
-
-async def test_x_hides_the_agent_and_h_brings_it_back():
-    async def agents_listed(app, pilot):
-        app.seen = getattr(app, "seen", []) + [len(app.screen.rows)]
-    boat, seen = await run([into_agent, "x", agents_listed, "h", agents_listed],
-                           inspect=lambda app: app.seen)
-    assert acted(boat) == [] and seen == [0, 1]
-
-
-async def test_artifacts_tab_lists_and_views_each_kind():
-    async def look(app, pilot):
-        from harbor.artifacts_pane import ArtifactsPane
-        await app.workers.wait_for_complete()
-        await pilot.pause()
-        pane = app.screen.query_one(ArtifactsPane)
-        app.seen = [[(a.kind, a.title) for a in pane.items]]
-        for index in (0, 1, 3):
-            pane.query_one("OptionList").highlighted = index
-            await app.workers.wait_for_complete()
-            await pilot.pause()
-            app.seen.append("\n".join(line.text for line in pane.query_one(RichLog).lines))
-    _, (kinds, diff, file, conversation) = await run([into_agent, "v", look],
-                                                     inspect=lambda app: app.seen)
-    assert kinds == [("diff", "harbor"), ("file", "harbor/app.py"), ("image", "/tmp/home.png"),
-                     ("conversation", "codex: fix tests"), ("commands", "commands Boat ran")]
-    assert diff.startswith("### /home/user/harbor") and "print('hi')" in file
-    assert conversation == "› fix tests\ndone"
-
-
-async def test_enter_on_an_image_downloads_and_opens_it(monkeypatch):
-    opened = []
-    monkeypatch.setattr("harbor.artifacts_pane.webbrowser.open", opened.append)
-
-    async def enter(app, pilot):
-        from harbor.artifacts_pane import ArtifactsPane
-        await app.workers.wait_for_complete()
-        panel = app.screen.query_one(ArtifactsPane).query_one("OptionList")
-        panel.focus()
-        panel.highlighted = 2
-        await pilot.press("enter")
-        await app.workers.wait_for_complete()
-    await run([into_agent, "v", enter])
-    assert len(opened) == 1 and opened[0].endswith("/harbor/home.png")
+    await run(["C", into_agent, reply, "C"])
+    assert copied == [BOX, "I read the repo.", "I read the repo."]
 
 
 # Search
@@ -368,31 +318,14 @@ async def find(app, pilot, query):
     await pilot.pause()
 
 
-async def test_search_opens_a_sandbox_or_an_agent():
-    async def sandbox(app, pilot):
-        await find(app, pilot, "sandbox old")
-        app.seen = [screen_name(app), app.screen.target.key]
-
+async def test_search_opens_an_agent():
     async def agent(app, pilot):
-        await find(app, pilot, "agent codex")
-        app.seen += [screen_name(app), app.screen.target.key]
-    _, seen = await run([sandbox, agent], inspect=lambda app: app.seen)
-    assert seen == ["SandboxScreen", (OFF, None), "AgentScreen", (BOX, AGENT)]
+        await find(app, pilot, "write docs")
+        app.seen = [screen_name(app), app.screen.target.box.id]
+    _, seen = await run([agent], inspect=lambda app: app.seen)
+    assert seen == ["AgentScreen", OFF]
 
 
-async def test_search_offers_shells_only_for_running_sandboxes():
+async def test_search_offers_shells_only_for_sandboxes_that_are_up():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
-    assert "shell web" in texts and "shell old" not in texts
-
-
-async def test_C_copies_what_the_screen_shows(monkeypatch):
-    copied = []
-    monkeypatch.setattr(Harbor, "copy_to_clipboard", lambda self, text: copied.append(text))
-    monkeypatch.setattr("harbor.app.shutil.which", lambda name: None)
-
-    async def open_reply(app, pilot):
-        app.screen.query_one("#result-list").highlighted = 1
-        await pilot.press("C", "enter")
-        await pilot.pause()
-    await run(["C", into_web, "C", "enter", open_reply, "C"])
-    assert copied == [BOX, BOX, "I read the repo.", "I read the repo."]
+    assert "shell agent-fix-tests" in texts and "shell agent-docs" not in texts
