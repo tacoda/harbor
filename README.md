@@ -36,6 +36,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # snapshot = "base"             # new agents start from this saved snapshot
 # environment = "tools"         # new agents' sandboxes join this Boat environment
+# live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
 ```
 
@@ -193,6 +194,30 @@ one after you confirm.
 
 Every change makes a new version. A new agent joins the config's
 `environment`, or the one you pick in the form, or Boat's default.
+
+## Live events
+
+Boat pushes sandbox lifecycle events (ready, error, degraded, recovered,
+stopped) and per-sandbox gauges to a public HTTPS URL. With
+`live_events = true`, Harbor starts a receiver on `127.0.0.1`, opens a
+cloudflared quick tunnel to it, and registers the tunnel with Boat: one
+webhook named `harbor-live`, and the OTel export. When Harbor quits, it
+removes both. You need `cloudflared` (`brew install cloudflared`).
+
+Home then shows a Live events panel, newest first, and each agent's line ends
+with its sandbox's CPU and memory use. An event also refreshes Home at once,
+instead of on the next 5-second poll.
+
+The tunnel makes the receiver public, so Harbor checks everything that
+arrives. A webhook needs Boat's signature and must be under 5 minutes old.
+OTel needs a token Harbor makes for each run and keeps in memory. Harbor
+refuses bodies over 1 MiB, and it never writes what it receives to disk or runs it.
+
+Two limits. Boat has one OTel export per account, so if yours already goes
+somewhere else (Datadog, Grafana), Harbor leaves it alone, tells you, and
+uses only the webhook, which carries the events but not the gauges. OTel also
+needs an API key with `account.admin`. And Harbor misses whatever Boat sends while
+it's closed, though it still polls everything when it starts.
 
 ## The command line
 

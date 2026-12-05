@@ -9,7 +9,9 @@ idle (`auto_stop_minutes`), and Harbor wakes it whenever you need it up.
 import shutil
 import subprocess
 import webbrowser
+from collections import deque
 from dataclasses import replace
+from datetime import UTC, datetime
 from functools import partial
 
 from textual import work
@@ -28,6 +30,8 @@ from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm
 from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
+from harbor.live import Gauge, Listener, LiveEvent
+from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
@@ -46,6 +50,7 @@ class Harbor(App):
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
     #agents { height: 1fr; border: round $panel-lighten-2; }
+    #events { height: 10; border: round $panel-lighten-2; }
     #agent-info { height: 1; padding: 0 1; }
     #tabs { height: 1fr; }
     #tabs OptionList { height: 1fr; border: none; }
@@ -83,6 +88,9 @@ class Harbor(App):
         self.repos: list[str] = []  # owner/name, from gh
         self.snapshots: list[str] = []  # names of ready snapshots
         self.environments: list[str] = []  # Boat environment names
+        self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
+        self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
+        self.live: LiveFeed | None = None
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
         self.views: dict[str, AgentScreen] = {}  # sandbox id -> its agent's view, kept
@@ -97,9 +105,13 @@ class Harbor(App):
         self.load_repos()
         self.load_snapshots()
         self.load_environments()
+        if self.settings.live_events:
+            self.start_live()
         self.set_interval(self.poll_seconds, self.reload)
 
     def on_unmount(self) -> None:
+        if self.live:
+            self.live.stop()
         for view in self.views.values():
             view.close()
 
@@ -150,10 +162,35 @@ class Harbor(App):
     def _show_fleet(self, fleet: list[Pick]) -> None:
         """New data everywhere: Home, and every agent view."""
         self.fleet = fleet
-        self.query_one(Dashboard).show(fleet)
+        self.query_one(Dashboard).show(fleet, gauges=self.gauges)
         for pick in fleet:
             if view := self.views.get(pick.box.id):
                 view.update(pick)
+
+    # Live events: pushed by Boat through the tunnel, when the config turns them on
+
+    @work(thread=True, group="live")
+    def start_live(self) -> None:
+        listener = Listener(lambda event: self.call_from_thread(self.add_event, event),
+                            lambda gauges: self.call_from_thread(self.set_gauges, gauges))
+        self.live = LiveFeed(self.boat, listener)
+        ok, note = self._call(self.live.start)
+        if not ok:
+            self.live = None
+            return
+        self.call_from_thread(self.notify, "Live events on.")
+        if note:
+            self.call_from_thread(self.notify, note, severity="warning")
+
+    def add_event(self, event: LiveEvent) -> None:
+        self.events.appendleft((datetime.now(UTC), event))
+        self.query_one(Dashboard).show_events(list(self.events))
+        self.reload()  # a sandbox changed state
+
+    def set_gauges(self, gauges: list[Gauge]) -> None:
+        for gauge in gauges:
+            self.gauges.setdefault(gauge.sandbox_id, {})[gauge.name] = gauge.value
+        self.query_one(Dashboard).show(self.fleet, gauges=self.gauges)
 
     # Screens
 

@@ -206,6 +206,11 @@ each one feeds the next.
     Verify: receiver unit tests (good signature, bad signature, missing token,
     oversized body), pilot tests for the views, then a live run with the
     tunnel.
+    Status: receiver, tunnel, registration, the Home events panel, and load on
+    the agent line are done. Left: load in the agent's view, the `W`
+    management screen, and the live run. Boat's docs don't say whether OTLP
+    comes as protobuf or JSON, so the receiver takes both; the live run will
+    tell.
 
 20. **Inbox.** One list of what needs you, fed by polling (agents that ask,
     agents whose turn is over) and by phase 19 (errors, degraded sandboxes,

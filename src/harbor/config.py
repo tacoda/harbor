@@ -16,7 +16,7 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "snapshot", "environment"}
+        "snapshot", "environment", "live_events"}
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ class Settings:
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
     snapshot: str | None = None  # new agents start from this saved snapshot
     environment: str | None = None  # new agents' sandboxes join this Boat environment
+    live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
 
     @property
     def auto_stop_seconds(self) -> int | None:
