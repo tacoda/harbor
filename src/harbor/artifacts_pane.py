@@ -48,7 +48,7 @@ class ArtifactsPane(Horizontal):
     """
     BINDINGS = [Binding("f5", "refresh_list", "Refresh artifacts")]
 
-    def __init__(self, box: Box, boat: Boat, agents: list[Agent], **kwargs):
+    def __init__(self, box: Box | None, boat: Boat, agents: list[Agent], **kwargs):
         super().__init__(**kwargs)
         self.box, self.boat, self.agents = box, boat, agents
         self.items: list[Artifact] = []
@@ -60,9 +60,18 @@ class ArtifactsPane(Horizontal):
         yield OptionList()
         yield RichLog(wrap=False)
 
+    def retarget(self, box: Box | None, agents: list[Agent]) -> None:
+        """Another agent's sandbox: forget the last one's list and viewer."""
+        self.agents = agents
+        if (box.id if box else None) == (self.box.id if self.box else None):
+            return
+        self.box, self.items, self.shown, self.loaded = box, [], "", False
+        self.query_one(OptionList).clear_options()
+        self.query_one(RichLog).clear()
+
     def load(self) -> None:
         """List the artifacts the first time they're shown. F5 lists them again."""
-        if not self.loaded:
+        if self.box and not self.loaded:
             self.loaded = True
             self.action_refresh_list()
 
@@ -71,13 +80,17 @@ class ArtifactsPane(Horizontal):
 
     @work(thread=True, exclusive=True, group="list")
     def action_refresh_list(self) -> None:
+        box = self.box
+        if not box:
+            return
         try:
-            self.boat.wake(self.box.id)  # diffs and files need the sandbox up
-            found = self.boat.artifacts(self.box.id)
+            self.boat.wake(box.id)  # diffs and files need the sandbox up
+            found = self.boat.artifacts(box.id)
         except Exception as error:  # noqa: BLE001 - shown, not raised
             self.app.call_from_thread(self.app.notify, error_text(error), severity="error")
             found = []
-        self.app.call_from_thread(self.show_list, found)
+        if self.box is box:  # the cursor may have moved to another agent meanwhile
+            self.app.call_from_thread(self.show_list, found)
 
     def show_list(self, items: list[Artifact]) -> None:
         self.items = items

@@ -1,19 +1,18 @@
-"""An agent's view: its results, artifacts, logs, and a shell on its sandbox.
+"""The highlighted agent's details, beside the agent list on Home.
 
-The agent has exactly one sandbox, so this view is both. Keys act on the agent,
-and the footer shows only the ones that fit what it's doing. Anything that needs
-the sandbox up (messaging, the shell, artifacts) wakes it first.
+Results, artifacts, logs, and a shell on its sandbox, with a message bar. The
+details follow the list's cursor. Each agent keeps its own shell while you move
+around, so a shell you opened is still there when you come back. Anything that
+needs the sandbox up (messaging, the shell, artifacts) wakes it first.
 """
 
 from datetime import UTC, datetime
-from functools import partial
 
 from rich.text import Text
 from textual import work
 from textual.app import ComposeResult
-from textual.binding import Binding
-from textual.screen import Screen
-from textual.widgets import Footer, Header, OptionList, RichLog, Static, TabbedContent, TabPane
+from textual.containers import Vertical
+from textual.widgets import OptionList, RichLog, Static, TabbedContent, TabPane
 
 from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
@@ -24,6 +23,7 @@ from harbor.message_bar import MessageBar, ResultScreen
 from harbor.view import Pick, render_line
 
 SHELL_HINT = "Press c for a shell on this agent's sandbox. ctrl+] leaves it; it keeps running."
+NO_AGENT = "No agent highlighted. Press n to start one."
 
 
 def info(pick: Pick, load: str = "") -> Text:
@@ -40,123 +40,100 @@ def info(pick: Pick, load: str = "") -> Text:
                          (f"  {load}" if load else "", "cyan"))
 
 
-class AgentScreen(Screen):
-    BINDINGS = [Binding("escape", "back", "Home"),
-                Binding("y", "run('approve')", "Approve"),
-                Binding("d", "run('deny')", "Deny"),
-                Binding("r", "run('continue_agent')", "Continue"),
-                Binding("t", "run('steer')", "Steer"),
-                Binding("s", "run('stop_agent')", "Stop"),
-                Binding("p", "run('prompt')", "Feedback"),
-                Binding("c", "run('shell')", "Shell"),
-                Binding("v", "tab('artifacts')", "Artifacts"),
-                Binding("l", "tab('logs')", "Logs"),
-                Binding("o", "run('desktop')", "Desktop"),
-                Binding("S", "run('snapshot')", "Snapshot"),
-                Binding("right_square_bracket", "run('next_inbox')", "Next in inbox"),
-                Binding("x", "run('close_agent')", "Close"),
-                Binding("1", "tab('results')", "Results", show=False),
-                Binding("2", "tab('artifacts')", "Artifacts", show=False),
-                Binding("3", "tab('logs')", "Logs", show=False),
-                Binding("4", "tab('shell')", "Shell", show=False)]
-    # Keys that only make sense in one state are hidden in the other.
-    WHEN_WORKING = {"steer", "stop_agent"}
-    WHEN_WAITING = {"approve", "deny", "continue_agent"}
-    NEED_AGENT = {"prompt"} | WHEN_WORKING | WHEN_WAITING
+def task_of(pick: Pick) -> str:
+    agent = pick.agent
+    return pick.box.labels.get("harbor/task") or (agent.preview if agent else "") or pick.box.name
 
-    def __init__(self, pick: Pick, boat: Boat):
-        super().__init__()
-        self.target, self.boat = pick, boat
+
+class AgentDetails(Vertical):
+    def __init__(self, boat: Boat, **kwargs):
+        super().__init__(**kwargs)
+        self.boat = boat
+        self.target: Pick | None = None
+        self.consoles: dict[str, Console] = {}  # sandbox id -> its shell, kept while away
         self.replies: list[str] = []
         self.log_text = ""  # the Logs tab as plain text, for copying
 
     def compose(self) -> ComposeResult:
-        yield Header()
-        yield Static(id="agent-info")
+        yield Static(NO_AGENT, id="agent-info")
         with TabbedContent(id="tabs"):
             with TabPane("Results", id="results"):
                 yield OptionList(id="result-list")
             with TabPane("Artifacts", id="artifacts"):
-                yield ArtifactsPane(self.target.box, self.boat, self.agents())
+                yield ArtifactsPane(None, self.boat, [])
             with TabPane("Logs", id="logs"):
                 yield RichLog(id="log-view", wrap=True)
             with TabPane("Shell", id="shell"):
                 yield Static(SHELL_HINT, id="shell-hint")
         yield MessageBar(self.boat)
-        yield Footer()
 
-    def agents(self) -> list:
-        return [self.target.agent] if self.target.agent else []
+    def show(self, pick: Pick | None) -> None:
+        """Follow the list: a new agent resets what belongs to the last one."""
+        before = self.target.box.id if self.target else None
+        if pick is None or pick.box.id != before:
+            self.target = pick
+            self.switched()
+        if pick:
+            self.update(pick)
+        else:
+            self.query_one("#agent-info", Static).update(NO_AGENT)
+            self.query_one(MessageBar).set_target(None)
+            fill(self.query_one("#result-list", OptionList), [], "")
 
-    def on_mount(self) -> None:
-        self.update(self.target)
-        self.query_one("#result-list").focus()
+    def switched(self) -> None:
+        box = self.target.box if self.target else None
+        agents = [self.target.agent] if self.target and self.target.agent else []
+        self.query_one(ArtifactsPane).retarget(box, agents)
+        self.show_logs([])
+        for box_id, console in self.consoles.items():
+            console.display = bool(box) and box_id == box.id
+        self.query_one("#shell-hint").display = not self.console()
+        self.reload_tab()
 
     def update(self, pick: Pick) -> None:
-        """Fresh data from the app's refresh."""
+        """Fresh data for the agent already shown."""
         self.target = pick
-        box, agent = pick.box, pick.agent
-        self.sub_title = box.labels.get("harbor/task") or (agent.preview if agent else "") or box.name
-        load = load_text(getattr(self.app, "gauges", {}).get(box.id, {}))
+        load = load_text(getattr(self.app, "gauges", {}).get(pick.box.id, {}))
         self.query_one("#agent-info", Static).update(info(pick, load))
-        self.query_one(MessageBar).set_target(pick if agent else None)
-        self.query_one(ArtifactsPane).agents = self.agents()
+        self.query_one(MessageBar).set_target(pick if pick.agent else None)
         rows = result_rows(pick)
         self.replies = [text for _, text in rows]
         panel = self.query_one("#result-list", OptionList)
         fill(panel, [row for row, _ in rows], "No results yet.", panel.highlighted)
-        self.refresh_bindings()  # its keys follow what it's doing
-
-    def action_run(self, action: str) -> None:
-        getattr(self.app, f"action_{action}")()
-
-    def check_action(self, action: str, parameters: tuple) -> bool:
-        if action != "run":
-            return True
-        name, agent = parameters[0], self.target.agent
-        if name in self.NEED_AGENT and not agent:
-            return False
-        if name in self.WHEN_WORKING:
-            return agent.running
-        return not agent.running if name in self.WHEN_WAITING else True
-
-    def commands(self) -> list[tuple[str, str, object]]:
-        """This agent's keys, as palette commands: only the ones that fit what it's doing."""
-        found = []
-        for binding in self.BINDINGS:
-            name, _, arg = binding.action.partition("(")
-            arg = arg.strip("')")
-            usable = name == "tab" or (name == "run" and self.check_action(name, (arg,)))
-            if binding.show and usable:
-                go = partial(getattr(self, f"action_{name}"), arg)
-                found.append((binding.description.lower(), f"this agent ({binding.key})", go))
-        return found
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id != "result-list" or event.option_index >= len(self.replies):
             return
         event.stop()
-        self.app.push_screen(ResultScreen(self.sub_title, self.replies[event.option_index]))
+        self.app.push_screen(ResultScreen(task_of(self.target), self.replies[event.option_index]))
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        """Artifacts load when you look at them, so opening an agent never wakes its sandbox."""
-        if event.pane.id == "artifacts":
+        self.reload_tab()
+
+    def reload_tab(self) -> None:
+        """Artifacts and logs load when you look at them, so moving the cursor never wakes
+        a sandbox."""
+        active = self.query_one("#tabs", TabbedContent).active
+        if not self.target:
+            return
+        if active == "artifacts":
             self.query_one(ArtifactsPane).load()
-        elif event.pane.id == "logs":
-            self.load_logs()
+        elif active == "logs":
+            self.load_logs(self.target)
 
     @work(thread=True, exclusive=True, group="logs")
-    def load_logs(self) -> None:
+    def load_logs(self, pick: Pick) -> None:
         """The agent's conversation (prompts, replies, tool calls), then the commands Boat
         ran. Boat keeps both while the sandbox sleeps, so this never wakes it."""
-        box, agent = self.target.box.id, self.target.agent
+        box, agent = pick.box.id, pick.agent
         try:
             lines = [render_line(line) for line in self.boat.events(box, agent.id)] if agent else []
             commands = self.boat.commands(box) or "No commands yet."
         except Exception as error:  # noqa: BLE001 - shown, not raised
             lines, commands = [Text(error_text(error), "red")], ""
         lines += [Text(""), Text("Commands Boat ran", "bold"), Text(commands)]
-        self.app.call_from_thread(self.show_logs, lines)
+        if self.target and self.target.box.id == box:  # the cursor may have moved on
+            self.app.call_from_thread(self.show_logs, lines)
 
     def show_logs(self, lines: list[Text]) -> None:
         self.log_text = "\n".join(line.plain for line in lines)
@@ -166,7 +143,7 @@ class AgentScreen(Screen):
             log.write(line)
 
     def copy_text(self) -> str:
-        """The highlighted reply, or the artifact in the viewer."""
+        """The highlighted reply, the artifact in the viewer, or the logs."""
         active = self.query_one("#tabs", TabbedContent).active
         if active == "artifacts":
             return self.query_one(ArtifactsPane).shown
@@ -178,16 +155,22 @@ class AgentScreen(Screen):
     def action_tab(self, tab: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab
 
-    # The shell
+    def focus_results(self) -> None:
+        self.action_tab("results")
+        self.query_one("#result-list").focus()
+
+    # The shell: one per agent, kept while the cursor is elsewhere
 
     def console(self) -> Console | None:
-        found = self.query(Console)
-        return found.first() if found else None
+        return self.consoles.get(self.target.box.id) if self.target else None
 
-    def attach(self, console: Console) -> None:
-        self.query_one("#shell-hint").display = False
+    def attach(self, box_id: str, console: Console) -> None:
+        self.consoles[box_id] = console
         self.query_one("#shell", TabPane).mount(console)
-        self.show_shell()
+        console.display = bool(self.target) and self.target.box.id == box_id
+        if console.display:
+            self.query_one("#shell-hint").display = False
+            self.show_shell()
 
     def show_shell(self) -> None:
         self.action_tab("shell")
@@ -195,21 +178,20 @@ class AgentScreen(Screen):
             self.call_after_refresh(console.focus)
 
     def on_console_left(self) -> None:
-        self.action_tab("results")
-        self.query_one("#result-list").focus()
+        self.focus_results()
 
     def on_console_closed(self, message: Console.Closed) -> None:
+        self.consoles = {k: c for k, c in self.consoles.items() if c is not message.console}
         message.console.remove()
-        self.query_one("#shell-hint").display = True
+        self.query_one("#shell-hint").display = not self.console()
         self.notify("Shell closed.")
 
-    def action_back(self) -> None:
-        """From the message bar to the results; from the results to Home."""
-        if self.query_one(MessageBar).has_focus_within:
-            self.query_one("#result-list").focus()
-        else:
-            self.app.pop_screen()
+    def forget(self, box_id: str) -> None:
+        """The agent is closed: end its shell."""
+        if console := self.consoles.pop(box_id, None):
+            console.close()
+            console.remove()
 
-    def close(self) -> None:
-        if console := self.console():
+    def close_all(self) -> None:
+        for console in self.consoles.values():
             console.close()

@@ -144,6 +144,13 @@ class Dashboard(Vertical):
             super().__init__()
             self.action = action
 
+    class Highlighted(Message):
+        """The cursor is on an agent, in the agent list or the inbox."""
+
+        def __init__(self, box_id: str | None):
+            super().__init__()
+            self.box_id = box_id
+
     class Opened(Message):
         """Enter on an agent: open its view."""
 
@@ -216,6 +223,35 @@ class Dashboard(Vertical):
 
     def copy_text(self) -> str:
         return self.key_at(self.query_one("#agents", OptionList).highlighted) or ""
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        """Only your own cursor moves the details: a refresh refilling a list must not."""
+        if event.option_list.has_focus:
+            self.follow(event.option_list)
+
+    def on_descendant_focus(self, event) -> None:
+        """Moving into a list shows the agent under its cursor."""
+        self.follow(event.widget)
+
+    def follow(self, widget) -> None:
+        """Tell the app which agent is under this list's cursor, if it is one of ours."""
+        if box_id := self.box_under(widget.id):
+            self.post_message(self.Highlighted(box_id))
+
+    def box_under(self, list_id: str | None) -> str | None:
+        if list_id == "agents":
+            return self.highlighted_box()
+        item = self.item() if list_id == "inbox" else None
+        return item.box_id if item else None
+
+    def highlighted_box(self) -> str | None:
+        return self.key_at(self.query_one("#agents", OptionList).highlighted)
+
+    def select(self, box_id: str) -> None:
+        """Put the agent list's cursor on this agent."""
+        ids = [p.box.id for p in self.fleet]
+        if box_id in ids:
+            self.query_one("#agents", OptionList).highlighted = ids.index(box_id)
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()

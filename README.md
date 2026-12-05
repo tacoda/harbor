@@ -6,7 +6,8 @@ Harbor is a terminal UI for coding agents that run on [Boat](https://boat.dev).
 Each agent gets exactly one sandbox, made when the agent starts and deleted
 when you close it, so an agent's work and its machine never drift apart. A
 sandbox stops itself once its agent sits idle, and Harbor wakes it whenever you
-need it again. Home lists every agent; `Enter` opens one.
+need it again. One screen: the agent list on the left, and the highlighted
+agent's results, artifacts, logs, and shell on the right.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
 edit Boat environments, secrets, or webhooks.
@@ -94,20 +95,24 @@ The agent list has one line per agent:
 | `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
 | `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
 
-`Enter` opens an agent, `n` starts one, `S` lists snapshots, `E` lists environments, `W` lists webhooks, `C` copies the highlighted sandbox's
-id, `g` refreshes, and `q` quits.
+`n` starts an agent, `S` lists snapshots, `E` lists environments, `W` lists
+webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
+every 5 seconds, and at once when a live event arrives.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
-runs commands: "new agent" and "refresh" anywhere, and in an agent's view, that
+runs commands: "new agent" and the other screens anywhere, plus the highlighted
 agent's commands (approve, steer, stop, close, and the rest), offering only the
-ones that fit what the agent is doing.
-Everything refreshes every 5 seconds.
+ones that fit what that agent is doing.
 
-## An agent's view
+## The highlighted agent
 
-Four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and **Shell**
-(`4`), and the message bar at the bottom. Keys act on the agent, and the footer
-shows only the ones that fit what it's doing:
+The right side follows the cursor in the agent list, or in the inbox. It has
+four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and
+**Shell** (`4`), and the message bar at the bottom. Moving the cursor never
+wakes a sandbox: artifacts load only when you open their tab. `Enter` on an
+agent moves into its results, and `escape` goes back to the list. The keys act
+on the highlighted agent, and the footer shows only the ones that fit what
+it's doing:
 
 | Key | Action | Shown |
 |---|---|---|
@@ -119,11 +124,11 @@ shows only the ones that fit what it's doing:
 | `c` | Open a shell on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
-| `S` | Save its sandbox as a snapshot | always |
-| `]` | Open the next agent with something in the inbox | always |
+| `b` | Save its sandbox as a snapshot | always |
+| `]` | Highlight the next agent with something in the inbox | always |
 | `x` | Close it: its sandbox is deleted | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
-| `escape` | Back to Home (from the message bar: back to the results) | |
+| `escape` | Back to the agent list | |
 
 Agents always run in the background. Boat has no approval gate, so approving
 and denying are replies: `y` sends "Approved. Go ahead.", `d` sends "Denied.
@@ -157,7 +162,7 @@ takes you back to Results. The shell keeps running while you're elsewhere, so
 ## Snapshots
 
 A snapshot is a sandbox frozen under a name, and a new agent can start from
-one. `S` in an agent's view saves its sandbox. Boat answers at once and
+one. `b` saves the highlighted agent's sandbox. Boat answers at once and
 finishes in the background, which can take minutes for a running sandbox, so
 Harbor checks every 10 seconds and tells you when it's ready or failed. Saving
 under a name you already used replaces that snapshot once the new save is
@@ -179,7 +184,7 @@ Environments below).
 1. Press `n`, leave the repo empty, and give the agent a task like "install
    rtk, graphify, and the CodeScene MCP server, then check each one runs".
    Or open its shell with `c` and install things yourself.
-2. When it's done, press `S` in its view and save it as `base`.
+2. When it's done, highlight it, press `b`, and save it as `base`.
 3. Add `snapshot = "base"` to the config. Every new agent starts from it, and
    the form's snapshot field lets you pick another one or none.
 4. To add a tool later, start an agent from `base`, install it, and save as

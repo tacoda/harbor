@@ -232,16 +232,31 @@ async def test_home_shows_inbox_keys_only_while_the_inbox_has_focus():
     _, inbox_keys = await run([into_inbox], inspect=footer)
     _, keys = await run([agents], inspect=footer)
     assert {"y", "d", "p", "x", "n", "q"} <= inbox_keys
-    assert {"n", "C", "q"} <= keys and not {"y", "s", "x", "c"} & keys
+    # On the agent list, the keys are the highlighted agent's: it's working
+    assert {"t", "s", "c", "x", "n", "q"} <= keys and not {"y", "d", "r"} & keys
 
 
 # The agent view
 
 
-async def test_enter_opens_an_agent_and_escape_goes_home():
-    _, names = await run([into_agent, lambda app: setattr(app, "seen", [screen_name(app)]),
-                          "escape"], inspect=lambda app: app.seen + [screen_name(app)])
-    assert names == ["AgentScreen", "Screen"]
+def focused(app):
+    return app.focused.id if app.focused else None
+
+
+async def test_enter_moves_into_the_agents_results_and_escape_back_to_the_list():
+    _, seen = await run([into_agent, lambda app: setattr(app, "seen", [focused(app)]),
+                         "escape"], inspect=lambda app: app.seen + [focused(app)])
+    assert seen == ["result-list", "agents"]
+
+
+async def test_the_details_follow_the_agent_list_cursor():
+    def down(app):
+        app.query_one("#agents").focus()
+    async def move(app, pilot):
+        await pilot.press("down")
+        app.seen = app.details.target.box.id
+    _, target = await run([down, move], inspect=lambda app: app.seen)
+    assert target == OFF
 
 
 async def test_a_working_agent_can_be_steered_and_stopped():
@@ -344,7 +359,7 @@ async def test_close_names_unpushed_changes_and_the_button_closes_it():
 
 async def test_S_saves_the_agents_sandbox_as_a_snapshot_and_waits_for_it():
     async def save(app, pilot):
-        await pilot.press("S")
+        await pilot.press("b")
         await pilot.pause()
         app.seen = app.screen.query_one(Input).value
         await pilot.press("enter")
@@ -445,7 +460,7 @@ async def test_live_events_show_on_home_and_load_shows_on_the_agent_line():
         app.seen = rows(app, "#events"), rows(app, "#agents")[0]
     _, (events, first) = await run([feed, look], inspect=lambda app: app.seen)
     assert events[0].endswith("▲ degraded  agent-fix-tests  disk 95% full")
-    assert first.endswith("cpu 50%")
+    assert "cpu 50%" in first or first.endswith("…")  # the left column may cut it short
 
 
 async def test_an_open_agents_view_shows_its_sandbox_load():
@@ -454,7 +469,7 @@ async def test_an_open_agents_view_shows_its_sandbox_load():
     def feed(app):
         app.set_gauges([Gauge(BOX, "boat.sandbox.memory.utilization", 0.4)])
     _, line = await run([into_agent, feed],
-                        inspect=lambda app: str(app.screen.query_one("#agent-info").render()))
+                        inspect=lambda app: str(app.query_one("#agent-info").render()))
     assert line.endswith("mem 40%")
 
 
@@ -527,20 +542,20 @@ async def test_x_dismisses_an_item_and_it_stays_dismissed(tmp_path):
 
 
 async def test_enter_on_an_inbox_item_opens_its_agent():
-    _, target = await run([into_inbox, "enter"], inspect=lambda app: app.screen.target.box.id)
+    _, target = await run([into_inbox, "enter"], inspect=lambda app: app.details.target.box.id)
     assert target == OFF
 
 
 async def test_right_bracket_opens_the_next_agent_with_an_inbox_item():
     _, target = await run([into_agent, "right_square_bracket"],
-                          inspect=lambda app: app.screen.target.box.id)
+                          inspect=lambda app: app.details.target.box.id)
     assert target == OFF
 
 
 async def test_a_finished_snapshot_save_lands_in_the_inbox():
     def home(app):
         app.seen = rows(app, "#inbox")
-    _, items = await run([into_agent, "S", "enter", "escape", home], inspect=lambda app: app.seen)
+    _, items = await run([into_agent, "b", "enter", home], inspect=lambda app: app.seen)
     assert any("◆ snapshot  base is ready" in row for row in items)
 
 
@@ -568,8 +583,8 @@ async def test_the_shell_tab_survives_going_home_and_back(monkeypatch):
 async def test_the_shell_wakes_the_sandbox_and_pins_the_host(monkeypatch):
     monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
     monkeypatch.setattr("harbor.app.pin", lambda target: True)
-    monkeypatch.setattr("harbor.agent_view.AgentScreen.attach",
-                        lambda self, console: setattr(self.app, "argv", console.argv))
+    monkeypatch.setattr("harbor.agent_view.AgentDetails.attach",
+                        lambda self, box_id, console: setattr(self.app, "argv", console.argv))
     boat = FakeBoat()
     boat.ssh = lambda box_id, key: (boat.calls.append(("ssh", box_id, key)) or
                                     SshTarget("1.2.3.4", 22, "user", "ssh-ed25519 HOST"))
@@ -641,9 +656,9 @@ def find_step(query):
 async def test_search_opens_an_agent():
     async def agent(app, pilot):
         await find(app, pilot, "write docs")
-        app.seen = [screen_name(app), app.screen.target.box.id]
+        app.seen = [screen_name(app), app.details.target.box.id, focused(app)]
     _, seen = await run([agent], inspect=lambda app: app.seen)
-    assert seen == ["AgentScreen", OFF]
+    assert seen == ["Screen", OFF, "result-list"]
 
 
 async def test_search_offers_shells_only_for_sandboxes_that_are_up():
@@ -654,10 +669,9 @@ async def test_search_offers_shells_only_for_sandboxes_that_are_up():
 async def test_the_palette_offers_the_agent_commands_that_fit():
     def names(app):
         return [text for text, _, _ in app.entries()]
-    _, home = await run([], inspect=names)
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
-    assert "new agent" in home and "approve" not in home
+    assert "new agent" in working and "refresh" not in working
     assert {"steer", "stop", "feedback", "shell", "logs", "close"} <= set(working)
     assert "approve" not in working
     assert {"approve", "deny", "continue"} <= set(waiting) and "steer" not in waiting

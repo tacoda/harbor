@@ -229,6 +229,41 @@ each one feeds the next.
     c. `]`, snapshot items, and the dismissal file.
     Status: done (167 tests, Code Health gate passing).
 
+21. **One screen.** Requested 2026-12-05. The full-screen agent view is gone.
+    Home has the cards, inbox, agent list, and live events on the left, and
+    the highlighted agent's details on the right as widgets (Results,
+    Artifacts, Logs, Shell, and the message bar). The agent keys live on the
+    app and act on the highlighted agent, on Home only, in the state they fit.
+    Each agent keeps its own shell while the cursor is elsewhere. A refresh
+    never moves the details: only your own cursor does. `b` now saves a
+    snapshot (`S` lists them), and the global refresh (`g`) is gone, since Home
+    polls every 5 seconds. Status: done (168 tests, gate passing).
+
+## Queued (requested 2026-12-05, not started)
+
+22. **Terminology follows Boat.** Use Boat's own words in the app, the docs,
+    and the CLI. To do first: list Boat's terms from docs.boat.dev and the SDK
+    (for example sandbox states like `archived` where Harbor says "asleep",
+    and "conversation" where Harbor says "agent"), then decide with Ian which
+    of Harbor's words stay.
+23. **Download artifacts.** A key on the Artifacts tab saves the highlighted
+    diff, file, or image to a local folder (default `~/Downloads/harbor/`).
+24. **Serve the project for UAT.** Boat's `host_port` gives a stable
+    `https://<sandbox>-<port>.on.boat.dev` URL. By default the URL carries a
+    `_token` query parameter, so only someone holding the full URL gets in;
+    `public: true` drops the token. `localhost: true` relays to a service bound
+    to 127.0.0.1 only. Plan: run the repo's serve command on the sandbox, host
+    its port with the token (not public), and show the URL with `C` to copy
+    it. For a URL nobody else can reach, an ssh port forward over Harbor's
+    existing shell path is the fallback.
+25. **A setup command per repo.** Decided 2026-12-05: each repo has its own
+    setup command, a script or a task (usually `make`) in the codebase.
+    Harbor runs it after the clone, before the agent starts, and a failure
+    stops the start the way a failed clone does. Where Harbor learns the
+    command: a per-repo table in the config, like
+    `[repos."tacoda/harbor"]` with `setup = "make setup"`, `serve = "make
+    serve"`, and `port = 8000`, which also feeds phase 24.
+
 ## Remaining
 
 - Live check of `codex` agents (only `claude` has run live).
