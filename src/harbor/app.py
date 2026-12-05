@@ -15,9 +15,9 @@ from functools import partial
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Header, Input, Label
+from textual.widgets import Button, Footer, Header, Input, Label
 
 from harbor.agent_form import AgentForm
 from harbor.agent_view import AgentScreen
@@ -33,7 +33,6 @@ from harbor.view import Pick, search_text
 APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
-CLOSE_WORD = "close"
 
 
 class Ask(ModalScreen[str | None]):
@@ -56,6 +55,34 @@ class Ask(ModalScreen[str | None]):
         self.dismiss(event.value.strip() or None)
 
 
+class Confirm(ModalScreen[bool]):
+    """Yes or no. Cancel has focus, so a stray Enter changes nothing. y confirms."""
+
+    BINDINGS = [Binding("y", "answer(True)", "Yes"), Binding("n", "answer(False)", "No"),
+                Binding("escape", "answer(False)", "Cancel"),
+                Binding("left,right", "app.focus_next", "Switch", show=False)]
+
+    def __init__(self, question: str, yes: str):
+        super().__init__()
+        self.question, self.yes = question, yes
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="confirm"):
+            yield Label(self.question)
+            with Horizontal(classes="buttons"):
+                yield Button(self.yes, variant="error", id="yes")
+                yield Button("Cancel", id="no")
+
+    def on_mount(self) -> None:
+        self.query_one("#no").focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+    def action_answer(self, yes: bool) -> None:
+        self.dismiss(yes)
+
+
 class Harbor(App):
     TITLE = "Harbor"
     COMMANDS = App.COMMANDS | {Navigate}
@@ -70,7 +97,10 @@ class Harbor(App):
     #tabs OptionList { height: 1fr; border: none; }
     #result { width: 90%; height: 85%; padding: 1 2; background: $panel; border: tall $accent; }
     ResultScreen { align: center middle; }
-    Ask { align: center middle; }
+    Ask, Confirm { align: center middle; }
+    #confirm { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $error; }
+    #confirm .buttons { height: auto; margin-top: 1; align: right middle; }
+    #confirm Button { margin-left: 2; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
     AgentForm { align: center middle; }
     #agent-form { width: 80; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
@@ -285,15 +315,12 @@ class Harbor(App):
         if pick.box.live:
             ok, items = self._call(self.boat.artifacts, pick.box.id)
             changed = [a.title for a in items if a.kind == "diff"] if ok else []
-        warning = f" Unpushed changes in: {', '.join(changed)}." if changed else ""
-        question = (f"Close this agent? Its sandbox {pick.box.name} is deleted for good."
-                    f"{warning} Type {CLOSE_WORD} to confirm")
-        self.call_from_thread(self._ask, question, lambda typed: self._close(pick, typed))
+        warning = f"\n\nUnpushed changes in: {', '.join(changed)}." if changed else ""
+        question = f"Close this agent? Its sandbox {pick.box.name} is deleted for good.{warning}"
+        dialog = Confirm(question, "Close agent")
+        self.call_from_thread(self.push_screen, dialog, lambda yes: yes and self._close(pick))
 
-    def _close(self, pick: Pick, typed: str) -> None:
-        if typed != CLOSE_WORD:
-            self.notify("Close canceled.", severity="warning")
-            return
+    def _close(self, pick: Pick) -> None:
         self._act(f"Closed. Deleting {pick.box.name}", self.boat.delete, pick.box.id)
         self.pop_screen()
         self.uninstall_screen(f"agent-{pick.box.id}")

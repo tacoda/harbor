@@ -254,9 +254,21 @@ async def test_opening_an_agent_does_not_wake_its_sandbox():
 
 
 async def test_x_closes_the_agent_and_deletes_its_sandbox_after_confirming():
-    boat, name = await run([into_agent, "x", tuple("nope"), "enter", "x", tuple("close"),
-                            "enter"], inspect=screen_name)
+    boat, name = await run([into_agent, "x", "enter", "x", "n", "x", "escape", "x", "y"],
+                           inspect=screen_name)
     assert acted(boat) == [("delete", BOX)] and name == "Screen"
+
+
+async def test_close_names_unpushed_changes_and_the_button_closes_it():
+    async def look(app, pilot):
+        await pilot.press("x")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        app.seen = str(app.screen.query_one("Label").render())
+        await pilot.click("#yes")
+        await pilot.pause()
+    boat, question = await run([into_agent, look], inspect=lambda app: app.seen)
+    assert "Unpushed changes in: harbor." in question and acted(boat) == [("delete", BOX)]
 
 
 def bash_for_ssh(monkeypatch):

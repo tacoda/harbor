@@ -59,9 +59,11 @@ the sandbox again by itself whenever something needs it up: messaging the agent,
 approving or denying, opening the shell, or looking at artifacts. Results and
 logs read fine while it sleeps.
 
-Closing an agent (`x`) deletes its sandbox. If its repo has changes that aren't
-upstream yet, Harbor names them in the question before you confirm, so you can
-have the agent push first (`p`: "commit this on a branch and push it").
+Closing an agent (`x`) deletes its sandbox, after you confirm: `y` or the
+**Close agent** button closes it, and `n`, `escape`, or `Enter` on **Cancel**
+(which has focus) keeps it. If its repo has changes that aren't upstream yet,
+the dialog names them, so you can have the agent push first (`p`: "commit this
+on a branch and push it").
 
 ## Home
 
