@@ -79,8 +79,13 @@ then one line per agent:
 | `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
 | `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
 
-`Enter` opens an agent, `n` starts one, `/` (or `ctrl+p`) searches agents and
-shells, `C` copies the highlighted sandbox's id, `g` refreshes, and `q` quits.
+`Enter` opens an agent, `n` starts one, `C` copies the highlighted sandbox's
+id, `g` refreshes, and `q` quits.
+
+`/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
+runs commands: "new agent" and "refresh" anywhere, and in an agent's view, that
+agent's commands (approve, steer, stop, close, and the rest), offering only the
+ones that fit what the agent is doing.
 Everything refreshes every 5 seconds.
 
 ## An agent's view

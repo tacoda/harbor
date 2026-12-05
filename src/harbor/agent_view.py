@@ -6,6 +6,7 @@ the sandbox up (messaging, the shell, artifacts) wakes it first.
 """
 
 from datetime import UTC, datetime
+from functools import partial
 
 from rich.text import Text
 from textual import work
@@ -110,6 +111,18 @@ class AgentScreen(Screen):
         if name in self.WHEN_WORKING:
             return agent.running
         return not agent.running if name in self.WHEN_WAITING else True
+
+    def commands(self) -> list[tuple[str, str, object]]:
+        """This agent's keys, as palette commands: only the ones that fit what it's doing."""
+        found = []
+        for binding in self.BINDINGS:
+            name, _, arg = binding.action.partition("(")
+            arg = arg.strip("')")
+            usable = name == "tab" or (name == "run" and self.check_action(name, (arg,)))
+            if binding.show and usable:
+                go = partial(getattr(self, f"action_{name}"), arg)
+                found.append((binding.description.lower(), f"this agent ({binding.key})", go))
+        return found
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id != "result-list" or event.option_index >= len(self.replies):

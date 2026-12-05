@@ -341,3 +341,22 @@ async def test_search_opens_an_agent():
 async def test_search_offers_shells_only_for_sandboxes_that_are_up():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
     assert "shell agent-fix-tests" in texts and "shell agent-docs" not in texts
+
+
+async def test_the_palette_offers_the_agent_commands_that_fit():
+    def names(app):
+        return [text for text, _, _ in app.entries()]
+    _, home = await run([], inspect=names)
+    _, working = await run([into_agent], inspect=names)
+    _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
+    assert "new agent" in home and "approve" not in home
+    assert {"steer", "stop", "feedback", "shell", "logs", "close"} <= set(working)
+    assert "approve" not in working
+    assert {"approve", "deny", "continue"} <= set(waiting) and "steer" not in waiting
+
+
+async def test_a_palette_command_runs_on_the_agent():
+    async def stop(app, pilot):
+        await find(app, pilot, "stop")
+    boat, _ = await run([into_agent, stop])
+    assert acted(boat) == [("interrupt", BOX, AGENT)]

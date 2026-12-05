@@ -15,6 +15,7 @@ from functools import partial
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import CommandPalette
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Label
@@ -201,8 +202,12 @@ class Harbor(App):
         return self.views[box_id]
 
     def entries(self) -> list[tuple[str, str, object]]:
-        """What search offers: every agent, and a shell for every agent whose sandbox is up."""
-        found = []
+        """What search offers: the commands for the agent on screen, the global commands,
+        every agent, and a shell for every agent whose sandbox is up."""
+        under = self.screen_stack[-2] if isinstance(self.screen, CommandPalette) else self.screen
+        found = under.commands() if isinstance(under, AgentScreen) else []
+        found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
+                  ("refresh", "fetch everything again (g)", self.action_refresh)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
