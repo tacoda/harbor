@@ -421,8 +421,7 @@ class Harbor(App):
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self.boat.start_agent, order,
                           self.settings.auto_stop_seconds)
-        choices = Choices(self.boat.providers, self.repos, self.settings.models_for)
-        form = AgentForm("New agent", self.last, choices)
+        form = AgentForm("New agent", self.last, Choices(self.boat.providers, self.repos))
         self.push_screen(form, start)
 
     def action_stop_agent(self) -> None:

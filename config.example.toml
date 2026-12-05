@@ -18,9 +18,3 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # serve = "make serve"          # runs the project for UAT
 # port = 8000                   # where serve listens
 # evidence = "make evidence"    # shows the change working; Harbor records the desktop
-
-# The models the form offers per provider, beside "provider default".
-# Harbor ships short lists for claude and codex; a line here replaces one.
-# [models]
-# claude = ["opus", "sonnet", "haiku"]
-# pi = ["openrouter:anthropic/claude-sonnet-4.5"]

@@ -10,13 +10,13 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harbor.boat import MODELS, Boat
+from harbor.boat import Boat
 from harbor.core import GitIdentity
 from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "snapshot", "live_events", "repo", "models"}
+        "snapshot", "live_events", "repo"}
 REPO_KEYS = {"setup", "serve", "port", "evidence"}
 
 
@@ -50,10 +50,6 @@ class Settings:
         return self.snapshot if self.snapshot in ready else ""
     live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
-    models: dict[str, list[str]] = field(default_factory=dict)  # provider -> its model list
-
-    def models_for(self, provider: str) -> list[str]:
-        return self.models.get(provider, MODELS.get(provider, []))
 
     def commands_for(self, repo: str) -> RepoCommands:
         return self.repo.get(repo, RepoCommands())

@@ -124,12 +124,6 @@ ascii-record-desktop start "$dir/run.mp4" >/dev/null 2>&1 && rec=1
 [ -n "$rec" ] && ascii-record-desktop stop >/dev/null 2>&1
 exit $status"""
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
-# Models offered beside "provider default", per provider. A starting point only: Boat's live
-# catalog (GET /provider-models) isn't open to every API key, and `[models]` in the config
-# replaces a provider's list.
-MODELS = {"claude": ["opus", "sonnet", "haiku", "claude-opus-5-5", "claude-sonnet-5-5",
-                     "claude-haiku-5-5"],
-          "codex": ["gpt-5.4", "gpt-5"]}
 
 
 def issue(s: Sandbox) -> str | None:
