@@ -1,8 +1,7 @@
-"""The panes grid: shell panes and agent panes, tiled, each kept until it closes.
+"""The panes grid: shell panes and diff panes, tiled, each kept until it closes.
 
 One pane fills the screen. More panes tile two to a row. F2 moves to the next
-pane. A pane's key is the key of its pick: (box id, None) for a shell,
-(box id, agent id) for an agent.
+pane. A shell's key is (box id, None); a diff's is (box id, "diff").
 """
 
 from math import ceil
@@ -10,7 +9,6 @@ from math import ceil
 from textual.containers import Grid
 from textual.widget import Widget
 
-from harbor.agent_pane import AgentPane
 from harbor.console import Console
 from harbor.diff_pane import DiffPane
 
@@ -34,9 +32,7 @@ class Panes(Grid):
 
     def show(self, key: tuple) -> None:
         pane = self.open[key]
-        if isinstance(pane, AgentPane):
-            self.call_after_refresh(pane.focus_input)  # a new pane mounts its input first
-        elif isinstance(pane, DiffPane):
+        if isinstance(pane, DiffPane):
             self.call_after_refresh(pane.focus_log)
         else:
             pane.focus()

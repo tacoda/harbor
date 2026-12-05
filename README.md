@@ -70,7 +70,7 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `/` or `ctrl+p` | Search sandboxes, agents, and shells |
 | `n` | Create a sandbox |
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
-| `Enter` | Open a pane: a shell for a sandbox, the conversation for an agent |
+| `Enter` | On an agent: type a message to it. On a sandbox: open a shell pane. |
 | `c` | Open a shell pane on the sandbox |
 | `v` | Open a diff pane: what changed in every repo on the sandbox |
 | `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
@@ -91,27 +91,26 @@ that it remembers your provider and model. Leave the model blank to use the
 harness default. The repo field is your gh repo list: open it and type `har` to
 jump to `harbor`.
 
+## Talking to an agent
+
+Highlight an agent row and its conversation streams in under the lists, as the
+model writes it. Tool calls show as `⚙ Read · /home/user/caml`, and a failed
+prompt shows why. `Enter` on the row puts you in the message box under it:
+`Enter` there sends a message, or steers the agent if it's mid-turn. `F8`
+interrupts it, and `escape` goes back to the list. Moving off the row only
+stops Harbor from following; the agent keeps working on Boat.
+
 ## Panes
 
 Panes tile: one fills the screen, and more sit two to a row. Each pane keeps
 running when you go back to the dashboard, and its row shows `▣ pane open`.
 
-**A shell pane** is a real terminal inside Harbor. Harbor authorizes your
+Panes hold shells and diffs. **A shell pane** is a real terminal inside Harbor. Harbor authorizes your
 public key on the sandbox, writes the host key Boat reports to
 `~/.config/harbor/known_hosts`, and runs `ssh` with
 `StrictHostKeyChecking=yes`. Every key goes to the shell except `F2`, and
 `ctrl+]`, which takes you back to the dashboard. Exiting the shell closes the
 pane. A stopped sandbox needs `r` first.
-
-**An agent pane** streams the conversation as the model writes it, from Boat's
-event stream. Tool calls show as `⚙ Read · /home/user/caml`, and a failed
-prompt shows why. The box under it talks back:
-
-| In an agent pane | What happens |
-|---|---|
-| `Enter` | Sends a prompt, or steers if the agent is mid-turn |
-| `F8` or `/stop` | Interrupts the agent |
-| `F4` or `/close` | Disconnects. The pane closes, and the agent keeps working on Boat. |
 
 **A diff pane** shows what the agents changed, for every git repo under `~` on
 the sandbox: commits that aren't upstream yet, `git status` (untracked files by

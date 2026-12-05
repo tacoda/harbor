@@ -1,7 +1,8 @@
-"""Harbor: a dashboard of Boat sandboxes and agents, with panes for shells and agents.
+"""Harbor: a dashboard of Boat sandboxes and agents, with panes for shells and diffs.
 
-The dashboard is home. Its highlighted row is what every key acts on. Enter
-opens a pane: a shell for a sandbox, a streaming conversation for an agent.
+The dashboard is home. Its highlighted row is what every key acts on. An agent
+row shows its conversation under the lists, with a message box; Enter on a
+sandbox row opens a shell pane.
 """
 
 import webbrowser
@@ -17,10 +18,10 @@ from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label
 
 from harbor.agent_form import AgentForm
-from harbor.agent_pane import AgentPane
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
+from harbor.conversation import Conversation
 from harbor.core import Agent, Box, Order
 from harbor.dashboard import Dashboard
 from harbor.diff_pane import DiffPane
@@ -69,6 +70,7 @@ class Harbor(App):
     COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
     #dashboard { height: 1fr; }
+    #conversation { height: 1fr; }
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
@@ -127,6 +129,7 @@ class Harbor(App):
     def compose(self) -> ComposeResult:
         yield Header()
         yield Dashboard(id="dashboard")
+        yield Conversation(self.boat, id="conversation")
         yield Panes(id="panes")
         yield Footer()
 
@@ -187,9 +190,9 @@ class Harbor(App):
         self.fleet = fleet
         fresh = {pick.key: pick for pick in picks(fleet)}
         self.target = fresh.get(self.target.key) if self.target else None
-        for key, pane in self.query_one(Panes).open.items():
-            if isinstance(pane, AgentPane) and key in fresh:
-                pane.pick = fresh[key]
+        conversation = self.query_one(Conversation)
+        if conversation.pick and conversation.pick.key in fresh:
+            conversation.pick = fresh[conversation.pick.key]
         self.query_one(Dashboard).show(fleet, self._marks())
 
     def _marks(self) -> dict:
@@ -209,6 +212,17 @@ class Harbor(App):
     def _show_panes(self, shown: bool) -> None:
         self.query_one(Dashboard).display = not shown
         self.query_one(Panes).display = shown
+        self._show_conversation()
+
+    def _show_conversation(self) -> None:
+        """Under the lists: the highlighted agent's conversation, or nothing."""
+        conversation = self.query_one(Conversation)
+        agent = self.target if self.target and self.target.agent else None
+        conversation.display = bool(agent) and not self.query_one(Panes).display
+        if agent:
+            conversation.show_agent(agent)
+        else:
+            conversation.stop()
 
     def action_home(self) -> None:
         """Back to the dashboard. Open panes keep running."""
@@ -234,26 +248,25 @@ class Harbor(App):
     def on_dashboard_targeted(self, message: Dashboard.Targeted) -> None:
         self.target = message.pick
         self.query_one(Dashboard).show_target(target_line(message.pick))
+        self._show_conversation()
 
     def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
-        self.open_pane(message.pick)
+        self.open_pick(message.pick)
 
-    def open_pane(self, pick: Pick) -> None:
-        """An agent pane for an agent, a shell pane for a sandbox."""
+    def open_pick(self, pick: Pick) -> None:
+        """An agent: its message box. A sandbox: a shell pane."""
         self.target = pick
         if pick.agent:
-            self.open_agent(pick)
+            self.talk_to(pick)
         else:
             self.action_shell()
 
-    def open_agent(self, pick: Pick) -> None:
-        panes = self.query_one(Panes)
-        if pick.key not in panes.open:
-            panes.add(pick.key, AgentPane(pick, self.boat))
-        self._show_pane(pick.key)
-
-    def on_agent_pane_closed(self, message: AgentPane.Closed) -> None:
-        self._close(message.pane)
+    def talk_to(self, pick: Pick) -> None:
+        """Highlight the agent and put the cursor in its message box."""
+        self.focus_row(pick)
+        self.target = pick
+        self._show_conversation()
+        self.call_after_refresh(self.query_one(Conversation).focus_input)
 
     def on_diff_pane_closed(self, message: DiffPane.Closed) -> None:
         self._close(message.pane)
@@ -287,11 +300,11 @@ class Harbor(App):
         """What search offers: (text, help, action) for every row and every live shell."""
         found = []
         for pick in picks(self.fleet):
-            go = partial(self.open_agent, pick) if pick.agent else partial(self.focus_row, pick)
-            found.append((search_text(pick), "open" if pick.agent else "select", go))
+            go = partial(self.talk_to, pick) if pick.agent else partial(self.focus_row, pick)
+            found.append((search_text(pick), "message it" if pick.agent else "select", go))
             if pick.shell:
                 text = f"shell {pick.box.name}"
-                found.append((text, "a shell inside Harbor", partial(self.open_pane, pick)))
+                found.append((text, "a shell inside Harbor", partial(self.open_pick, pick)))
         return found
 
     def focus_row(self, pick: Pick) -> None:
@@ -301,11 +314,10 @@ class Harbor(App):
     # The target
 
     def _pick(self) -> Pick | None:
-        """In the panes view, the focused pane's pick. On the dashboard, the highlighted row."""
+        """In the panes view, the focused pane's sandbox. On the dashboard, the highlighted row."""
         panes = self.query_one(Panes)
         if panes.display and (key := panes.focused_key()):
-            pane = panes.open[key]
-            return pane.pick if isinstance(pane, AgentPane) else Pick(self._box_by_id(key[0]))
+            return Pick(self._box_by_id(key[0]))
         return self.target
 
     def _box_by_id(self, box_id: str) -> Box | None:

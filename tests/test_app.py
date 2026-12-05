@@ -4,10 +4,10 @@ from pathlib import Path
 
 from textual.widgets import Input, RichLog, Select, Static
 
-from harbor.agent_pane import AgentPane
 from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
+from harbor.conversation import Conversation
 from harbor.core import Agent, Box, Line, Order, SshTarget, Update
 from harbor.dashboard import Dashboard
 from harbor.local import Hidden
@@ -105,7 +105,7 @@ def cards(app):
 
 
 def log_text(app):
-    return "\n".join(line.text for line in app.query_one(AgentPane).query_one(RichLog).lines)
+    return "\n".join(line.text for line in app.query_one(Conversation).query_one(RichLog).lines)
 
 
 async def test_home_is_the_dashboard_with_every_sandbox():
@@ -170,13 +170,46 @@ async def test_agent_keys_act_on_the_highlighted_agent():
                            ("steer", BOX, AGENT, "stop")]
 
 
-async def test_enter_on_an_agent_opens_a_streaming_pane():
-    _, (shown, text) = await run([row(1), "enter"], inspect=lambda app: (
-        app.query_one(Panes).display, log_text(app)))
-    assert shown and text == "› fix tests\ndone"
+async def test_highlighting_an_agent_streams_its_conversation_inline():
+    _, (shown, panes, text) = await run([row(1)], inspect=lambda app: (
+        app.query_one(Conversation).display, app.query_one(Panes).display, log_text(app)))
+    assert shown and not panes and text == "› fix tests\ndone"
 
 
-async def test_agent_pane_steers_a_running_agent_and_prompts_an_idle_one():
+async def test_a_sandbox_row_hides_the_conversation():
+    _, shown = await run([row(1), row(0)], inspect=lambda app: app.query_one(Conversation).display)
+    assert not shown
+
+
+async def test_f8_in_the_message_box_interrupts_and_esc_goes_back_to_the_list():
+    boat, focused = await run([row(1), "enter", "f8", "escape"],
+                              inspect=lambda app: app.focused.id)
+    assert acted(boat) == [("interrupt", BOX, AGENT)] and focused == "sandboxes"
+
+
+async def test_search_puts_the_cursor_in_the_agents_message_box():
+    async def step(app, pilot):
+        await find(app, pilot, "agent codex")
+    _, (key, focused) = await run([step], inspect=lambda app: (
+        app.target.key, isinstance(app.focused, Input)))
+    assert key == (BOX, AGENT) and focused
+
+
+async def test_f2_moves_between_panes(monkeypatch):
+    bash_for_ssh(monkeypatch)
+
+    async def cycle(app, pilot):
+        await pilot.pause(0.5)
+        app.seen = [type(app.focused).__name__]
+        await pilot.press("f2")
+        await pilot.pause()
+        app.seen.append(type(app.focused).__name__)
+    _, seen = await run([row(0), "v", "escape", row(0), "enter", cycle],
+                        inspect=lambda app: app.seen)
+    assert seen == ["Console", "RichLog"]
+
+
+async def test_enter_on_an_agent_sends_messages_inline():
     async def say(app, pilot):
         await pilot.press(*"more", "enter")
     boat, _ = await run([row(1), "enter", say])
@@ -184,17 +217,6 @@ async def test_agent_pane_steers_a_running_agent_and_prompts_an_idle_one():
     idle = Agent(AGENT, "codex", None, running=False)
     boat, _ = await run([row(1), "enter", say], boat=FakeBoat(idle))
     assert by_id(acted(boat)) == [("prompt", BOX, AGENT, "more")]
-
-
-async def test_agent_pane_stop_and_close():
-    async def say(app, pilot):
-        await pilot.press(*"/stop", "enter")
-        await pilot.pause()
-        await pilot.press(*"/close", "enter")
-    boat, (shown, open_panes) = await run([row(1), "enter", say], inspect=lambda app: (
-        app.query_one(Panes).display, dict(app.query_one(Panes).open)))
-    assert acted(boat) == [("interrupt", BOX, AGENT)]
-    assert not shown and open_panes == {}
 
 
 def bash_for_ssh(monkeypatch):
@@ -215,20 +237,6 @@ async def test_enter_on_a_sandbox_opens_a_shell_that_survives_going_home(monkeyp
         app.seen.append(isinstance(app.focused, Console))
     _, seen = await run([row(0), "enter", check], inspect=lambda app: app.seen)
     assert seen == [True, True, False, [(BOX, None)], True]
-
-
-async def test_f2_moves_between_panes(monkeypatch):
-    bash_for_ssh(monkeypatch)
-
-    async def cycle(app, pilot):
-        await pilot.pause(0.5)
-        app.seen = [type(app.focused).__name__]
-        await pilot.press("f2")
-        await pilot.pause()
-        app.seen.append(type(app.focused).__name__)
-    _, seen = await run([row(1), "enter", "escape", row(0), "enter", cycle],
-                        inspect=lambda app: app.seen)
-    assert seen == ["Console", "Input"]
 
 
 async def test_shell_authorizes_the_key_and_pins_the_host(monkeypatch):
@@ -265,24 +273,9 @@ async def test_search_highlights_a_sandbox():
     assert target == (OFF, None)
 
 
-async def test_search_opens_an_agent_pane():
-    async def step(app, pilot):
-        await find(app, pilot, "agent codex")
-    _, (shown, focused) = await run([step], inspect=lambda app: (
-        app.query_one(Panes).display, isinstance(app.focused, Input)))
-    assert shown and focused
-
-
 async def test_search_offers_shells_only_for_running_sandboxes():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
     assert "shell web" in texts and "shell old" not in texts
-
-
-async def test_f8_interrupts_and_f4_disconnects_without_stopping_the_agent():
-    boat, (shown, open_panes) = await run([row(1), "enter", "f8", "f4"], inspect=lambda app: (
-        app.query_one(Panes).display, dict(app.query_one(Panes).open)))
-    assert acted(boat) == [("interrupt", BOX, AGENT)]  # f4 sent nothing to Boat
-    assert not shown and open_panes == {}
 
 
 async def test_s_stops_the_agent_on_an_agent_row_and_the_sandbox_on_a_sandbox_row():
