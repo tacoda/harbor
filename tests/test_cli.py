@@ -1,4 +1,5 @@
 import io
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,9 @@ class FakeBoat:
     def check(self, order: Order):
         if order.provider not in ("claude", "codex", "pi"):
             raise ValueError(f"unknown provider {order.provider}")
+
+    def snapshots(self):
+        return [SimpleNamespace(name="base", status="ready")]
 
     def start_agent(self, order: Order, auto_stop=None):
         self.orders.append(order)
@@ -35,7 +39,7 @@ def test_flags_make_one_order():
                              "--model", "gpt-5", "fix it"])
     assert code == 0 and "ok    bx_23456789" in out
     assert orders == [Order(prompt="fix it", provider="codex", model="gpt-5",
-                            repo="tacoda/harbor")]
+                            repo="tacoda/harbor", snapshot="base")]
 
 
 def test_prompt_from_stdin_and_from_a_file(tmp_path):
@@ -142,3 +146,8 @@ def test_each_order_gets_its_repos_setup_command(monkeypatch):
     settings = Settings(repo={"tacoda/harbor": RepoCommands("make setup")})
     start_agents(args, lambda: boat, Streams(out=out, err=err, stdin=io.StringIO()), settings)
     assert boat.orders[0].setup == "make setup"
+
+
+def test_agents_start_from_the_latest_base_unless_told_otherwise():
+    _, orders, _ = run(["--provider", "pi", "go"])
+    assert orders[0].snapshot == "base"

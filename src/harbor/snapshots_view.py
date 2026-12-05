@@ -1,4 +1,4 @@
-"""Snapshots: every saved snapshot, and new agents started from one.
+"""Saved snapshots: every one, with its status, size, source, and age. x deletes one.
 
 `S` in an agent's view saves its sandbox. This screen lists what is saved,
 starts an agent from a ready one with Enter, and deletes one with x.
@@ -68,7 +68,7 @@ class SnapshotsScreen(Screen):
 
     def on_mount(self) -> None:
         panel = self.query_one(OptionList)
-        panel.border_title = "Saved snapshots · Enter starts an agent from one"
+        panel.border_title = "Saved snapshots · new agents start from the latest base · x deletes"
         panel.focus()
         self.action_load()
 
@@ -90,15 +90,6 @@ class SnapshotsScreen(Screen):
     def highlighted(self) -> Snapshot | None:
         index = self.query_one(OptionList).highlighted
         return self.items[index] if index is not None and index < len(self.items) else None
-
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        event.stop()
-        snapshot = self.highlighted()
-        if snapshot and snapshot.status != "ready":
-            self.notify(f"Snapshot {snapshot.name} is {snapshot.status}. Only a ready one "
-                        "can start an agent.", severity="warning")
-        elif snapshot:
-            self.app.action_new_agent(snapshot.name)
 
     def action_delete(self) -> None:
         if snapshot := self.highlighted():

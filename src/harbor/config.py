@@ -43,7 +43,11 @@ class Settings:
     gh_user: str | None = None  # gh account to list repos as; the active one when unset
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
-    snapshot: str | None = None  # new agents start from this saved snapshot
+    snapshot: str = "base"  # new agents start from the latest saved snapshot of this name
+
+    def base_for(self, ready: list[str]) -> str:
+        """The snapshot a new agent starts from: the base when one is ready, else none."""
+        return self.snapshot if self.snapshot in ready else ""
     live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 

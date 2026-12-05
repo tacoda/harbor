@@ -61,14 +61,22 @@ class Streams:
     stdin: TextIO = field(default_factory=lambda: sys.stdin)
 
 
+def prepare(orders: list[Order], settings: Settings, boat: Boat) -> list[Order]:
+    """Each order with its repo's setup command, starting from the latest base unless it
+    names another snapshot."""
+    base = settings.base_for([s.name for s in boat.snapshots() if s.status == "ready"])
+    return [replace(order, setup=settings.commands_for(order.repo).setup,
+                    snapshot=order.snapshot or base) for order in orders]
+
+
 def start_agents(args, connect, io: Streams | None = None, settings: Settings | None = None) -> int:
     """Read every order, let Boat check each one, then run them in parallel."""
     io, settings = io or Streams(), settings or Settings()
     auto_stop = settings.auto_stop_seconds
     try:
-        orders = [replace(order, setup=settings.commands_for(order.repo).setup)
-                  for order in from_args(args, io.stdin)]
+        orders = from_args(args, io.stdin)
         boat = connect()
+        orders = prepare(orders, settings, boat)
         for order in orders:
             boat.check(order)
     except (ValueError, OSError) as error:
@@ -89,7 +97,6 @@ def main(argv: list[str] | None = None) -> None:
     except (ValueError, OSError) as error:
         sys.exit(f"harbor: {error}")
     if args.command == "agent":
-        args.snapshot = args.snapshot or settings.snapshot
         sys.exit(start_agents(args, settings.connect, settings=settings))
     try:
         boat = settings.connect()

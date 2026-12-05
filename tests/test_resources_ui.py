@@ -3,48 +3,27 @@
 from app_helpers import (
     OFF,
     acted,
-    choose,
-    into_agent,
     into_sleeper,
     rows,
     run,
     screen_name,
 )
-from textual.widgets import Input
 
 
-async def test_b_saves_the_agents_sandbox_replacing_the_old_snapshot_of_that_name():
+async def test_b_saves_the_agents_sandbox_as_the_new_base_after_confirming():
     async def save(app, pilot):
         await pilot.press("b")
         await pilot.pause()
-        app.seen = app.screen.query_one(Input).value, str(app.screen.query_one("Label").render())
-        await pilot.press("enter")
-    boat, (filled, question) = await run([into_sleeper, save], inspect=lambda app: app.seen)
-    assert filled == "base" and "replaces it" in question
+        app.seen = str(app.screen.query_one("Label").render())
+        await pilot.press("y")
+    boat, question = await run([into_sleeper, save], inspect=lambda app: app.seen)
+    assert "new base" in question and "replaced" in question
     assert boat.calls == [("save_snapshot", OFF, "base"), ("wait_snapshot", "base")]
 
 
-async def test_S_refuses_a_name_boat_would_refuse():
-    boat, _ = await run([into_agent, "S", ("space", "X"), "enter"])
-    assert boat.calls == []
-
-
-async def test_S_on_home_lists_snapshots_and_enter_starts_an_agent_from_one():
-    def rows_and_form(app):
-        app.seen = rows(app, "#snapshot-list")
-    steps = ["S", rows_and_form, "enter", choose("provider", "pi"), "tab", "tab", "tab",
-             tuple("go"), "enter"]
-    boat, listed = await run(steps, inspect=lambda app: app.seen)
+async def test_S_on_home_lists_the_saved_snapshots():
+    _, listed = await run(["S"], inspect=lambda app: rows(app, "#snapshot-list"))
     assert [row.split("  ")[1] for row in listed] == ["base", "tools", "half"]
-    assert acted(boat)[-1][1].snapshot == "base"
-
-
-async def test_a_snapshot_still_saving_cannot_start_an_agent():
-    async def pick_saving(app, pilot):
-        app.screen.query_one("#snapshot-list").highlighted = 2
-        await pilot.press("enter")
-    _, name = await run(["S", pick_saving], inspect=screen_name)
-    assert name == "SnapshotsScreen"
 
 
 async def test_x_deletes_a_snapshot_after_confirming():

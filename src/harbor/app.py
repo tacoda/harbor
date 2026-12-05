@@ -132,8 +132,8 @@ class Harbor(App):
         self.settings = settings
         self.poll_seconds = poll_seconds
         # The form remembers your provider, model, and snapshot.
-        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "")
-        self.repos: list[str] = []  # owner/name, from gh
+        self.last = Order(prompt="", provider="")
+        self.repos: list[str] | None = []  # owner/name from gh; None when gh failed
         self.snapshots: list[str] = []  # names of ready snapshots
         self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
         self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
@@ -185,7 +185,12 @@ class Harbor(App):
     @work(thread=True, group="repos")
     def load_repos(self) -> None:
         ok, repos = self._call(self.settings.repos)
-        self.repos = repos if ok else []
+        self.call_from_thread(self.repos_loaded, repos if ok else None)
+
+    def repos_loaded(self, repos: list[str] | None) -> None:
+        self.repos = repos
+        if isinstance(self.screen, AgentForm) and repos:
+            self.screen.set_repos(repos)
 
     def _pick_for(self, box: Box) -> Pick:
         """The sandbox with its agent, and every reply that agent wrote."""
@@ -406,19 +411,17 @@ class Harbor(App):
     def action_snapshots(self) -> None:
         self.push_screen(SnapshotsScreen({p.box.id: p.box.name for p in self.fleet}))
 
-    def action_new_agent(self, snapshot: str | None = None) -> None:
-        """A new agent, with its own new sandbox: repo, provider, model, prompt."""
+    def action_new_agent(self) -> None:
+        """A new agent, with its own new sandbox, starting from the latest base."""
         def start(order: Order | None) -> None:
             if order:
-                order = replace(order, setup=self.settings.commands_for(order.repo).setup)
-                self.last = replace(self.last, provider=order.provider, model=order.model,
-                                    snapshot=order.snapshot)
+                order = replace(order, setup=self.settings.commands_for(order.repo).setup,
+                                snapshot=self.settings.base_for(self.snapshots))
+                self.last = replace(self.last, provider=order.provider, model=order.model)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self.boat.start_agent, order,
                           self.settings.auto_stop_seconds)
-        choices = Choices(self.boat.providers, self.repos, self.snapshots)
-        last = replace(self.last, snapshot=snapshot) if snapshot else self.last
-        form = AgentForm("New agent", last, choices)
+        form = AgentForm("New agent", self.last, Choices(self.boat.providers, self.repos))
         self.push_screen(form, start)
 
     def action_stop_agent(self) -> None:
@@ -485,13 +488,15 @@ class Harbor(App):
         return ssh_command(target, key, pinned=pin(target))
 
     def action_snapshot(self) -> None:
-        """Save the agent's sandbox under a name, so new agents can start from it."""
+        """Save the agent's sandbox as the new base, which every new agent starts from."""
         if not (pick := self._pick()):
             return
-        question = ("Save this sandbox as a saved snapshot, with everything on its disk: tools, "
-                    "MCP servers, plugins, cloned repos. If the name is taken, the new snapshot "
-                    "replaces it once it's ready, so you keep one. Name:")
-        self._ask(question, partial(self._save_snapshot, pick), self.settings.snapshot or "base")
+        name = self.settings.snapshot
+        question = (f"Save {pick.box.name} as the new {name}? It keeps everything on its disk: "
+                    f"tools, MCP servers, plugins, cloned repos. The old {name} is replaced once "
+                    "the new one is ready, and new agents start from it.")
+        self.push_screen(Confirm(question, f"Save as {name}"),
+                         lambda yes: yes and self._save_snapshot(pick, name))
 
     def _save_snapshot(self, pick: Pick, name: str) -> None:
         if problem := snapshot_name_problem(name):

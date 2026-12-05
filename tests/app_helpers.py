@@ -129,7 +129,8 @@ class FakeBoat:
 
 def make_app(boat, repos=None, settings=None):
     app = Harbor(boat, settings or Settings(auto_stop_minutes=30), poll_seconds=999)
-    app.load_repos = lambda: setattr(app, "repos", repos or [])  # no gh in tests
+    # No gh in tests: repos=None stands for gh failing, which leaves a free-text field.
+    app.load_repos = lambda: setattr(app, "repos", repos)
     return app
 
 

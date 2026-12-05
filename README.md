@@ -37,7 +37,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
-# snapshot = "base"             # new agents start from this saved snapshot
+# snapshot = "base"             # the saved snapshot new agents start from
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
 
@@ -56,7 +56,8 @@ the console. Your private key never leaves your machine, and pushing from a sand
 still uses Boat's GitHub access.
 
 The repo list comes from `gh repo list` for each of `repo_owners`, or for your
-own gh account when the list is empty.
+own gh account when the list is empty. The form's repo field starts on
+none; if you open it before `gh` answers, the list fills in when it does.
 
 ## How an agent and its sandbox fit together
 
@@ -132,7 +133,7 @@ it's doing:
 | `c` | Open a console on its sandbox | always |
 | `w` / `v` | Show the Transcript or Artifacts | always |
 | `o` | Open its sandbox's desktop in your browser | always |
-| `b` | Save its sandbox as a snapshot | always |
+| `b` | Save its sandbox as the new `base` | always |
 | `u` | Serve its repo for UAT and show the URL | always |
 | `e` | Gather evidence that its change works | always |
 | `x` | Delete its sandbox | always |
@@ -216,16 +217,18 @@ Either way, the files show on the Artifacts tab, where `Enter` opens one and
 
 ## Saved snapshots
 
-A saved snapshot is a sandbox frozen under a name, and a new agent can start from
-one. `b` saves the highlighted agent's sandbox. Boat answers at once and
-finishes in the background, which can take minutes for a running sandbox, so
-Harbor checks every 10 seconds and tells you when it's ready or failed. Saving
-under a name you already used replaces that snapshot once the new save is
-ready.
+Every new agent starts from the latest `base`: a saved snapshot of a sandbox
+with your tools, MCP servers, and plugins already on it. Until you save a
+`base`, new agents start empty.
 
-`S` on Home lists every saved snapshot with its status, size, source, and age.
-`Enter` on a ready one opens the new agent form with it chosen, and `x`
-deletes one after you confirm.
+`b` saves the highlighted agent's sandbox as the new `base`, after you
+confirm. Boat builds the new snapshot first, which can take minutes for a
+running sandbox, and deletes the old `base` once the new one is ready, so you
+always keep exactly one. Harbor checks every 10 seconds and tells you when it's
+ready or failed.
+
+`S` on Home lists every saved snapshot with its status, size, source, and age,
+and `x` deletes one after you confirm.
 
 A snapshot keeps everything on the sandbox's disk, cloned repos included, and
 a sandbox started from it inherits the env of the sandbox it was saved from.
@@ -233,16 +236,12 @@ Keep API keys in your Boat environment, not in files on the image.
 
 ### Build a base image
 
-1. Press `n`, leave the repo empty, and give the agent a task like "install
+1. Press `n`, leave the repo on none, and give the agent a task like "install
    rtk, graphify, and the CodeScene MCP server, then check each one runs".
    Or open its console with `c` and install things yourself.
-2. When it's done, highlight it, press `b`, and save it as `base`.
-3. Add `snapshot = "base"` to the config. Every new agent starts from it, and
-   the form's snapshot field lets you pick another one or none.
-4. To change it later (a new MCP server, a plugin), start an agent from
-   `base`, make the change, and save as `base` again. Boat builds the new
-   snapshot first and deletes the old `base` once the new one is ready, so you
-   keep exactly one.
+2. When it's done, highlight it and press `b`. That's your `base`.
+3. To change it later (a new MCP server, a plugin), start an agent (it starts
+   from `base`), make the change, and press `b` on it again.
 
 ## Live events
 

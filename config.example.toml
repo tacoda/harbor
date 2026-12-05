@@ -9,7 +9,7 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # gh_user = "tacoda"            # gh account to list as (default: the active gh account)
 # ssh_key = "~/.ssh/id_tacoda"  # override the key from the git profile
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
-# snapshot = "base"             # new agents start from this saved snapshot
+# snapshot = "base"             # the saved snapshot new agents start from
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 
 # Each repo's own commands, from its codebase (usually make targets or scripts):

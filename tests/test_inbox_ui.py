@@ -74,5 +74,5 @@ async def test_enter_on_an_inbox_item_opens_its_agent():
 async def test_a_finished_snapshot_save_lands_in_the_inbox():
     def home(app):
         app.seen = rows(app, "#inbox")
-    _, items = await run([into_agent, "b", "enter", home], inspect=lambda app: app.seen)
+    _, items = await run([into_agent, "b", "y", home], inspect=lambda app: app.seen)
     assert any("◆ saved snapshot  base is ready" in row for row in items)

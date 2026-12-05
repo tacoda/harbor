@@ -20,7 +20,7 @@ from app_helpers import (
     run,
     screen_name,
 )
-from textual.widgets import RichLog
+from textual.widgets import RichLog, Select
 
 from harbor.app import Harbor
 from harbor.config import Settings
@@ -42,16 +42,15 @@ async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
     boat, _ = await run(["n", choose("provider", "codex"), tuple("tacoda/harbor"), "tab", "tab",
                          tuple("gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
-                                                 repo="tacoda/harbor"), 1800)]
+                                                 repo="tacoda/harbor", snapshot="base"), 1800)]
 
 
-async def test_new_agents_start_from_the_configured_snapshot_or_the_one_chosen():
+async def test_new_agents_always_start_from_the_latest_base_when_there_is_one():
     steps = ["n", choose("provider", "pi"), "tab", "tab", "tab", tuple("go"), "enter"]
-    boat, _ = await run(steps, settings=Settings(auto_stop_minutes=30, snapshot="base"))
-    boat2, offered = await run(["n", choose("snapshot", "tools"), *steps[1:]],
-                               inspect=lambda app: app.snapshots)
-    assert acted(boat)[0][1].snapshot == "base" and acted(boat2)[0][1].snapshot == "tools"
-    assert offered == ["base", "tools"]  # only ready ones
+    boat, form_fields = await run(steps, inspect=lambda app: app.snapshots)
+    no_base, _ = await run(steps, settings=Settings(auto_stop_minutes=30, snapshot="fresh"))
+    assert acted(boat)[0][1].snapshot == "base" and form_fields == ["base", "tools"]
+    assert acted(no_base)[0][1].snapshot == ""  # nothing saved under that name yet: start empty
 
 
 async def test_a_new_agent_gets_its_repos_setup_command_from_the_config():
@@ -61,6 +60,22 @@ async def test_a_new_agent_gets_its_repos_setup_command_from_the_config():
                          "tab", "tab", "tab", tuple("go"), "enter"],
                         repos=["tacoda/harbor", "tacoda/kiln"], settings=settings)
     assert acted(boat)[0][1].setup == "make setup"
+
+
+async def test_the_repo_list_starts_on_none_and_fills_in_when_gh_answers():
+    def late(app):
+        app.repos = []  # still loading when the form opens
+    def arrive(app):
+        app.repos_loaded(["tacoda/harbor", "tacoda/kiln"])
+    def look(app):
+        field = app.screen.query_one("#repo", Select)
+        app.seen = field.value, [str(prompt) for prompt, _ in field._options]
+    boat, (value, offered) = await run(
+        [late, "n", arrive, look, choose("provider", "pi"), "tab", "tab", "tab", tuple("go"),
+         "enter"], inspect=lambda app: app.seen)
+    assert value == "" and offered[0] == "none"
+    assert "kiln · tacoda" in offered
+    assert acted(boat)[0][1].repo == ""  # none stays the default
 
 
 async def test_the_agent_form_needs_a_provider_and_a_good_repo():
