@@ -44,6 +44,7 @@ from harbor.inbox import (
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
+from harbor.logs import LOGS, save_logs
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
@@ -63,8 +64,7 @@ AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("i", "stop_agent", "Interrupt"),
               Binding("c", "shell", "Console"), Binding("w", "tab('transcript')", "Transcript"),
               Binding("v", "tab('artifacts')", "Artifacts"),
-              Binding("l", "tab('logs')", "Boat log"),
-              Binding("a", "tab('agent-log')", "Agent log"), Binding("o", "desktop", "Desktop"),
+              Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
               Binding("e", "evidence", "Evidence"),
@@ -72,13 +72,19 @@ AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("1", "tab('results')", "Results", show=False),
               Binding("2", "tab('transcript')", "Transcript", show=False),
               Binding("3", "tab('artifacts')", "Artifacts", show=False),
-              Binding("4", "tab('logs')", "Boat log", show=False),
-              Binding("5", "tab('agent-log')", "Agent log", show=False),
-              Binding("6", "tab('shell')", "Console", show=False),
+              Binding("4", "tab('shell')", "Console", show=False),
               Binding("escape", "back", "Agents", show=False)]
 AGENT_ACTIONS = {b.action.partition("(")[0] for b in AGENT_KEYS}
 WHEN_WORKING = {"steer", "stop_agent"}
 NEED_AGENT = {"prompt"} | WHEN_WORKING
+
+
+def finished_turn(pick: Pick) -> tuple | None:
+    """A key for the agent's turn, once that turn is over."""
+    agent = pick.agent
+    if not agent or agent.running:
+        return None
+    return pick.box.id, agent.id, agent.prompts, len(agent.results)
 
 
 def state_fits(action: str, running: bool) -> bool:
@@ -140,6 +146,7 @@ class Harbor(App):
         self.dismissed = load_dismissed(DISMISSED_PATH)
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
+        self.saved: set[tuple] = set()  # turns whose logs are already on disk
         self.details = AgentDetails(boat, id="details")  # kept: unmount still needs it
 
     def compose(self) -> ComposeResult:
@@ -215,8 +222,20 @@ class Harbor(App):
         dashboard = self.query_one(Dashboard)
         dashboard.show(fleet, gauges=self.gauges)
         self.refresh_inbox()
+        self.save_finished_turns(fleet)
         shown = self.details.target.box.id if self.details.target else None
         self.show_details(shown if self.find(shown) else dashboard.highlighted_box())
+
+    def save_finished_turns(self, fleet: list[Pick]) -> None:
+        """Each finished turn's logs go to the local logs folder, once."""
+        finished = {turn: pick for pick in fleet if (turn := finished_turn(pick))}
+        for turn in finished.keys() - self.saved:
+            self.saved.add(turn)
+            self.save_logs(finished[turn])
+
+    @work(thread=True, group="save-logs")
+    def save_logs(self, pick: Pick) -> None:
+        self._call(save_logs, self.boat, pick, LOGS)
 
     def find(self, box_id: str | None) -> Pick | None:
         return next((p for p in self.fleet if p.box.id == box_id), None)
@@ -449,8 +468,15 @@ class Harbor(App):
         self.call_from_thread(self.push_screen, dialog, lambda yes: yes and self._close(pick))
 
     def _close(self, pick: Pick) -> None:
-        self._act(f"Deleting {pick.box.name}", self.boat.delete, pick.box.id)
+        self._act(f"Deleting {pick.box.name}. Its logs are in {LOGS / pick.box.name}",
+                  self._save_then_delete, pick)
         self.details.forget(pick.box.id)
+
+    def _save_then_delete(self, pick: Pick) -> None:
+        """Deleting a sandbox erases its session at Boat, so its logs are saved first."""
+        if pick.agent:
+            save_logs(self.boat, pick, LOGS)
+        self.boat.delete(pick.box.id)
 
     @work(thread=True)
     def action_shell(self) -> None:

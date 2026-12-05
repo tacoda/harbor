@@ -73,7 +73,8 @@ class FakeBoat:
         return b"PNG"
 
     def events(self, box_id, agent_id, outputs=False):
-        return [("e1", Line("prompt", "fix tests")), ("e2", Line("response", "done"))]
+        output = [("e5", Line("tool", "⚙ Bash · ls\n  │ README.md"))] if outputs else []
+        return [("e1", Line("prompt", "fix tests")), ("e2", Line("response", "done")), *output]
 
     def follow(self, box_id, agent_id, outputs=False):
         """The live stream: text as it's written, a tool call, then its output arriving."""

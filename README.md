@@ -117,8 +117,8 @@ else.
 ## The highlighted agent
 
 The right side follows the cursor in the agent list, or in the inbox. It has
-six tabs: **Results** (`1`), **Transcript** (`2`), **Artifacts** (`3`), **Boat
-log** (`4`), **Agent log** (`5`), and **Console** (`6`). Moving the cursor never
+four tabs: **Results** (`1`), **Transcript** (`2`), **Artifacts** (`3`), and
+**Console** (`4`). Moving the cursor never
 resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
 agent moves into its results, and `escape` goes back to the list. The keys act
 on the highlighted agent, and the footer shows only the ones that fit what
@@ -131,7 +131,6 @@ it's doing:
 | `i` | Interrupt it | while it works |
 | `c` | Open a console on its sandbox | always |
 | `w` / `v` | Show the Transcript or Artifacts | always |
-| `l` / `a` | Show the Boat log or the Agent log | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
 | `u` | Serve its repo for UAT and show the URL | always |
@@ -162,19 +161,16 @@ whole.
 touches a repo's index. `F5` lists again.
 
 **Transcript** is everything that leads up to the results: your prompts, the
-agent's text, one line per tool call, steers, and errors. It loads the whole
+agent's text, one line per tool call (a skill shows its name, like `⚙ Skill ·
+nw-deliver`, and a subagent its type and task), steers, and errors. It loads the whole
 session, then streams while the sandbox runs, so text appears as the agent
 writes it.
 
-**Boat log** is Boat's side: the sandbox's own events (ready, stopped, setup)
-and the commands Boat ran on it, without Harbor's own. Boat keeps both while
-the sandbox is stopped.
-
-**Agent log** is the same session with what each tool returned under its call:
-the text of the output, or a short summary when the output is a structured
-result such as a file read. It streams the same way, and a tool call fills in
-its output when that arrives. Boat stores the session, so the log reads fine
-while the sandbox is stopped.
+**Logs** stay out of the way: Harbor saves them to
+`~/.local/state/harbor/logs/<sandbox>/` each time an agent's turn ends, and
+once more just before you delete its sandbox. `agent.log` is the whole session
+with what each tool returned, and `boat.log` is the sandbox's own events and
+the commands Boat ran.
 
 **The console** is a real terminal inside Harbor. Harbor authorizes your public
 key on the sandbox, writes the host key Boat reports to

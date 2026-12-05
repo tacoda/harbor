@@ -203,7 +203,9 @@ def to_agent(c: Conversation) -> Agent:
                  last_active=c.last_prompt_at)
 
 
-TOOL_ARGS = ("command", "file_path", "path", "pattern", "url", "query")
+# What a tool call is about, in order: skills and subagents name what they run.
+TOOL_ARGS = ("skill", "subagent_type", "description", "command", "file_path", "path", "pattern",
+             "url", "query")
 
 
 def when(timestamp: int | None) -> datetime | None:

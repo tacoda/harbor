@@ -49,8 +49,8 @@ def task_of(pick: Pick) -> str:
 class SessionView(RichLog):
     """An agent's session, loaded whole, then streamed while its sandbox runs.
 
-    The Transcript shows what the agent did; the Agent log (outputs=True) adds what each
-    tool returned. A stopped sandbox streams nothing, so this never resumes one.
+    It shows what the agent did: its text and one line per tool call. A stopped sandbox
+    streams nothing, so this never resumes one.
     """
 
     def __init__(self, boat: Boat, outputs: bool = False, **kwargs):
@@ -110,7 +110,6 @@ class AgentDetails(Vertical):
         self.target: Pick | None = None
         self.consoles: dict[str, Console] = {}  # sandbox id -> its shell, kept while away
         self.replies: list[str] = []
-        self.log_text = ""  # the Boat log as plain text, for copying
 
     def compose(self) -> ComposeResult:
         yield Static(NO_AGENT, id="agent-info")
@@ -121,10 +120,6 @@ class AgentDetails(Vertical):
                 yield SessionView(self.boat, id="transcript-view")
             with TabPane("Artifacts", id="artifacts"):
                 yield ArtifactsPane(None, self.boat, [])
-            with TabPane("Boat log", id="logs"):
-                yield RichLog(id="log-view", wrap=True)
-            with TabPane("Agent log", id="agent-log"):
-                yield SessionView(self.boat, outputs=True, id="agent-log-view")
             with TabPane("Console", id="shell"):
                 yield Static(SHELL_HINT, id="shell-hint")
 
@@ -144,7 +139,6 @@ class AgentDetails(Vertical):
         box = self.target.box if self.target else None
         agents = [self.target.agent] if self.target and self.target.agent else []
         self.query_one(ArtifactsPane).retarget(box, agents)
-        self.show_logs([])
         for view in self.query(SessionView):
             view.reset(box.id if box else None)
         for box_id, console in self.consoles.items():
@@ -178,46 +172,17 @@ class AgentDetails(Vertical):
         if not self.target:
             return
         loaders = {"artifacts": lambda: self.query_one(ArtifactsPane).load(),
-                   "transcript": lambda: self.query_one("#transcript-view").load(self.target),
-                   "logs": lambda: self.load_logs(self.target),
-                   "agent-log": lambda: self.query_one("#agent-log-view").load(self.target)}
+                   "transcript": lambda: self.query_one("#transcript-view").load(self.target)}
         if active in loaders:
             loaders[active]()
-
-    def showing(self, box: str) -> bool:
-        """Whether the details still show this sandbox's agent."""
-        return bool(self.target) and self.target.box.id == box
-
-    @work(thread=True, exclusive=True, group="logs")
-    def load_logs(self, pick: Pick) -> None:
-        """Boat's log for the sandbox: its own events, then the commands it ran. Boat keeps
-        both while the sandbox is stopped, so this never resumes it."""
-        box = pick.box.id
-        try:
-            lines = [Text("Sandbox events", "bold"), *map(Text, self.boat.sandbox_events(box)),
-                     Text(""), Text("Commands Boat ran", "bold"),
-                     Text(self.boat.commands(box) or "No commands yet.")]
-        except Exception as error:  # noqa: BLE001 - shown, not raised
-            lines = [Text(error_text(error), "red")]
-        if self.showing(box):  # the cursor may have moved on
-            self.app.call_from_thread(self.show_logs, lines)
-
-    def show_logs(self, lines: list[Text]) -> None:
-        self.log_text = "\n".join(line.plain for line in lines)
-        log = self.query_one("#log-view", RichLog)
-        log.clear()
-        for line in lines:
-            log.write(line)
 
     def copy_text(self) -> str:
         """The highlighted reply, the artifact in the viewer, or the logs."""
         active = self.query_one("#tabs", TabbedContent).active
         if active == "artifacts":
             return self.query_one(ArtifactsPane).shown
-        if active == "logs":
-            return self.log_text
-        if active in ("transcript", "agent-log"):
-            return self.query_one(f"#{active}-view", SessionView).text
+        if active == "transcript":
+            return self.query_one("#transcript-view", SessionView).text
         index = self.query_one("#result-list", OptionList).highlighted
         return self.replies[index] if index is not None and index < len(self.replies) else ""
 

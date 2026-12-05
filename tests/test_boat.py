@@ -582,3 +582,11 @@ def test_sandbox_events_are_the_ones_outside_any_conversation():
         SandboxEvent(id="b", type="sandbox.ready", timestamp=1780347055370, data={"state": "ready"})])
     [line] = Boat(api).sandbox_events(ID)
     assert line.endswith("sandbox.ready  state=ready")
+
+
+def test_skill_and_subagent_calls_show_what_they_run():
+    tools = [{"use": {"name": "Skill", "input": {"skill": "nw-deliver", "args": "x"}}},
+             {"use": {"name": "Task", "input": {"subagent_type": "nw-software-crafter",
+                                                "description": "Implement step 2"}}}]
+    assert to_line(event("response", content="", tools=tools)).text == (
+        "⚙ Skill · nw-deliver\n⚙ Task · nw-software-crafter · Implement step 2")
