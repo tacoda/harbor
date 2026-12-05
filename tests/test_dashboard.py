@@ -27,10 +27,10 @@ def test_status_says_the_most_urgent_thing():
     assert status(Pick(broken, agent(True)), NOW).plain == "▲ error: boom"
     assert status(Pick(UP, agent(True)), NOW).plain == "● working"
     assert status(Pick(UP, agent(False, "Ship it?")), NOW).plain == "? asks"
-    assert status(Pick(soon, agent(False, "Done.")), NOW).plain == "○ waiting  ◷ sleeps soon"
-    assert status(Pick(ASLEEP, agent(False)), NOW).plain == "○ waiting, asleep"
-    assert status(Pick(ASLEEP, agent(False, "Ship it?")), NOW).plain == "? asks, asleep"
-    assert status(Pick(ASLEEP), NOW).plain == "■ archived, no agent"
+    assert status(Pick(soon, agent(False, "Done.")), NOW).plain == "○ waiting  ◷ auto-stop soon"
+    assert status(Pick(ASLEEP, agent(False)), NOW).plain == "○ waiting, stopped"
+    assert status(Pick(ASLEEP, agent(False, "Ship it?")), NOW).plain == "? asks, stopped"
+    assert status(Pick(ASLEEP), NOW).plain == "■ stopped, no agent"
 
 
 def test_an_agent_row_shows_status_harness_task_and_repo():
@@ -49,7 +49,7 @@ def test_result_rows_are_newest_first():
 def test_an_agents_info_line_names_its_snapshot():
     from harbor.agent_view import info
     box = Box("b1", "agent-fix", "ready", live=True, labels={"harbor/snapshot": "base"})
-    assert "from base" in info(Pick(box, agent(True))).plain
+    assert "from saved snapshot base" in info(Pick(box, agent(True))).plain
 
 
 def test_a_snapshot_row_shows_status_name_size_source_and_age():
@@ -92,4 +92,5 @@ def test_an_inbox_row_shows_age_kind_agent_and_what_it_said():
     from harbor.inbox import Item
     item = Item("k", "asks", "Ship it?", "b1", NOW)
     assert inbox_row(item, {"b1": "agent-fix"}).plain == "12:00  ? asks  agent-fix  Ship it?"
-    assert inbox_row(Item("k", "snapshot", "base is ready"), {}).plain == "◆ snapshot  base is ready"
+    item = Item("k", "saved snapshot", "base is ready")
+    assert inbox_row(item, {}).plain == "◆ saved snapshot  base is ready"

@@ -200,8 +200,17 @@ class OtelExport:
     error: str = ""
 
 
+# The words Boat's CLI and dashboard show for its API states (docs.boat.dev/concepts).
+STATE_WORDS = {"provisioning": "starting", "provisioned": "starting", "archiving": "stopping",
+               "archived": "stopped"}
+
+
+def state_word(state: str) -> str:
+    return STATE_WORDS.get(state, state)
+
+
 def snapshot_name_problem(name: str) -> str | None:
     """Why Boat would refuse this snapshot name, or None when it's fine."""
     if SNAPSHOT_NAME.fullmatch(name):
         return None
-    return "A snapshot name is 1-63 lowercase letters, digits, or dashes."
+    return "A saved snapshot's name is 1-63 lowercase letters, digits, or dashes."

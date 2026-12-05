@@ -17,7 +17,7 @@ from textual.widgets import OptionList, RichLog, Static, TabbedContent, TabPane
 from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.console import Console
-from harbor.core import error_text
+from harbor.core import error_text, state_word
 from harbor.dashboard import fill, load_text, result_rows, status
 from harbor.message_bar import MessageBar, ResultScreen
 from harbor.view import Pick, render_line
@@ -32,11 +32,11 @@ def info(pick: Pick, load: str = "") -> Text:
     repo = box.labels.get("harbor/repo", "")
     snapshot = box.labels.get("harbor/snapshot")
     environment = box.labels.get("harbor/environment")
-    origin = (f"  from {snapshot}" if snapshot else "") + (
+    origin = (f"  from saved snapshot {snapshot}" if snapshot else "") + (
         f"  env {environment}" if environment else "")
     return Text.assemble(status(pick, datetime.now(UTC)), "  ",
                          ((agent.harness if agent else "") or "", "bold"),
-                         (f"{model}  {repo}  sandbox {box.name} ({box.state}){origin}", "dim"),
+                         (f"{model}  {repo}  sandbox {box.name} ({state_word(box.state)}){origin}", "dim"),
                          (f"  {load}" if load else "", "cyan"))
 
 

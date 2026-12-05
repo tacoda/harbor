@@ -68,7 +68,7 @@ class SnapshotsScreen(Screen):
 
     def on_mount(self) -> None:
         panel = self.query_one(OptionList)
-        panel.border_title = "Snapshots · Enter starts an agent from one"
+        panel.border_title = "Saved snapshots · Enter starts an agent from one"
         panel.focus()
         self.action_load()
 
@@ -84,7 +84,7 @@ class SnapshotsScreen(Screen):
         now = datetime.now(UTC)
         panel = self.query_one(OptionList)
         fill(panel, [snapshot_row(s, self.names, now) for s in self.items],
-             "No snapshots. Press S in an agent's view to save its sandbox as one.",
+             "No saved snapshots. Press b on an agent to save its sandbox as one.",
              min(panel.highlighted or 0, max(len(self.items) - 1, 0)))
 
     def highlighted(self) -> Snapshot | None:

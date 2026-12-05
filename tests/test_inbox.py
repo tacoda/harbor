@@ -51,8 +51,8 @@ def test_degraded_lands_until_the_sandbox_recovers():
 def test_finished_snapshot_saves_land_too():
     saves = [(T0, Snapshot("base", "ready")), (T0, Snapshot("old", "failed", error="disk full"))]
     items = inbox_items([], saves=saves)
-    assert [(i.kind, i.text) for i in items] == [("snapshot", "base is ready"),
-                                                 ("snapshot", "old failed: disk full")]
+    assert [(i.kind, i.text) for i in items] == [("saved snapshot", "base is ready"),
+                                                 ("saved snapshot", "old failed: disk full")]
 
 
 def test_the_inbox_is_oldest_first():

@@ -5,7 +5,8 @@
 Harbor is a terminal UI for coding agents that run on [Boat](https://boat.dev).
 Each agent gets exactly one sandbox, made when the agent starts and deleted
 when you close it, so an agent's work and its machine never drift apart. A
-sandbox stops itself once its agent sits idle, and Harbor wakes it whenever you
+sandbox stops itself once its agent sits idle (Boat's auto-stop), and Harbor
+resumes it whenever you
 need it again. One screen: the agent list on the left, and the highlighted
 agent's results, artifacts, logs, and shell on the right.
 
@@ -55,17 +56,17 @@ own gh account when the list is empty.
 `n` starts an agent: pick a repo, a provider, and a model, and write the task.
 Harbor then creates a sandbox just for it, sets your git identity there, clones
 the repo, and starts the agent. The sandbox's labels remember the agent, its
-task, and its repo, so Harbor knows them even while it sleeps.
+task, and its repo, so Harbor knows them even while it's stopped.
 
 The sandbox has an auto-stop timer (`auto_stop_minutes`, 30 by default). Boat
 resets it while the agent works, so the sandbox stops only once the agent has
-been idle that long, and the agent's changes stay on its disk. Harbor starts
-the sandbox again by itself whenever something needs it up: messaging the agent,
+been idle that long, and the agent's changes stay on its disk. Harbor resumes
+the sandbox by itself whenever something needs it up: prompting the agent,
 approving or denying, opening the shell, or looking at artifacts. Results and
-logs read fine while it sleeps.
+logs read fine while it's stopped.
 
-Closing an agent (`x`) deletes its sandbox, after you confirm: `y` or the
-**Close agent** button closes it, and `n`, `escape`, or `Enter` on **Cancel**
+`x` deletes the agent's sandbox, after you confirm: `y` or the
+**Delete sandbox** button deletes it, and `n`, `escape`, or `Enter` on **Cancel**
 (which has focus) keeps it. If its repo has changes that aren't upstream yet,
 the dialog names them, so you can have the agent push first (`p`: "commit this
 on a branch and push it").
@@ -78,7 +79,7 @@ inbox, one line per agent, and live events when they're on.
 **The inbox** sits on top, oldest first, and hides when it's empty. It holds
 what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
 with an error or degraded health, and a finished snapshot save. With the inbox
-highlighted, `y` approves, `d` denies, `p` sends feedback, `Enter` opens the
+highlighted, `y` approves, `d` denies, `p` sends a prompt, `Enter` opens the
 agent, and `x` dismisses the item. An item also leaves by itself once its cause
 clears, for example when the agent starts its next turn. A dismissal lasts
 until the next turn or event, and Harbor keeps it in
@@ -92,8 +93,8 @@ The agent list has one line per agent:
 | `● working` | The agent is at work |
 | `? asks` | Its last reply ends in a question |
 | `○ waiting` | Its turn is over and it waits for you |
-| `◷ sleeps soon` | Its sandbox stops itself within 15 minutes |
-| `, asleep` | Its sandbox is stopped; Harbor wakes it when you need it |
+| `◷ auto-stop soon` | Its sandbox's auto-stop is less than 15 minutes away |
+| `, stopped` | Its sandbox is stopped; Harbor resumes it when you need it |
 
 `n` starts an agent, `S` lists snapshots, `E` lists environments, `W` lists
 webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
@@ -109,7 +110,7 @@ ones that fit what that agent is doing.
 The right side follows the cursor in the agent list, or in the inbox. It has
 four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and
 **Shell** (`4`), and the message bar at the bottom. Moving the cursor never
-wakes a sandbox: artifacts load only when you open their tab. `Enter` on an
+resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
 agent moves into its results, and `escape` goes back to the list. The keys act
 on the highlighted agent, and the footer shows only the ones that fit what
 it's doing:
@@ -119,14 +120,14 @@ it's doing:
 | `y` / `d` | Approve or deny. Deny asks for an optional reason. | when its turn is over |
 | `r` | Continue it | when its turn is over |
 | `t` | Steer it | while it works |
-| `s` | Stop it | while it works |
-| `p` | Send it feedback | always |
+| `i` | Interrupt it | while it works |
+| `p` | Send it a prompt | always |
 | `c` | Open a shell on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
 | `]` | Highlight the next agent with something in the inbox | always |
-| `x` | Close it: its sandbox is deleted | always |
+| `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to the agent list | |
 
@@ -159,16 +160,16 @@ key on the sandbox, writes the host key Boat reports to
 takes you back to Results. The shell keeps running while you're elsewhere, so
 `c` brings it back.
 
-## Snapshots
+## Saved snapshots
 
-A snapshot is a sandbox frozen under a name, and a new agent can start from
+A saved snapshot is a sandbox frozen under a name, and a new agent can start from
 one. `b` saves the highlighted agent's sandbox. Boat answers at once and
 finishes in the background, which can take minutes for a running sandbox, so
 Harbor checks every 10 seconds and tells you when it's ready or failed. Saving
 under a name you already used replaces that snapshot once the new save is
 ready.
 
-`S` on Home lists every snapshot with its status, size, source, and age.
+`S` on Home lists every saved snapshot with its status, size, source, and age.
 `Enter` on a ready one opens the new agent form with it chosen, and `x`
 deletes one after you confirm.
 

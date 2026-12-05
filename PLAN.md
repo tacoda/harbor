@@ -241,21 +241,34 @@ each one feeds the next.
 
 ## Queued (requested 2026-12-05, not started)
 
-22. **Terminology follows Boat.** Use Boat's own words in the app, the docs,
-    and the CLI. To do first: list Boat's terms from docs.boat.dev and the SDK
-    (for example sandbox states like `archived` where Harbor says "asleep",
-    and "conversation" where Harbor says "agent"), then decide with Ian which
-    of Harbor's words stay.
+22. **Terminology follows Boat.** From docs.boat.dev/concepts: states show as
+    Boat's CLI shows them (`archived` is "stopped", `archiving` "stopping",
+    `provisioning` "starting"); "asleep" became "stopped", "wake" became
+    "resume", "sleeps soon" became "auto-stop soon", a named snapshot is a
+    "saved snapshot", "stop the agent" became "interrupt" (`i`, since Boat's
+    "stop" means the sandbox), "close agent" became "delete" its sandbox, and
+    "feedback" became "prompt". "Agent" stays: Boat's docs use it. Config keys
+    are unchanged. Status: done.
 23. **Download artifacts.** A key on the Artifacts tab saves the highlighted
     diff, file, or image to a local folder (default `~/Downloads/harbor/`).
-24. **Serve the project for UAT.** Boat's `host_port` gives a stable
-    `https://<sandbox>-<port>.on.boat.dev` URL. By default the URL carries a
-    `_token` query parameter, so only someone holding the full URL gets in;
-    `public: true` drops the token. `localhost: true` relays to a service bound
-    to 127.0.0.1 only. Plan: run the repo's serve command on the sandbox, host
-    its port with the token (not public), and show the URL with `C` to copy
-    it. For a URL nobody else can reach, an ssh port forward over Harbor's
-    existing shell path is the fallback.
+24. **UAT and evidence, for every kind of project.** Requested 2026-12-05.
+    Web projects are the main case, but there are also CLIs, MCP servers,
+    TUIs, GUIs, and more. Every kind gets generated evidence; web projects get
+    manual UAT as well, on top of their evidence. Two parts:
+    - Manual UAT for web projects (in addition to their evidence): run the repo's serve command on the
+      sandbox and host its port with Boat's default, token-gated public URL
+      (`host_port`, not `public: true`). Harbor shows the URL, with `C` to
+      copy it.
+    - Evidence for every kind, web included: Harbor (or the agent) produces
+      artifacts that show the change working, such as screenshots.
+      They land in the Artifacts tab and can be downloaded (item 23).
+    To research before building: what Boat offers for capture (desktop
+    streaming can drive and record the desktop to MP4; check for
+    screenshots), and one capture recipe per kind. For example: a browser
+    screenshot of the hosted URL for web, a terminal recording or rendered
+    transcript for a CLI or TUI, a request and response log for an MCP
+    server, and a desktop screenshot for a GUI. Where each recipe lives: the
+    per-repo config (item 25), likely an `evidence` command per repo.
 25. **A setup command per repo.** Decided 2026-12-05: each repo has its own
     setup command, a script or a task (usually `make`) in the codebase.
     Harbor runs it after the clone, before the agent starts, and a failure

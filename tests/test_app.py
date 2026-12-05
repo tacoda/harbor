@@ -148,7 +148,7 @@ async def run(steps, inspect=lambda app: None, boat=None, **options):
 
 
 def open_row(index):
-    """Open the agent on this Home row: 0 is up, 1 is asleep."""
+    """Open the agent on this Home row: 0 is running, 1 is stopped."""
     async def step(app, pilot):
         app.query_one("#agents").highlighted = index
         app.query_one("#agents").focus()
@@ -193,7 +193,7 @@ async def test_home_lists_every_agent_with_what_it_is_doing():
         rows(app, "#agents")))
     assert cards == ["0", "2", "n/a"]
     assert lines[0].startswith("? asks  codex  fix tests  tacoda/harbor")
-    assert lines[1].startswith("? asks, asleep  codex  write docs")
+    assert lines[1].startswith("? asks, stopped  codex  write docs")
 
 
 async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
@@ -233,7 +233,7 @@ async def test_home_shows_inbox_keys_only_while_the_inbox_has_focus():
     _, keys = await run([agents], inspect=footer)
     assert {"y", "d", "p", "x", "n", "q"} <= inbox_keys
     # On the agent list, the keys are the highlighted agent's: it's working
-    assert {"t", "s", "c", "x", "n", "q"} <= keys and not {"y", "d", "r"} & keys
+    assert {"t", "i", "c", "x", "n", "q"} <= keys and not {"y", "d", "r"} & keys
 
 
 # The agent view
@@ -260,9 +260,9 @@ async def test_the_details_follow_the_agent_list_cursor():
 
 
 async def test_a_working_agent_can_be_steered_and_stopped():
-    boat, keys = await run([into_agent, "t", tuple("this way"), "enter", "s"], inspect=footer)
+    boat, keys = await run([into_agent, "t", tuple("this way"), "enter", "i"], inspect=footer)
     assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
-    assert {"t", "s"} <= keys and not {"y", "d", "r"} & keys
+    assert {"t", "i"} <= keys and not {"y", "d", "r"} & keys
 
 
 async def test_y_d_p_r_answer_a_waiting_agent_waking_its_sandbox():
@@ -272,7 +272,7 @@ async def test_y_d_p_r_answer_a_waiting_agent_waking_its_sandbox():
         "Approved. Go ahead.", "Denied. Don't do that. too risky", "use v2",
         "Continue where you left off."]
     assert ("wake", BOX) in boat.calls
-    assert {"y", "d", "r"} <= keys and not {"t", "s"} & keys
+    assert {"y", "d", "r"} <= keys and not {"t", "i"} & keys
 
 
 async def test_messaging_a_sleeping_agent_wakes_its_sandbox_first():
@@ -556,7 +556,7 @@ async def test_a_finished_snapshot_save_lands_in_the_inbox():
     def home(app):
         app.seen = rows(app, "#inbox")
     _, items = await run([into_agent, "b", "enter", home], inspect=lambda app: app.seen)
-    assert any("◆ snapshot  base is ready" in row for row in items)
+    assert any("◆ saved snapshot  base is ready" in row for row in items)
 
 
 def bash_for_ssh(monkeypatch):
@@ -672,13 +672,13 @@ async def test_the_palette_offers_the_agent_commands_that_fit():
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
     assert "new agent" in working and "refresh" not in working
-    assert {"steer", "stop", "feedback", "shell", "logs", "close"} <= set(working)
+    assert {"steer", "interrupt", "prompt", "shell", "logs", "delete"} <= set(working)
     assert "approve" not in working
     assert {"approve", "deny", "continue"} <= set(waiting) and "steer" not in waiting
 
 
 async def test_a_palette_command_runs_on_the_agent():
     async def stop(app, pilot):
-        await find(app, pilot, "stop")
+        await find(app, pilot, "interrupt")
     boat, _ = await run([into_agent, stop])
     assert acted(boat) == [("interrupt", BOX, AGENT)]

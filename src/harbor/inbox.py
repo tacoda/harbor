@@ -25,7 +25,7 @@ OLDEST = datetime.min.replace(tzinfo=None)
 @dataclass(frozen=True)
 class Item:
     key: str
-    kind: str  # asks, waiting, error, degraded, snapshot
+    kind: str  # asks, waiting, error, degraded, saved snapshot
     text: str
     box_id: str | None = None  # the agent's sandbox, when the item is about one
     at: datetime | None = None
@@ -65,7 +65,7 @@ def event_items(events: list[tuple[datetime, LiveEvent]]) -> list[Item]:
 def save_item(at: datetime, snapshot: Snapshot) -> Item:
     text = (f"{snapshot.name} is ready" if snapshot.status == "ready"
             else f"{snapshot.name} failed: {snapshot.error}")
-    return Item(f"snapshot:{snapshot.name}:{at.isoformat()}", "snapshot", text, None, at)
+    return Item(f"snapshot:{snapshot.name}:{at.isoformat()}", "saved snapshot", text, None, at)
 
 
 def all_items(fleet, events=(), saves=()) -> list[Item]:

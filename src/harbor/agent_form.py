@@ -49,7 +49,7 @@ class AgentForm(ModalScreen[Order | None]):
             yield Input(placeholder="prompt: what should the agent do?", id="prompt")
             if self.snapshots:
                 yield Select([(name, name) for name in self.snapshots],
-                             prompt="snapshot (none: start empty)",
+                             prompt="saved snapshot (none: start empty)",
                              value=self.last.snapshot or Select.NULL, id="snapshot")
             if self.environments:
                 yield Select([(name, name) for name in self.environments],

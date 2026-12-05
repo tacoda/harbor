@@ -53,12 +53,12 @@ RESUME_PROMPT = "Continue where you left off."
 # The highlighted agent's keys. Those that fit only one state hide in the other.
 AGENT_KEYS = [Binding("y", "approve", "Approve"), Binding("d", "deny", "Deny"),
               Binding("r", "continue_agent", "Continue"), Binding("t", "steer", "Steer"),
-              Binding("s", "stop_agent", "Stop"), Binding("p", "prompt", "Feedback"),
+              Binding("i", "stop_agent", "Interrupt"), Binding("p", "prompt", "Prompt"),
               Binding("c", "shell", "Shell"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
-              Binding("b", "snapshot", "Save snapshot"),
+              Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("right_square_bracket", "next_inbox", "Next in inbox"),
-              Binding("x", "close_agent", "Close"),
+              Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
               Binding("2", "tab('artifacts')", "Artifacts", show=False),
               Binding("3", "tab('logs')", "Logs", show=False),
@@ -107,7 +107,7 @@ class Harbor(App):
     """
     BINDINGS = [
         Binding("n", "new_agent", "New agent"),
-        Binding("S", "snapshots", "Snapshots"),
+        Binding("S", "snapshots", "Saved snapshots"),
         Binding("E", "environments", "Environments"),
         Binding("W", "hooks", "Webhooks"),
         Binding("C", "copy", "Copy"),
@@ -293,7 +293,7 @@ class Harbor(App):
         self.refresh_inbox()
 
     def open_item(self, item: Item) -> None:
-        if item.kind == "snapshot":
+        if item.kind == "saved snapshot":
             self.action_snapshots()
         elif item.box_id:
             self.open_agent(item.box_id)
@@ -354,7 +354,7 @@ class Harbor(App):
         every agent, and a shell for every agent whose sandbox is up."""
         found = self.agent_commands()
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
-                  ("snapshots", "list, delete, and start agents from snapshots (S)",
+                  ("saved snapshots", "list, delete, and start agents from saved snapshots (S)",
                    self.action_snapshots),
                   ("environments", "variables, secret files, and what Boat passes in (E)",
                    self.action_environments),
@@ -419,7 +419,7 @@ class Harbor(App):
             self.call_from_thread(self.reload)
 
     def _tell(self, done: str, pick: Pick, text: str) -> None:
-        """Send the agent a message, waking its sandbox first if it's asleep."""
+        """Send the agent a message, resuming its sandbox first if it's stopped."""
         self._act(done, self._wake_and_prompt, pick, text)
 
     def _wake_and_prompt(self, pick: Pick, text: str) -> None:
@@ -451,7 +451,7 @@ class Harbor(App):
 
     def action_stop_agent(self) -> None:
         if p := self._agent():
-            self._act("Agent stopped", self.boat.interrupt, p.box.id, p.agent.id)
+            self._act("Agent interrupted", self.boat.interrupt, p.box.id, p.agent.id)
 
     def action_continue_agent(self) -> None:
         if p := self._waiting():
@@ -470,7 +470,7 @@ class Harbor(App):
             self.deny(p)
 
     def feedback(self, p: Pick) -> None:
-        self._ask("Feedback for the agent", lambda text: self._tell("Feedback sent", p, text))
+        self._ask("Prompt for the agent", lambda text: self._tell("Prompt sent", p, text))
 
     def approve(self, p: Pick) -> None:
         self._tell("Approved", p, APPROVE)
@@ -495,17 +495,17 @@ class Harbor(App):
             ok, items = self._call(self.boat.artifacts, pick.box.id)
             changed = [a.title for a in items if a.kind == "diff"] if ok else []
         warning = f"\n\nUnpushed changes in: {', '.join(changed)}." if changed else ""
-        question = f"Close this agent? Its sandbox {pick.box.name} is deleted for good.{warning}"
-        dialog = Confirm(question, "Close agent")
+        question = f"Delete this agent's sandbox {pick.box.name}? It's gone for good.{warning}"
+        dialog = Confirm(question, "Delete sandbox")
         self.call_from_thread(self.push_screen, dialog, lambda yes: yes and self._close(pick))
 
     def _close(self, pick: Pick) -> None:
-        self._act(f"Closed. Deleting {pick.box.name}", self.boat.delete, pick.box.id)
+        self._act(f"Deleting {pick.box.name}", self.boat.delete, pick.box.id)
         self.details.forget(pick.box.id)
 
     @work(thread=True)
     def action_shell(self) -> None:
-        """The Shell tab: ssh into the agent's sandbox, inside Harbor. Wakes it first."""
+        """The Shell tab: ssh into the agent's sandbox, inside Harbor. Resumes it first."""
         pick, view = self.call_from_thread(lambda: (self._pick(), self.details))
         if not pick:
             return
@@ -513,7 +513,7 @@ class Harbor(App):
             self.call_from_thread(view.show_shell)
             return
         if not pick.box.live:
-            self.call_from_thread(self.notify, "Waking its sandbox…")
+            self.call_from_thread(self.notify, "Resuming its sandbox…")
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
             self.call_from_thread(view.attach, pick.box.id, Console(argv, f"shell {pick.box.name}"))
@@ -528,7 +528,7 @@ class Harbor(App):
         """Save the agent's sandbox under a name, so new agents can start from it."""
         if not (pick := self._pick()):
             return
-        question = ("Save this sandbox as a snapshot. It keeps everything on its disk "
+        question = ("Save this sandbox as a saved snapshot. It keeps everything on its disk "
                     "(files, cloned repos) and its env. Name:")
         self._ask(question, partial(self._save_snapshot, pick), self.settings.snapshot or "base")
 
@@ -536,7 +536,7 @@ class Harbor(App):
         if problem := snapshot_name_problem(name):
             self.notify(problem, severity="error")
             return
-        self.notify(f"Saving snapshot {name}. This can take minutes; Harbor says when it's done.")
+        self.notify(f"Saving {name}. This can take minutes; Harbor says when it's done.")
         self._wait_for_snapshot(pick.box.id, name)
 
     @work(thread=True, group="snapshots")
@@ -547,20 +547,20 @@ class Harbor(App):
             return
         self.call_from_thread(self.record_save, snapshot)
         if snapshot.status == "ready":
-            self.call_from_thread(self.notify, f"Snapshot {name} is ready.")
+            self.call_from_thread(self.notify, f"Saved snapshot {name} is ready.")
             self.call_from_thread(self.load_snapshots)
         else:
-            self.call_from_thread(self.notify, f"Snapshot {name} failed: {snapshot.error}",
+            self.call_from_thread(self.notify, f"Saved snapshot {name} failed: {snapshot.error}",
                                   severity="error")
 
     @work(thread=True)
     def action_desktop(self) -> None:
-        """Open the agent's sandbox desktop in the browser. Wakes it first."""
+        """Open the agent's sandbox desktop in the browser. Resumes it first."""
         pick = self.call_from_thread(self._pick)
         if not pick:
             return
         if not pick.box.live:
-            self.call_from_thread(self.notify, "Waking its sandbox…")
+            self.call_from_thread(self.notify, "Resuming its sandbox…")
         ok, url = self._call(self._desktop_url, pick)
         if ok and url:
             webbrowser.open(url)

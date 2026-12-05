@@ -15,7 +15,7 @@ from textual.message import Message
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from harbor.core import Box
+from harbor.core import Box, state_word
 from harbor.inbox import Item
 from harbor.live import LiveEvent
 from harbor.view import Pick
@@ -24,7 +24,7 @@ STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
 CARDS = 3  # agents working, in inbox, cost this month
 INBOX_LOOKS = {"asks": ("?", "yellow"), "waiting": ("○", "cyan"), "error": ("▲", "red"),
-               "degraded": ("▲", "yellow"), "snapshot": ("◆", "green")}
+               "degraded": ("▲", "yellow"), "saved snapshot": ("◆", "green")}
 SCROLLBAR = 2
 
 
@@ -48,12 +48,12 @@ def status(pick: Pick, now: datetime) -> Text:
     if box.issue:
         return Text(f"▲ {box.issue}", "red")
     if not agent:
-        return Text(f"■ {box.state}, no agent", "dim")
+        return Text(f"■ {state_word(box.state)}, no agent", "dim")
     if agent.running:
         return Text("● working", "cyan")
-    when = "  ◷ sleeps soon" if stops_soon(box, now) else ""
+    when = "  ◷ auto-stop soon" if stops_soon(box, now) else ""
     if not box.live:
-        when = ", asleep"
+        when = ", stopped"
     if agent.asks:
         return Text(f"? asks{when}", "yellow")
     return Text(f"○ waiting{when}", "dim")
@@ -129,7 +129,7 @@ class InboxList(OptionList):
     """The inbox on Home. Its keys act on the highlighted item."""
 
     BINDINGS = [Binding("y", "act('approve')", "Approve"), Binding("d", "act('deny')", "Deny"),
-                Binding("p", "act('feedback')", "Feedback"),
+                Binding("p", "act('feedback')", "Prompt"),
                 Binding("x", "act('dismiss')", "Dismiss")]
 
     def action_act(self, action: str) -> None:
@@ -178,7 +178,7 @@ class Dashboard(Vertical):
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
         inbox = self.query_one("#inbox")
-        inbox.border_title = "Inbox · y approve · d deny · p feedback · x dismiss · Enter opens"
+        inbox.border_title = "Inbox · y approve · d deny · p prompt · x dismiss · Enter opens"
         inbox.display = False
 
     def show_inbox(self, items: list[Item]) -> None:
