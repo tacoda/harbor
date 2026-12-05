@@ -262,6 +262,8 @@ each one feeds the next.
     - Evidence for every kind, web included: Harbor (or the agent) produces
       artifacts that show the change working, such as screenshots.
       They land in the Artifacts tab and can be downloaded (item 23).
+    Status: manual UAT is done (`u`, Boat's default token-gated URL). The
+    evidence part waits on one decision, below.
     To research before building: what Boat offers for capture (desktop
     streaming can drive and record the desktop to MP4; check for
     screenshots), and one capture recipe per kind. For example: a browser

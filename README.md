@@ -132,6 +132,7 @@ it's doing:
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
+| `u` | Serve its repo for UAT and show the URL | always |
 | `]` | Highlight the next agent with something in the inbox | always |
 | `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
@@ -167,6 +168,21 @@ key on the sandbox, writes the host key Boat reports to
 `StrictHostKeyChecking=yes`. Every key goes to the shell except `ctrl+]`, which
 takes you back to Results. The shell keeps running while you're elsewhere, so
 `c` brings it back.
+
+## UAT
+
+`u` serves the highlighted agent's repo so you can test it by hand. Harbor
+resumes the sandbox, runs the repo's `serve` command inside its clone (only if
+nothing answers on its `port` yet), and hosts that port on a Boat public URL.
+The URL carries a token, so only people holding the whole URL can open it;
+share it with your testers, and press `C` to copy it. Set both under the repo's
+table in the config:
+
+```toml
+[repo."tacoda/harbor"]
+serve = "make serve"
+port = 8000
+```
 
 ## Saved snapshots
 

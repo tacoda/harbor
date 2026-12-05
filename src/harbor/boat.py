@@ -14,9 +14,11 @@ from urllib.parse import urlsplit
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.boat_helpers import exec_command
+from boat_sdk.models.command_request import CommandRequest
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_environment_request import CreateSandboxEnvironmentRequest
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
+from boat_sdk.models.host_port_request import HostPortRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_environment import SandboxEnvironment
@@ -255,6 +257,19 @@ class Boat:
     def delete(self, sandbox_id: str) -> None:
         # Boat refuses the delete unless this header repeats the id.
         self.api.delete_sandbox(x_ascii_confirm_delete=sandbox_id, sandbox_id=sandbox_id)
+
+    def serve(self, sandbox_id: str, folder: str, command: str, port: int) -> str:
+        """Run the repo's serve command for UAT and return its URL.
+
+        The command starts once, in the background: nothing starts if the port already
+        answers. The URL is Boat's default, which carries a token, so only someone holding
+        the whole URL gets in. It relays to localhost, which also reaches 0.0.0.0 servers.
+        """
+        script = (f"{HARBOR_MARK}\n(exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null "
+                  f"|| {{ cd {folder} && {command}; }}")
+        self.api.command(sandbox_id, CommandRequest(command=script, detached=True))
+        request = HostPortRequest(port=port, localhost=True, title="UAT")
+        return self.api.host_port(sandbox_id, host_port_request=request).url
 
     def desktop_url(self, sandbox_id: str) -> str | None:
         return self.api.desktop(sandbox_id).desktop_url

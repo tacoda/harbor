@@ -28,6 +28,10 @@ class RepoCommands:
     serve: str = ""  # runs the project for UAT
     port: int | None = None  # where serve listens
 
+    @property
+    def servable(self) -> bool:
+        return bool(self.serve and self.port)
+
 
 @dataclass(frozen=True)
 class Settings:

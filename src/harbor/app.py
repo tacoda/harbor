@@ -44,6 +44,7 @@ from harbor.inbox import (
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
+from harbor.message_bar import ResultScreen
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
@@ -57,6 +58,7 @@ AGENT_KEYS = [Binding("y", "approve", "Approve"), Binding("d", "deny", "Deny"),
               Binding("c", "shell", "Shell"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
+              Binding("u", "uat", "UAT"),
               Binding("right_square_bracket", "next_inbox", "Next in inbox"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
@@ -567,6 +569,31 @@ class Harbor(App):
             webbrowser.open(url)
         elif ok:
             self.call_from_thread(self.notify, "Nothing to open yet. Try again.")
+
+    def action_uat(self) -> None:
+        """Serve the highlighted agent's repo for UAT, with the repo's own serve command."""
+        if not (pick := self._pick()):
+            return
+        repo = pick.box.labels.get("harbor/repo", "")
+        commands = self.settings.commands_for(repo)
+        if not commands.servable:
+            self.notify(f'Add serve and port under [repo."{repo or "owner/name"}"] in the config.',
+                        severity="warning")
+            return
+        self.notify("Serving for UAT…")
+        self._serve(pick, Order(prompt="", provider="", repo=repo).folder, commands)
+
+    @work(thread=True, group="uat")
+    def _serve(self, pick: Pick, folder: str, commands) -> None:
+        ok, url = self._call(self._wake_and_serve, pick.box.id, folder, commands)
+        if ok:
+            text = (f"{url}\n\nThe URL carries a token: anyone holding all of it can open the "
+                    "app, so share it only with your testers. Press C to copy it.")
+            self.call_from_thread(self.push_screen, ResultScreen(f"UAT: {pick.box.name}", text))
+
+    def _wake_and_serve(self, box_id: str, folder: str, commands) -> str:
+        self.boat.wake(box_id)
+        return self.boat.serve(box_id, folder, commands.serve, commands.port)
 
     def record_save(self, snapshot) -> None:
         self.saves.append((datetime.now(UTC), snapshot))

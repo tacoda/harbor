@@ -477,3 +477,15 @@ def test_a_repos_setup_command_runs_in_its_folder_after_the_clone():
     Boat(api).start_agent(order)
     script = api.command.call_args.args[1].command
     assert script.endswith("git clone https://github.com/a/b.git ~/b && cd ~/b && make setup")
+
+
+def test_serve_starts_the_command_once_in_the_background_and_hosts_its_port_with_a_token():
+    api = fake_api()
+    api.host_port.return_value.url = "https://bx-8000.on.boat.dev/?_token=t"
+    url = Boat(api).serve(ID, "~/harbor", "make serve", 8000)
+    assert url == "https://bx-8000.on.boat.dev/?_token=t"
+    request = api.command.call_args.args[1]
+    assert request.detached and "/dev/tcp/127.0.0.1/8000" in request.command
+    assert "cd ~/harbor && make serve" in request.command
+    hosted = api.host_port.call_args.kwargs["host_port_request"]
+    assert (hosted.port, hosted.localhost) == (8000, True) and not hosted.public  # token-gated
