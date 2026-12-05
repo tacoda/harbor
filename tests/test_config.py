@@ -1,6 +1,6 @@
 import pytest
 
-from harbor.config import RepoCommands, Settings, load
+from harbor.config import RepoCommands, Settings, init, load
 
 
 def test_no_file_means_defaults(tmp_path):
@@ -59,3 +59,18 @@ def test_unknown_repo_command_keys_are_rejected(tmp_path):
     path.write_text('[repo."tacoda/harbor"]\nbuild = "make"\n')
     with pytest.raises(ValueError, match="tacoda/harbor.*build"):
         load(path)
+
+
+def test_init_writes_a_private_config_with_the_key(tmp_path):
+    path = tmp_path / "harbor" / "config.toml"
+    init(path, 'k"1')
+    assert load(path).api_key == 'k"1'
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_init_never_overwrites_a_config(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('repo_owners = ["tacoda"]\n')
+    with pytest.raises(FileExistsError):
+        init(path, "k")
+    assert load(path).repo_owners == ("tacoda",)

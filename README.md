@@ -18,13 +18,14 @@ environment (`base`).
 
 ```bash
 uv tool install harbor-tui
+harbor init
 harbor
 ```
 
-Harbor needs a [Boat API key](https://boat.dev/dashboard?tab=api-keys). Put it
-in `~/.config/harbor/config.toml` as `api_key = "..."`, then run
-`chmod 600 ~/.config/harbor/config.toml` so only you can read it. If
-`BOAT_API_KEY` is set, it wins over the file.
+`harbor init` asks for your [Boat API key](https://boat.dev/dashboard?tab=api-keys)
+without echoing it, and writes it to `~/.config/harbor/config.toml` as
+`api_key`. Only you can read that file (mode `600`), and `init` never
+overwrites one that exists. If `BOAT_API_KEY` is set, it wins over the file.
 
 To run from a clone instead, use `uv run harbor`.
 

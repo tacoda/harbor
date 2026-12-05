@@ -5,6 +5,7 @@ The Boat API key comes from the env var `token_env` names, or else from
 every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox.
 """
 
+import json
 import os
 import tomllib
 from dataclasses import dataclass, field
@@ -79,6 +80,14 @@ class Settings:
             raise ValueError(f"Set api_key in {CONFIG_PATH} or {self.token_env}. Create a key "
                              "at https://boat.dev/dashboard?tab=api-keys")
         return Boat.connect(self.token, self.base_url, self.identity())
+
+
+def init(path: Path, api_key: str) -> None:
+    """Write a config holding the API key, readable only by you. Never overwrites one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as file:
+        file.write(f"api_key = {json.dumps(api_key)}\n")
 
 
 def load(path: Path = CONFIG_PATH) -> Settings:
