@@ -1,15 +1,14 @@
-"""Harbor: a dashboard of Boat sandboxes and agents, with panes for shells and diffs.
+"""Harbor: Home, then a sandbox's view, then an agent's view. Escape steps back.
 
-The dashboard is home. Its highlighted row is what every key acts on. The
-message bar at the bottom talks to the highlighted agent, and Results keeps every
-reply agents wrote. Enter on a sandbox row opens a shell pane.
+Home is a global view: four numbers and one line per sandbox. A sandbox's view
+holds its agents and a shell, and its keys act on the sandbox. An agent's view
+holds its results and artifacts with a message bar, and its keys act on the agent.
 """
 
 import webbrowser
 from dataclasses import replace
 from functools import partial
 
-from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -18,7 +17,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Input, Label
 
 from harbor.agent_form import AgentForm
-from harbor.artifacts_pane import ArtifactsPane
+from harbor.agent_view import AgentScreen
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
@@ -26,15 +25,21 @@ from harbor.core import Agent, Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.find import Navigate
 from harbor.local import Hidden, pin, public_key, ssh_command
-from harbor.message_bar import MessageBar, ResultScreen
-from harbor.panes import Panes
+from harbor.sandbox_view import SandboxScreen
 from harbor.view import Pick, picks, search_text
 
-NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
+NO_TARGET = "Open a sandbox first: Enter on its row, or press / to search."
 APPROVE = "Approved. Go ahead."
 DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
 HIDDEN_NOTE = "Removed from Harbor; it still exists on Boat. h shows hidden agents."
+# Which keys work on which screen. Home takes none of these; s, r, and x mean the
+# sandbox in its view and the agent in the agent's view.
+SANDBOX_ACTIONS = {"new_agent", "stop", "resume", "fork", "rename", "delete", "shell", "desktop",
+                   "toggle_hidden"}
+AGENT_ACTIONS = {"approve", "deny", "prompt", "steer", "interrupt", "stop", "resume", "delete",
+                 "artifacts"}
+SCOPED = SANDBOX_ACTIONS | AGENT_ACTIONS
 
 
 class Ask(ModalScreen[str | None]):
@@ -57,28 +62,20 @@ class Ask(ModalScreen[str | None]):
         self.dismiss(event.value.strip() or None)
 
 
-def target_line(pick: Pick) -> Text:
-    """The dashboard's line about the highlighted row."""
-    if pick.agent:
-        return Text(search_text(pick))
-    values = [str(value) for name, value in pick.box.details if value is not None and name != "id"]
-    return Text(" · ".join(values))
-
-
 class Harbor(App):
     TITLE = "Harbor"
     COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
     #dashboard { height: 1fr; }
-    #result { width: 90%; height: 85%; padding: 1 2; background: $panel; border: tall $accent; }
-    ResultScreen { align: center middle; }
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
-    #panels { height: 1fr; }
-    #sandboxes { height: 2fr; border: round $panel-lighten-2; }
-    #attention, #results { height: 1fr; border: round $panel-lighten-2; }
-    #target { height: 1; padding: 0 1; }
+    #sandboxes { height: 1fr; border: round $panel-lighten-2; }
+    #box-info { height: 1; padding: 0 1; }
+    #tabs { height: 1fr; }
+    #tabs OptionList { height: 1fr; border: none; }
+    #result { width: 90%; height: 85%; padding: 1 2; background: $panel; border: tall $accent; }
+    ResultScreen { align: center middle; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
     AgentForm { align: center middle; }
@@ -87,13 +84,10 @@ class Harbor(App):
     #agent-form .hint { color: $text-muted; margin-top: 1; }
     """
     BINDINGS = [
+        Binding("n", "new_sandbox", "New sandbox"),
         Binding("a", "new_agent", "Agent"),
-        Binding("n", "new_sandbox", "New"),
-        Binding("s", "stop", "Stop"),
         Binding("r", "resume", "Start"),
-        Binding("f", "fork", "Fork"),
-        Binding("e", "rename", "Rename"),
-        Binding("x", "delete", "Delete"),
+        Binding("s", "stop", "Stop"),
         Binding("y", "approve", "Approve"),
         Binding("d", "deny", "Deny"),
         Binding("p", "prompt", "Feedback"),
@@ -101,13 +95,12 @@ class Harbor(App):
         Binding("i", "interrupt", "Interrupt"),
         Binding("c", "shell", "Shell"),
         Binding("v", "artifacts", "Artifacts"),
-        Binding("o", "desktop", "Open"),
-        Binding("w", "panes", "Panes"),
-        Binding("f2", "next_pane", "Next pane"),
-        Binding("slash", "command_palette", "Find"),
-        Binding("escape", "home", "Home"),
-        Binding("ctrl+right_square_bracket", "home", "Home", show=False),
+        Binding("f", "fork", "Fork"),
+        Binding("e", "rename", "Rename"),
+        Binding("x", "delete", "Delete"),
+        Binding("o", "desktop", "Desktop"),
         Binding("h", "toggle_hidden", "Hidden"),
+        Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
     ]
@@ -124,25 +117,30 @@ class Harbor(App):
         self.last = Order(prompt="", provider="")  # the form remembers your provider and model
         self.repos: list[str] = []  # owner/name, from gh
         self.fleet: list = []  # [(box, [agent])] from the last refresh
-        self.target: Pick | None = None  # the highlighted dashboard row
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
+        self.views: dict[str, SandboxScreen] = {}  # box id -> its view, kept while you're away
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield Dashboard(id="dashboard")
-        yield MessageBar(self.boat, id="message")
-        yield Panes(id="panes")
         yield Footer()
 
     def on_mount(self) -> None:
-        self._show_panes(False)
         self.reload()
         self.load_repos()
         self.set_interval(self.poll_seconds, self.reload)
 
     def on_unmount(self) -> None:
-        for panes in self.query(Panes):  # gone already when the screen tore down first
-            panes.close_all()
+        for view in self.views.values():
+            view.close()
+
+    def check_action(self, action: str, parameters: tuple) -> bool:
+        """A key works, and shows in the footer, only on the screen it belongs to."""
+        if action not in SCOPED:
+            return True
+        if isinstance(self.screen, AgentScreen):
+            return action in AGENT_ACTIONS
+        return isinstance(self.screen, SandboxScreen) and action in SANDBOX_ACTIONS
 
     # Loading
 
@@ -182,140 +180,85 @@ class Harbor(App):
             self.call_from_thread(self._show_fleet, [(box, self._agents_of(box)) for box in boxes])
 
     def _show_fleet(self, fleet) -> None:
-        """New data everywhere: the dashboard, the target, and open agent panes."""
+        """New data everywhere: Home, every sandbox view, and an open agent view."""
         self.raw_fleet = fleet
-        fleet = [(box, [a for a in agents if self.show_hidden or a.id not in self.hidden])
-                 for box, agents in fleet]
-        self.fleet = fleet
-        fresh = {pick.key: pick for pick in picks(fleet)}
-        self.target = fresh.get(self.target.key) if self.target else None
-        bar = self.query_one(MessageBar)
-        if bar.pick:
-            bar.set_target(fresh.get(bar.pick.key))
-        self.query_one(Dashboard).show(fleet, self._marks())
+        self.fleet = [(box, self._visible(agents)) for box, agents in fleet]
+        self.query_one(Dashboard).show(self.fleet)
+        self._refresh_sandbox_views()
+        self._refresh_agent_views()
 
-    def _marks(self) -> dict:
-        """Row marks: an open pane, or an agent that is hidden but shown with h."""
-        marks = {key: "▣ pane open" for key in self.query_one(Panes).open}
-        marks |= {pick.key: "⊘ hidden" for pick in picks(self.fleet)
+    def _visible(self, agents: list[Agent]) -> list[Agent]:
+        return [a for a in agents if self.show_hidden or a.id not in self.hidden]
+
+    def _refresh_sandbox_views(self) -> None:
+        hidden = {pick.key: "⊘ hidden" for pick in picks(self.fleet)
                   if pick.agent and pick.agent.id in self.hidden}
-        return marks
+        for box, agents in self.fleet:
+            if view := self.views.get(box.id):
+                view.update(box, agents, hidden)
+
+    def _refresh_agent_views(self) -> None:
+        fresh = {pick.key: pick for pick in picks(self.fleet)}
+        for screen in self.screen_stack:
+            if isinstance(screen, AgentScreen) and screen.target.key in fresh:
+                screen.update(fresh[screen.target.key])
 
     def action_toggle_hidden(self) -> None:
         self.show_hidden = not self.show_hidden
         self.notify("Showing hidden agents." if self.show_hidden else "Hiding hidden agents.")
         self._show_fleet(self.raw_fleet)
 
-    # Views
+    # Screens
 
-    def _show_panes(self, shown: bool) -> None:
-        self.query_one(Dashboard).display = not shown
-        self.query_one(Panes).display = shown
-        self.query_one(MessageBar).display = not shown
+    def on_dashboard_opened(self, message: Dashboard.Opened) -> None:
+        self.open_sandbox(message.box.id)
 
-    def action_home(self) -> None:
-        """Back to the dashboard. Open panes keep running."""
-        self._show_panes(False)
-        self.query_one("#sandboxes").focus()
+    def open_sandbox(self, box_id: str, tab: str = "agents", agent_id: str | None = None):
+        """Open a sandbox's view, made once and kept, so its shell lives while you're away."""
+        box, agents = next(((b, a) for b, a in self.fleet if b.id == box_id), (None, []))
+        if box is None:
+            return None
+        if box_id not in self.views:
+            self.views[box_id] = SandboxScreen(box, agents)
+            self.install_screen(self.views[box_id], name=f"sandbox-{box_id}")
+        while len(self.screen_stack) > 1:
+            self.pop_screen()
+        self.push_screen(f"sandbox-{box_id}")
+        view = self.views[box_id]
+        self.call_after_refresh(view.show_tab, tab)
+        agent = next((a for a in agents if a.id == agent_id), None)
+        if agent:
+            self.open_agent(Pick(box, agent))
+        return view
 
-    def action_panes(self) -> None:
-        panes = self.query_one(Panes)
-        key = panes.focused_key() or next(iter(panes.open), None)
-        if key is None:
-            self.notify("No panes open. Enter on a row opens one.", severity="warning")
-            return
-        self._show_pane(key)
+    def on_sandbox_screen_agent_opened(self, message: SandboxScreen.AgentOpened) -> None:
+        self.open_agent(message.pick)
 
-    def action_next_pane(self) -> None:
-        if key := self.query_one(Panes).next_key():
-            self._show_pane(key)
-
-    def _show_pane(self, key: tuple) -> None:
-        self._show_panes(True)
-        self.query_one(Panes).show(key)
-
-    def on_dashboard_targeted(self, message: Dashboard.Targeted) -> None:
-        self.target = message.pick
-        self.query_one(Dashboard).show_target(target_line(message.pick))
-        self.query_one(MessageBar).set_target(message.pick if message.pick.agent else None)
-
-    def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
-        if message.text:  # a Results row: show the whole reply
-            agent = message.pick.agent.harness or "agent"
-            self.push_screen(ResultScreen(f"{agent} · {message.pick.box.name}", message.text))
-        else:
-            self.open_pick(message.pick)
-
-    def open_pick(self, pick: Pick) -> None:
-        """An agent: its message box. A sandbox: a shell pane."""
-        self.target = pick
-        if pick.agent:
-            self.talk_to(pick)
-        else:
-            self.action_shell()
-
-    def talk_to(self, pick: Pick) -> None:
-        """Highlight the agent and put the cursor in the message bar."""
-        self.focus_row(pick)
-        self.target = pick
-        self.query_one(MessageBar).set_target(pick)
-        self.call_after_refresh(self.query_one(MessageBar).focus_input)
-
-    def on_artifacts_pane_closed(self, message: ArtifactsPane.Closed) -> None:
-        self._close(message.pane)
-
-    def action_artifacts(self) -> None:
-        """The artifacts pane for the highlighted sandbox (or the agent's sandbox)."""
-        if not (p := self._box()):
-            return
-        if not p.box.live:
-            self.notify("Start it first (r).", severity="warning")
-            return
-        key, panes = (p.box.id, "artifacts"), self.query_one(Panes)
-        if key not in panes.open:
-            agents = next((agents for box, agents in self.fleet if box.id == p.box.id), [])
-            panes.add(key, ArtifactsPane(p.box, self.boat, agents))
-        self._show_pane(key)
-
-    def on_console_closed(self, message: Console.Closed) -> None:
-        self.notify("Shell closed.")
-        self._close(message.console)
-
-    def on_console_left(self) -> None:
-        self.action_home()
-
-    def _close(self, pane) -> None:
-        panes = self.query_one(Panes)
-        panes.drop(pane)
-        if not panes.open:
-            self.action_home()
+    def open_agent(self, pick: Pick) -> None:
+        self.push_screen(AgentScreen(pick, self.boat))
 
     def entries(self) -> list[tuple[str, str, object]]:
-        """What search offers: (text, help, action) for every row and every live shell."""
+        """What search offers: (text, help, action) for every sandbox, agent, and live shell."""
         found = []
         for pick in picks(self.fleet):
-            go = partial(self.talk_to, pick) if pick.agent else partial(self.focus_row, pick)
-            found.append((search_text(pick), "message it" if pick.agent else "select", go))
+            agent_id = pick.agent.id if pick.agent else None
+            go = partial(self.open_sandbox, pick.box.id, "agents", agent_id)
+            found.append((search_text(pick), "open", go))
             if pick.shell:
-                text = f"shell {pick.box.name}"
-                found.append((text, "a shell inside Harbor", partial(self.open_pick, pick)))
+                go = partial(self.open_shell, pick.box.id)
+                found.append((f"shell {pick.box.name}", "a shell inside Harbor", go))
         return found
 
-    def focus_row(self, pick: Pick) -> None:
-        self._show_panes(False)
-        self.query_one(Dashboard).highlight(pick.key)
+    def open_shell(self, box_id: str) -> None:
+        if self.open_sandbox(box_id):
+            self.call_after_refresh(self.action_shell)
 
     # The target
 
     def _pick(self) -> Pick | None:
-        """In the panes view, the focused pane's sandbox. On the dashboard, the highlighted row."""
-        panes = self.query_one(Panes)
-        if panes.display and (key := panes.focused_key()):
-            return Pick(self._box_by_id(key[0]))
-        return self.target
-
-    def _box_by_id(self, box_id: str) -> Box | None:
-        return next((box for box, _ in self.fleet if box.id == box_id), None)
+        """What the screen is about: a sandbox, or an agent. Home has none."""
+        on_a_view = isinstance(self.screen, SandboxScreen | AgentScreen)
+        return self.screen.target if on_a_view else None
 
     def _box(self) -> Pick | None:
         pick = self._pick()
@@ -327,7 +270,7 @@ class Harbor(App):
     def _agent(self) -> Pick | None:
         pick = self._pick()
         if not (pick and pick.agent):
-            self.notify("Pick an agent first: highlight its row, or press /.", severity="warning")
+            self.notify("Highlight an agent first.", severity="warning")
             return None
         return pick
 
@@ -383,6 +326,8 @@ class Harbor(App):
         if (p := self._box()) and p.agent:
             hidden = self.hidden.toggle(p.agent.id)
             self.notify(HIDDEN_NOTE if hidden else "Agent restored.")
+            if hidden:
+                self.pop_screen()  # back to the sandbox, where it no longer shows
             self._show_fleet(self.raw_fleet)
         elif p:
             self._ask(f"Delete {p.box.name} for good? Type {p.box.id} to confirm",
@@ -393,6 +338,9 @@ class Harbor(App):
             self.notify("Delete canceled: the id did not match.", severity="warning")
             return
         self._act(f"Deleting {pick.box.name}", self.boat.delete, pick.box.id)
+        self.pop_screen()  # its view goes with it
+        self.uninstall_screen(f"sandbox-{pick.box.id}")
+        self.views.pop(pick.box.id).close()
 
     def action_new_agent(self) -> None:
         """A new agent on the highlighted sandbox: repo, provider, model, prompt."""
@@ -443,29 +391,30 @@ class Harbor(App):
 
     @work(thread=True)
     def action_shell(self) -> None:
-        pick = self.call_from_thread(self._box)
+        """The Shell tab: ssh into the sandbox, inside Harbor. One shell per sandbox."""
+        pick, view = self.call_from_thread(lambda: (self._box(), self.screen))
         if not pick:
             return
         if not pick.box.live:
-            self.call_from_thread(self.notify, "Resume it first (r).", severity="warning")
+            self.call_from_thread(self.notify, "Start it first (r).", severity="warning")
             return
-        key = Pick(pick.box).key
-        if key in self.query_one(Panes).open:
-            self.call_from_thread(self._show_pane, key)
+        if view.console():
+            self.call_from_thread(view.show_shell)
             return
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
-            self.call_from_thread(self._attach_shell, pick, argv)
+            self.call_from_thread(view.attach, Console(argv, f"shell {pick.box.name}"))
 
     def _ssh_argv(self, pick: Pick) -> list[str]:
         key = self.settings.key
         target = self.boat.ssh(pick.box.id, public_key(key))
         return ssh_command(target, key, pinned=pin(target))
 
-    def _attach_shell(self, pick: Pick, argv: list[str]) -> None:
-        key = Pick(pick.box).key
-        self.query_one(Panes).add(key, Console(argv, f"shell {pick.box.name}"))
-        self._show_pane(key)
+    def action_artifacts(self) -> None:
+        if (p := self._box()) and not p.box.live:
+            self.notify("Start it first (r).", severity="warning")
+        elif p:
+            self.screen.show_tab("artifacts")
 
     @work(thread=True)
     def action_desktop(self) -> None:

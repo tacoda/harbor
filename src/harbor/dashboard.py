@@ -1,8 +1,7 @@
-"""The dashboard, Harbor's home: metrics, every sandbox, and what needs you.
+"""Home: a global view of what is going on. Four numbers, then one line per sandbox.
 
-The rules are plain functions over picks, so they are easy to test. The widget
-only lays them out. The highlighted row is the target of every key, so you act
-on a sandbox without leaving the dashboard. Enter opens the row.
+Home only shows. Every operation happens in a sandbox's view (Enter opens it).
+The rules are plain functions, so they are easy to test.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -14,14 +13,12 @@ from textual.message import Message
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
+from harbor.core import Box
 from harbor.view import Pick, agent_label, box_label, picks
 
 STOP_WARNING = timedelta(minutes=15)
-
-
-def busy_boxes(items: list[Pick]) -> set[str]:
-    """Ids of the boxes with at least one running agent."""
-    return {p.box.id for p in items if p.agent and p.agent.running}
+RESULT_LIMIT = 100
+SCROLLBAR = 2
 
 
 def waiting(items: list[Pick]) -> list[Pick]:
@@ -29,12 +26,8 @@ def waiting(items: list[Pick]) -> list[Pick]:
     return [p for p in items if p.agent and not p.agent.running and p.box.live]
 
 
-def box_rows(items: list[Pick]) -> list[Pick]:
-    return [p for p in items if not p.agent]
-
-
 def metrics(items: list[Pick]) -> list[tuple[str, str]]:
-    boxes = [p.box for p in box_rows(items)]
+    boxes = [p.box for p in items if not p.agent]
     costs = [b.cost for b in boxes if b.cost is not None]
     running = sum(1 for p in items if p.agent and p.agent.running)
     return [
@@ -45,46 +38,36 @@ def metrics(items: list[Pick]) -> list[tuple[str, str]]:
     ]
 
 
-def sandbox_row(p: Pick, marks: dict) -> Text:
-    """A row, with its mark (pane open, hidden) when it has one."""
-    mark = Text(f"  {marks[p.key]}", "cyan") if p.key in marks else Text()
-    if p.agent:
-        return Text("    ") + agent_label(p.agent) + mark
-    return box_label(p.box) + mark
+def stops_soon(box: Box, now: datetime) -> bool:
+    return box.stops_at is not None and box.stops_at - now < STOP_WARNING
 
 
-def sandbox_rows(items: list[Pick], marks: dict) -> list[tuple[Text, Pick]]:
-    """Every sandbox, each followed by its agents."""
-    return [(sandbox_row(p, marks), p) for p in items]
+def count(mark: str, number: int, word: str, style: str) -> Text | None:
+    return Text(f"{mark} {number} {word}", style) if number else None
 
 
-def waiting_row(p: Pick) -> Text:
-    """`? codex · web  asks: …` or `○ codex · web  finished: …`, from its last reply."""
-    mark, verb = ("? ", "asks") if p.agent.asks else ("○ ", "finished")
-    said = p.agent.reply.strip().splitlines()[-1] if p.agent.reply.strip() else "(no reply text)"
-    return Text.assemble((mark, "yellow" if p.agent.asks else "dim"),
-                         (p.agent.harness or "agent", "bold"), (f" · {p.box.name}  ", "dim"),
-                         (f"{verb}: ", "dim"), said)
+def problem(box: Box) -> Text | None:
+    return Text(f"▲ {box.issue}", "red") if box.issue else None
 
 
-def stops_soon(pick: Pick, now: datetime) -> bool:
-    stops_at = pick.box.stops_at
-    return stops_at is not None and stops_at - now < STOP_WARNING
+def stopping(box: Box, running: int, now: datetime) -> Text | None:
+    """Only worth saying while an agent works: the stop would cut it off."""
+    return Text("◷ stops soon", "yellow") if running and stops_soon(box, now) else None
 
 
-def attention_rows(items: list[Pick], now: datetime) -> list[tuple[Text, Pick]]:
-    """What needs a person, most urgent first."""
-    busy, boxes = busy_boxes(items), box_rows(items)
-    problems = [(Text.assemble(("■ ", "red"), (p.box.name, "bold"), f"  {p.box.issue}"), p)
-                for p in boxes if p.box.issue]
-    stopping = [(Text.assemble(("◷ ", "yellow"), (p.box.name, "bold"),
-                               "  stops by itself soon while an agent works"), p)
-                for p in boxes if p.box.id in busy and stops_soon(p, now)]
-    finished = [(waiting_row(p), p) for p in waiting(items)]
-    idle = [(Text.assemble(("■ ", "yellow"), (p.box.name, "bold"),
-                           "  is up with nothing running. Stop it (s) to save cost."), p)
-            for p in boxes if p.box.live and p.box.id not in busy]
-    return problems + stopping + finished + idle
+def idle(box: Box, running: int) -> Text | None:
+    return Text("$ idle, still billing", "yellow") if box.live and not running else None
+
+
+def badges(box: Box, agents: list, now: datetime) -> Text:
+    """What needs a look on one sandbox, most urgent first."""
+    running = sum(a.running for a in agents)
+    done = [a for a in agents if not a.running] if box.live else []
+    asks = sum(a.asks for a in done)
+    found = [problem(box), stopping(box, running, now), count("●", running, "running", "cyan"),
+             count("?", asks, "asks", "yellow"), count("○", len(done) - asks, "waiting", "dim"),
+             idle(box, running)]
+    return Text("  ").join(text for text in found if text)
 
 
 def one_line(text: Text, width: int) -> Text:
@@ -95,104 +78,84 @@ def one_line(text: Text, width: int) -> Text:
     return text
 
 
-RESULT_LIMIT = 100
-SCROLLBAR = 2
-
-
-def result_rows(items: list[Pick]) -> list[tuple[Text, Pick, str]]:
-    """Every reply every agent wrote, newest first: (row, its agent, the full reply)."""
-    found = [(result, p) for p in items if p.agent for result in p.agent.results]
-    found.sort(key=lambda pair: pair[0].at.timestamp() if pair[0].at else 0, reverse=True)
-    rows = []
-    for result, p in found[:RESULT_LIMIT]:
-        when = f"{result.at:%H:%M}  " if result.at else ""
-        head = Text.assemble((when, "dim"), (p.agent.harness or "agent", "bold"),
-                             (f" · {p.box.name}  ", "dim"), result.text.strip())
-        rows.append((head, p, result.text))
+def agent_rows(box: Box, agents: list, marks: dict) -> list[tuple[Text, Pick]]:
+    """The sandbox's own row, then one row per agent."""
+    rows = [(box_label(box), Pick(box))]
+    for agent in agents:
+        pick = Pick(box, agent)
+        mark = Text(f"  {marks[pick.key]}", "cyan") if pick.key in marks else Text()
+        rows.append((Text("    ") + agent_label(agent) + mark, pick))
     return rows
 
 
+def result_rows(box: Box, agents: list) -> list[tuple[Text, Pick, str]]:
+    """Every reply the sandbox's agents wrote, newest first: (row, its agent, the reply)."""
+    found = [(result, Pick(box, agent)) for agent in agents for result in agent.results]
+    found.sort(key=lambda pair: pair[0].at.timestamp() if pair[0].at else 0, reverse=True)
+    rows = []
+    for result, pick in found[:RESULT_LIMIT]:
+        when = f"{result.at:%H:%M}  " if result.at else ""
+        head = Text.assemble((when, "dim"), (pick.agent.harness or "agent", "bold"), "  ",
+                             result.text.strip())
+        rows.append((head, pick, result.text))
+    return rows
+
+
+def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = None) -> None:
+    """Replace a list's rows, one line each, and keep a highlighted row if it still exists."""
+    width = (panel.content_region.width or 200) - SCROLLBAR  # leave room for a scrollbar
+    panel.clear_options()
+    options = [Option(one_line(text, width)) for text in rows]
+    panel.add_options(options or [Option(Text(empty, "dim"), disabled=True)])
+    if keep is not None and keep < len(rows):
+        panel.highlighted = keep
+
+
 class Dashboard(Vertical):
-    class Picked(Message):
-        """Enter on a row: open it. A result row carries the reply's full text."""
+    class Opened(Message):
+        """Enter on a sandbox: open its view."""
 
-        def __init__(self, pick: Pick, text: str = ""):
+        def __init__(self, box: Box):
             super().__init__()
-            self.pick, self.text = pick, text
-
-    class Targeted(Picked):
-        """A row was highlighted: keys now act on it."""
+            self.box = box
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.rows: dict[str, list[Pick]] = {"sandboxes": [], "attention": [], "results": []}
-        self.replies: list[str] = []  # the full text of each Results row
+        self.boxes: list[Box] = []
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
             for index in range(4):
                 yield Static(classes="metric", id=f"metric-{index}")
-        yield Static(id="target")
-        with Vertical(id="panels"):
-            yield OptionList(id="sandboxes")
-            yield OptionList(id="attention")
-            yield OptionList(id="results")
+        yield OptionList(id="sandboxes")
 
     def on_mount(self) -> None:
-        self.query_one("#sandboxes").border_title = "Sandboxes"
-        self.query_one("#attention").border_title = "Needs attention"
-        self.query_one("#results").border_title = "Results"
+        self.query_one("#sandboxes").border_title = "Sandboxes · Enter opens one"
 
-    def show_target(self, label: Text) -> None:
-        self.query_one("#target", Static).update(Text.assemble(("keys act on  ", "dim"), label))
-
-    def show(self, fleet, marks: dict | None = None, now: datetime | None = None) -> None:
-        items = picks(fleet)
-        for index, (label, value) in enumerate(metrics(items)):
+    def show(self, fleet, now: datetime | None = None) -> None:
+        for index, (label, value) in enumerate(metrics(picks(fleet))):
             card = Text.assemble((value, "bold"), "\n", (label, "dim"))
             self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
-        rows = sandbox_rows(items, marks or {})
-        self._fill("sandboxes", rows, "No sandboxes. Press n to create one.")
-        self._fill("attention", attention_rows(items, now), "Nothing needs you.")
-        results = result_rows(items)
-        self.replies = [text for _, _, text in results]
-        self._fill("results", [(row, pick) for row, pick, _ in results], "No results yet.")
-
-    def _fill(self, name: str, rows: list[tuple[Text, Pick]], empty: str) -> None:
-        """Replace a panel's rows and keep the same row highlighted across refreshes."""
-        panel = self.query_one(f"#{name}", OptionList)
-        old = self.rows[name]
-        keep = old[panel.highlighted].key if panel.highlighted is not None and old else None
-        panel.clear_options()
-        self.rows[name] = [pick for _, pick in rows]
-        width = (panel.content_region.width or 200) - SCROLLBAR  # leave room for one
-        options = [Option(one_line(text, width)) for text, _ in rows]
-        options = options or [Option(Text(empty, "dim"), disabled=True)]
-        panel.add_options(options)
-        keys = [pick.key for pick in self.rows[name]]
-        if keep in keys:
-            panel.highlighted = keys.index(keep)
-
-    def highlight(self, key: tuple) -> None:
-        """Highlight and focus the sandbox list row with this key (from search)."""
         panel = self.query_one("#sandboxes", OptionList)
-        keys = [pick.key for pick in self.rows["sandboxes"]]
-        if key in keys:
-            panel.highlighted = keys.index(key)
-        panel.focus()
+        keep = self.key_at(panel.highlighted)
+        self.boxes = [box for box, _ in fleet]
+        rows = [box_label(box) + Text("   ") + badges(box, agents, now) for box, agents in fleet]
+        ids = [box.id for box in self.boxes]
+        fill(panel, rows, "No sandboxes. Press n to create one.",
+             ids.index(keep) if keep in ids else 0)
 
-    def _row(self, event) -> Pick | None:
-        rows = self.rows[event.option_list.id]
-        return rows[event.option_index] if event.option_index < len(rows) else None
+    def key_at(self, index: int | None) -> str | None:
+        return self.boxes[index].id if index is not None and index < len(self.boxes) else None
+
+    def highlight(self, box_id: str) -> None:
+        panel = self.query_one("#sandboxes", OptionList)
+        ids = [box.id for box in self.boxes]
+        if box_id in ids:
+            panel.highlighted = ids.index(box_id)
+        panel.focus()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        if pick := self._row(event):
-            results = event.option_list.id == "results"
-            self.post_message(self.Picked(pick, self.replies[event.option_index] if results else ""))
-
-    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        event.stop()
-        if pick := self._row(event):
-            self.post_message(self.Targeted(pick))
+        if event.option_index < len(self.boxes):
+            self.post_message(self.Opened(self.boxes[event.option_index]))

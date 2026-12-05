@@ -2,8 +2,7 @@
 
 Artifacts are repo diffs, changed files, recent images, each agent's
 conversation, and the commands Boat ran. A terminal can't draw an image, so
-Enter on one downloads it and opens it on this machine. F5 lists again. F4
-closes the pane.
+Enter on one downloads it and opens it on this machine. F5 lists again.
 """
 
 import tempfile
@@ -16,7 +15,6 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
-from textual.message import Message
 from textual.widgets import OptionList, RichLog
 from textual.widgets.option_list import Option
 
@@ -51,23 +49,17 @@ def label(artifact: Artifact) -> Text:
 
 class ArtifactsPane(Horizontal):
     DEFAULT_CSS = """
-    ArtifactsPane { border: round $accent; }
+    ArtifactsPane { height: 1fr; }
     ArtifactsPane OptionList { width: 45; border-right: solid $panel-lighten-2; }
     ArtifactsPane RichLog { width: 1fr; padding: 0 1; }
     """
-    BINDINGS = [Binding("f5", "refresh_list", "Refresh"), Binding("f4", "close", "Close")]
-
-    class Closed(Message):
-        def __init__(self, pane: "ArtifactsPane"):
-            super().__init__()
-            self.pane = pane
+    BINDINGS = [Binding("f5", "refresh_list", "Refresh artifacts")]
 
     def __init__(self, box: Box, boat: Boat, agents: list[Agent], **kwargs):
         super().__init__(**kwargs)
         self.box, self.boat, self.agents = box, boat, agents
         self.items: list[Artifact] = []
-        self.border_title = f"artifacts · {box.name}"
-        self.border_subtitle = "Enter opens an image · F5 refresh · F4 close · esc home"
+        self.border_subtitle = "Enter opens an image · F5 refresh"
 
     def compose(self) -> ComposeResult:
         yield OptionList()
@@ -78,9 +70,6 @@ class ArtifactsPane(Horizontal):
 
     def focus_list(self) -> None:
         self.query_one(OptionList).focus()
-
-    def action_close(self) -> None:
-        self.post_message(self.Closed(self))
 
     @work(thread=True, exclusive=True, group="list")
     def action_refresh_list(self) -> None:

@@ -15,8 +15,8 @@ them, from one screen, with one-key shortcuts.
   class. Tests swap in a fake with the same methods.
 - The SDK is synchronous. The app calls it from Textual thread workers and
   updates widgets with `call_from_thread`.
-- Layout: the dashboard is home; its highlighted row is the target of every
-  key. Panes (shells and agent conversations) tile in a second view.
+- Layout: Home (global, read-only), then a sandbox's view, then an agent's
+  view. Each screen's keys act on that screen's subject.
 - Shortcuts are single keys with no prefix. herdr uses a `ctrl+b` prefix
   chord for most actions; Harbor does not.
 
@@ -87,7 +87,13 @@ The README's key table is the current list.
     last 50 events, so history fell off). A one-line message bar follows the
     highlighted agent; Results lists every reply agents wrote, newest first.
     Verify: pilot tests, plus a live read of real conversations.
-15. **Snapshots (deferred).** See below.
+15. **Home, sandbox view, agent view.** Home is a read-only global view: four
+    numbers and one line per sandbox with badges. A sandbox's view holds its
+    agents and a shell; its keys act on the sandbox. An agent's view holds
+    Results and Artifacts with the message bar; its keys act on the agent.
+    The panes grid is gone. Escape steps back one level.
+    Verify: pilot tests for every screen and key.
+16. **Snapshots (deferred).** See below.
 
 ## Deferred: snapshots
 

@@ -3,9 +3,10 @@
 <!-- voice-register: informational -->
 
 Harbor is a terminal UI for [Boat](https://boat.dev) sandboxes and the coding
-agents that run in them. It opens on a dashboard of every sandbox and what
-needs you. From there, single keys act on the highlighted row, and panes give
-you a live shell or a streaming agent conversation without leaving Harbor.
+agents that run in them. Home is a global view of what's going on. A sandbox's
+view holds its agents and a shell, and an agent's view holds its results and
+artifacts, with a bar for messaging it. Single keys do the work, and `escape`
+steps back.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
 edit Boat environments, secrets, or webhooks.
@@ -43,90 +44,91 @@ still uses Boat's GitHub access.
 The repo list comes from `gh repo list` for each of `repo_owners`, or for your
 own gh account when the list is empty.
 
-## The dashboard
+## Home
 
-Harbor opens on four numbers (sandboxes up, agents running, agents waiting on
-you, and cost this month), then three lists. **Sandboxes** fills the width, with
-every sandbox and its agents under it, one line each. **Needs attention** sits
-below it, most urgent first:
+Home shows four numbers (sandboxes up, agents running, agents waiting on you,
+and cost this month), then one line per sandbox with what needs a look, most
+urgent first:
 
-- sandboxes in error, with degraded health, or with a failed setup
-- sandboxes that stop by themselves within 15 minutes while an agent works
-- agents that finished and are waiting for you, with what they said last:
-  `? asks:` when the reply ends in a question, `○ finished:` otherwise
-- sandboxes that are up with nothing running, which still cost money
+| Badge | Meaning |
+|---|---|
+| `▲ …` | An error, degraded health, or a failed setup |
+| `◷ stops soon` | It stops by itself within 15 minutes while an agent works |
+| `● 2 running` | Agents at work |
+| `? 1 asks` | Agents whose last reply ends in a question |
+| `○ 1 waiting` | Agents that finished and wait for you |
+| `$ idle, still billing` | Up with nothing running |
+
+Home only shows. `Enter` opens a sandbox, `n` creates one, `/` (or `ctrl+p`)
+searches sandboxes, agents, and shells, `g` refreshes, and `q` quits.
+Everything refreshes every 5 seconds.
+
+## A sandbox's view
+
+Its details sit on top, with two tabs: **Agents** (`1`) and **Shell** (`2`).
+Keys act on the sandbox:
+
+| Key | Action |
+|---|---|
+| `r` / `s` | Start or stop it |
+| `a` | Start an agent: repo, provider, model, prompt |
+| `c` | Open its shell |
+| `f` / `e` | Fork or rename it |
+| `x` | Delete it for good (type its id to confirm) |
+| `o` | Open its desktop in your browser |
+| `h` | Show hidden agents |
+| `Enter` | Open the highlighted agent's view |
+| `escape` | Back to Home |
+
+The agent form has no default provider, so you pick one the first time; after
+that it remembers your provider and model. The repo field is your gh repo
+list: open it and type `har` to jump to `harbor`.
+
+**The shell** is a real terminal inside Harbor. Harbor authorizes your public
+key on the sandbox, writes the host key Boat reports to
+`~/.config/harbor/known_hosts`, and runs `ssh` with
+`StrictHostKeyChecking=yes`. Every key goes to the shell except `ctrl+]`, which
+takes you back to the Agents tab. The shell keeps running while you're
+elsewhere, so `c` brings it back. Exiting the shell closes it.
+
+## An agent's view
+
+Two tabs, **Results** (`1`) and **Artifacts** (`2`), and the message bar at
+the bottom. Keys act on the agent:
+
+| Key | Action |
+|---|---|
+| `y` / `d` | Approve or deny it once its turn is over. Deny asks for an optional reason. |
+| `p` | Send it feedback |
+| `t` | Steer it while it works |
+| `i` or `s` | Stop it. The sandbox stays up. |
+| `r` | Continue a stopped agent |
+| `x` | Remove it from Harbor; it still exists on Boat |
+| `v` | Show the Artifacts tab |
+| `escape` | Back to the sandbox (from the message bar: back to the results) |
 
 Agents always run in the background. Boat has no approval gate, so approving
 and denying are replies: `y` sends "Approved. Go ahead.", `d` sends "Denied.
 Don't do that." plus your reason, and `p` sends whatever you type.
 
-The highlighted row is what every key acts on, and the line under the numbers
-says which row that is. The dashboard refreshes every 5 seconds.
+**The message bar** sends a message when you press `Enter`, or steers the agent
+if it's mid-turn. `F8` interrupts it.
 
-## Keys
+**Results** lists every reply the agent wrote, newest first, with the time.
+`Enter` opens one whole.
 
-| Key | Action |
-|---|---|
-| `/` or `ctrl+p` | Search sandboxes, agents, and shells |
-| `n` | Create a sandbox |
-| `a` | Start an agent on the sandbox: repo, provider, model, prompt |
-| `Enter` | On an agent: type in the message bar. On a sandbox: open a shell pane. On a result: read it whole. |
-| `c` | Open a shell pane on the sandbox |
-| `v` | Open the artifacts pane: diffs, changed files, images, and logs |
-| `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
-| `f` | Fork the sandbox |
-| `e` | Rename the sandbox |
-| `x` | Delete the sandbox for good (type its id to confirm). On an agent row, `x` removes the agent from Harbor; it still exists on Boat. |
-| `h` | Show hidden agents, marked `⊘ hidden`. `x` on one brings it back. |
-| `y` / `d` | Approve or deny a waiting agent. Deny asks for an optional reason. |
-| `p` / `t` / `i` | Give feedback, steer a working agent, or interrupt it |
-| `o` | Open the sandbox's desktop in your browser |
-| `w` | Show the panes |
-| `F2` | Next pane |
-| `escape` | Back to the dashboard. Panes keep running. |
-| `g` / `q` | Refresh or quit |
-
-The agent form has no default provider, so you pick one the first time. After
-that it remembers your provider and model. Leave the model blank to use the
-harness default. The repo field is your gh repo list: open it and type `har` to
-jump to `harbor`.
-
-## Talking to an agent
-
-The message bar at the bottom follows the highlighted agent; it says who it's
-`to:`. `Enter` on an agent row puts you in it, and `Enter` there sends a
-message, or steers the agent if it's mid-turn. `F8` interrupts the agent, and
-`escape` goes back to the lists.
-
-**Results** keeps every reply your agents wrote, newest first, with the time.
-Highlighting a result points every key at its agent, so `y`, `d`, and `p` work
-from there. `Enter` opens the whole reply.
-
-## Panes
-
-Panes tile: one fills the screen, and more sit two to a row. Each pane keeps
-running when you go back to the dashboard, and its row shows `▣ pane open`.
-
-Panes hold shells and artifacts. **A shell pane** is a real terminal inside Harbor. Harbor authorizes your
-public key on the sandbox, writes the host key Boat reports to
-`~/.config/harbor/known_hosts`, and runs `ssh` with
-`StrictHostKeyChecking=yes`. Every key goes to the shell except `F2`, and
-`ctrl+]`, which takes you back to the dashboard. Exiting the shell closes the
-pane. A stopped sandbox needs `r` first.
-
-**The artifacts pane** lists what the agents made on a sandbox, with a viewer
-beside the list:
+**Artifacts** lists what the agents made on the sandbox, with a viewer beside
+the list:
 
 | Artifact | What you see |
 |---|---|
 | diff | One per changed repo under `~`: commits not upstream yet, `git status`, and the full diff against the upstream branch |
 | file | Each changed or new file in those repos, with syntax colors |
 | image | Images from the last day under `~` and `/tmp`. `Enter` downloads one and opens it on this machine. |
-| conversation | Each agent's full conversation |
+| conversation | The agent's full conversation |
 | commands | The commands Boat ran on the sandbox, without Harbor's own |
 
-It only reads; it never touches a repo's index. `F5` lists again, and `F4`
-closes it.
+It only reads; it never touches a repo's index. `F5` lists again.
 
 ## The command line
 
