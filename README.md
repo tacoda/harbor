@@ -52,8 +52,13 @@ below it, most urgent first:
 
 - sandboxes in error, with degraded health, or with a failed setup
 - sandboxes that stop by themselves within 15 minutes while an agent works
-- agents that finished and are waiting for you
+- agents that finished and are waiting for you, with what they said last:
+  `? asks:` when the reply ends in a question, `○ finished:` otherwise
 - sandboxes that are up with nothing running, which still cost money
+
+Agents always run in the background. Boat has no approval gate, so approving
+and denying are replies: `y` sends "Approved. Go ahead.", `d` sends "Denied.
+Don't do that." plus your reason, and `p` sends whatever you type.
 
 The highlighted row is what every key acts on, and the line under the numbers
 says which row that is. The dashboard refreshes every 5 seconds.
@@ -72,7 +77,8 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `e` | Rename the sandbox |
 | `x` | Delete the sandbox for good (type its id to confirm). On an agent row, `x` removes the agent from Harbor; it still exists on Boat. |
 | `h` | Show hidden agents, marked `⊘ hidden`. `x` on one brings it back. |
-| `p` / `t` / `i` | Prompt, steer, or interrupt the agent |
+| `y` / `d` | Approve or deny a waiting agent. Deny asks for an optional reason. |
+| `p` / `t` / `i` | Give feedback, steer a working agent, or interrupt it |
 | `o` | Open the sandbox's desktop in your browser |
 | `w` | Show the panes |
 | `F2` | Next pane |

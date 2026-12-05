@@ -204,6 +204,12 @@ class Boat:
                 pass
             yield None
 
+    def last_reply(self, sandbox_id: str, agent_id: str) -> str:
+        """The agent's newest reply with text in it (tool-only turns have none)."""
+        page = self.api.events(sandbox_id, limit=10, sort="desc", type="response",
+                               conversation=agent_id)
+        return next((e.data["content"] for e in page.events if (e.data or {}).get("content")), "")
+
     def new_agent(self, sandbox_id: str, order: Order) -> str | None:
         request = PromptRequest(
             provider=order.provider, model=order.model or None, prompt=order.task(), new=True)

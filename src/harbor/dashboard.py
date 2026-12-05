@@ -58,6 +58,15 @@ def sandbox_rows(items: list[Pick], marks: dict) -> list[tuple[Text, Pick]]:
     return [(sandbox_row(p, marks), p) for p in items]
 
 
+def waiting_row(p: Pick) -> Text:
+    """`? codex · web  asks: …` or `○ codex · web  finished: …`, from its last reply."""
+    mark, verb = ("? ", "asks") if p.agent.asks else ("○ ", "finished")
+    said = p.agent.reply.strip().splitlines()[-1] if p.agent.reply.strip() else "(no reply text)"
+    return Text.assemble((mark, "yellow" if p.agent.asks else "dim"),
+                         (p.agent.harness or "agent", "bold"), (f" · {p.box.name}  ", "dim"),
+                         (f"{verb}: ", "dim"), said)
+
+
 def stops_soon(pick: Pick, now: datetime) -> bool:
     stops_at = pick.box.stops_at
     return stops_at is not None and stops_at - now < STOP_WARNING
@@ -71,8 +80,7 @@ def attention_rows(items: list[Pick], now: datetime) -> list[tuple[Text, Pick]]:
     stopping = [(Text.assemble(("◷ ", "yellow"), (p.box.name, "bold"),
                                "  stops by itself soon while an agent works"), p)
                 for p in boxes if p.box.id in busy and stops_soon(p, now)]
-    finished = [(agent_label(p.agent) + Text(f"  · {p.box.name} · finished", "dim"), p)
-                for p in waiting(items)]
+    finished = [(waiting_row(p), p) for p in waiting(items)]
     idle = [(Text.assemble(("■ ", "yellow"), (p.box.name, "bold"),
                            "  is up with nothing running. Stop it (s) to save cost."), p)
             for p in boxes if p.box.live and p.box.id not in busy]

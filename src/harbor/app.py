@@ -29,6 +29,8 @@ from harbor.panes import Panes
 from harbor.view import Pick, picks, search_text
 
 NO_TARGET = "Pick a sandbox first: highlight a row, or press / to search."
+APPROVE = "Approved. Go ahead."
+DENY = "Denied. Don't do that."
 RESUME_PROMPT = "Continue where you left off."
 HIDDEN_NOTE = "Removed from Harbor; it still exists on Boat. h shows hidden agents."
 
@@ -88,7 +90,9 @@ class Harbor(App):
         Binding("f", "fork", "Fork"),
         Binding("e", "rename", "Rename"),
         Binding("x", "delete", "Delete"),
-        Binding("p", "prompt", "Prompt"),
+        Binding("y", "approve", "Approve"),
+        Binding("d", "deny", "Deny"),
+        Binding("p", "prompt", "Feedback"),
         Binding("t", "steer", "Steer"),
         Binding("i", "interrupt", "Interrupt"),
         Binding("c", "shell", "Shell"),
@@ -116,6 +120,7 @@ class Harbor(App):
         self.repos: list[str] = []  # owner/name, from gh
         self.fleet: list = []  # [(box, [agent])] from the last refresh
         self.target: Pick | None = None  # the highlighted dashboard row
+        self.replies: dict[tuple, str] = {}  # (agent id, prompts) -> its last reply
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -152,7 +157,19 @@ class Harbor(App):
         if not box.live:
             return []
         ok, agents = self._call(self.boat.agents, box.id)
-        return agents if ok else []
+        return [self._with_reply(box, agent) for agent in agents] if ok else []
+
+    def _with_reply(self, box: Box, agent: Agent) -> Agent:
+        """A waiting agent, with what it said last. Fetched once per finished turn."""
+        if agent.running:
+            return agent
+        turn = (agent.id, agent.prompts)
+        if turn not in self.replies:
+            ok, reply = self._call(self.boat.last_reply, box.id, agent.id)
+            if not ok:
+                return agent
+            self.replies[turn] = reply
+        return replace(agent, reply=self.replies[turn])
 
     @work(thread=True, exclusive=True, group="load")
     def reload(self) -> None:
@@ -368,8 +385,29 @@ class Harbor(App):
 
     def action_prompt(self) -> None:
         if p := self._agent():
-            self._ask("Prompt", lambda text: self._act(
-                "Prompt sent", self.boat.prompt, p.box.id, p.agent, text))
+            self._ask("Feedback for the agent", lambda text: self._act(
+                "Feedback sent", self.boat.prompt, p.box.id, p.agent, text))
+
+    def _waiting(self) -> Pick | None:
+        """The highlighted agent, if its turn is over. A working agent gets steered instead."""
+        p = self._agent()
+        if p and p.agent.running:
+            self.notify("It's still working. Steer it with t.", severity="warning")
+            return None
+        return p
+
+    def action_approve(self) -> None:
+        if p := self._waiting():
+            self._act("Approved", self.boat.prompt, p.box.id, p.agent, APPROVE)
+
+    def action_deny(self) -> None:
+        if p := self._waiting():
+            self.push_screen(Ask("Why not? (optional, Enter to skip)"),
+                             lambda reason: self._deny(p, reason))
+
+    def _deny(self, pick: Pick, reason: str | None) -> None:
+        text = f"{DENY} {reason}" if reason else DENY
+        self._act("Denied", self.boat.prompt, pick.box.id, pick.agent, text)
 
     def action_steer(self) -> None:
         if p := self._agent():

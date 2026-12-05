@@ -40,6 +40,9 @@ class FakeBoat:
     def agents(self, box_id):
         return [self.agent]
 
+    def last_reply(self, box_id, agent_id):
+        return "Should I also update the docs?"
+
     def stream(self, box_id, agent_id):
         yield Update("ev:1", Line("prompt", "fix tests"))
         yield Update("msg:1", Line("response", "do"), append=True)
@@ -87,6 +90,11 @@ def choose(field, value):
 
 def acted(boat):
     return boat.calls
+
+
+def by_id(calls):
+    """Calls with any Agent argument replaced by its id."""
+    return [tuple(a.id if isinstance(a, Agent) else a for a in call) for call in calls]
 
 
 def cards(app):
@@ -172,7 +180,7 @@ async def test_agent_pane_steers_a_running_agent_and_prompts_an_idle_one():
     assert acted(boat) == [("steer", BOX, AGENT, "more")]
     idle = Agent(AGENT, "codex", None, running=False)
     boat, _ = await run([row(1), "enter", say], boat=FakeBoat(idle))
-    assert acted(boat) == [("prompt", BOX, idle, "more")]
+    assert by_id(acted(boat)) == [("prompt", BOX, AGENT, "more")]
 
 
 async def test_agent_pane_stop_and_close():
@@ -282,8 +290,8 @@ async def test_s_stops_the_agent_on_an_agent_row_and_the_sandbox_on_a_sandbox_ro
 async def test_r_continues_a_stopped_agent_and_starts_a_sandbox():
     idle = Agent(AGENT, "codex", None, running=False)
     boat, _ = await run([row(1), "r", row(2), "r"], boat=FakeBoat(idle))
-    assert acted(boat) == [("prompt", BOX, idle, "Continue where you left off."),
-                           ("resume", OFF)]
+    assert by_id(acted(boat)) == [("prompt", BOX, AGENT, "Continue where you left off."),
+                                  ("resume", OFF)]
 
 
 async def test_r_leaves_a_working_agent_alone():
@@ -303,3 +311,26 @@ async def test_x_removes_an_agent_from_harbor_and_h_brings_it_back():
     assert history == [[(BOX, None), (OFF, None)],
                        [(BOX, None), (BOX, AGENT), (OFF, None)],
                        [(BOX, None), (BOX, AGENT), (OFF, None)]]
+
+
+IDLE = Agent(AGENT, "codex", None, running=False, preview="fix tests", prompts=1)
+
+
+async def test_a_waiting_agent_shows_what_it_asked():
+    _, rows = await run([], boat=FakeBoat(IDLE), inspect=lambda app: [
+        str(app.query_one("#attention").get_option_at_index(i).prompt)
+        for i in range(app.query_one("#attention").option_count)])
+    assert rows[0].startswith("? codex · web  asks: Should I also update the docs?")
+
+
+async def test_y_approves_d_denies_with_a_reason_and_p_gives_feedback():
+    boat, _ = await run([row(1), "y", "d", tuple("too risky"), "enter", "d", "enter",
+                         "p", tuple("use v2"), "enter"], boat=FakeBoat(IDLE))
+    sent = [call[3] for call in acted(boat)]
+    assert sent == ["Approved. Go ahead.", "Denied. Don't do that. too risky",
+                    "Denied. Don't do that.", "use v2"]
+
+
+async def test_approve_and_deny_wait_for_the_turn_to_end():
+    boat, _ = await run([row(1), "y", "d"])
+    assert acted(boat) == []

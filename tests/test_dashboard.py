@@ -36,7 +36,7 @@ def test_attention_orders_problems_then_stopping_then_finished_then_idle():
     rows = texts(attention_rows(items, NOW))
     assert rows[0].startswith("■ broke  error: boom")
     assert "busy  stops by itself soon" in rows[1]
-    assert rows[2].endswith("· done · finished")
+    assert rows[2].startswith("○ codex · done  finished:")
     assert "done  is up with nothing running" in rows[3]
     assert len(rows) == 4
 

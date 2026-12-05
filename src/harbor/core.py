@@ -64,6 +64,12 @@ class Agent:
     preview: str = ""
     prompts: int | None = None
     last_active: datetime | None = None
+    reply: str = ""  # what it said last, once its turn is over
+
+    @property
+    def asks(self) -> bool:
+        """Its last reply ends in a question: it waits on an answer."""
+        return self.reply.rstrip().endswith("?")
 
 
 @dataclass(frozen=True)
