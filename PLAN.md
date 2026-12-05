@@ -239,6 +239,10 @@ each one feeds the next.
     snapshot (`S` lists them), and the global refresh (`g`) is gone, since Home
     polls every 5 seconds. Status: done (168 tests, gate passing).
 
+Keys, 2026-12-05: approve, deny, continue, and steer are gone. Follow-ups go
+through the prompt bar (`p`), which also steers a running turn; approving is a
+prompt ("open a PR"), and denying is interrupt (`i`) plus delete (`x`).
+
 ## Queued (requested 2026-12-05, not started)
 
 22. **Terminology follows Boat.** From docs.boat.dev/concepts: states show as

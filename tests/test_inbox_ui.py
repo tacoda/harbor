@@ -1,6 +1,6 @@
 """The inbox and live events on Home."""
 
-from app_helpers import BOX, OFF, acted, footer, into_agent, into_inbox, rows, run
+from app_helpers import BOX, OFF, footer, into_agent, into_inbox, rows, run
 
 
 async def test_home_shows_inbox_keys_only_while_the_inbox_has_focus():
@@ -8,9 +8,9 @@ async def test_home_shows_inbox_keys_only_while_the_inbox_has_focus():
         app.query_one("#agents").focus()
     _, inbox_keys = await run([into_inbox], inspect=footer)
     _, keys = await run([agents], inspect=footer)
-    assert {"y", "d", "p", "x", "n", "q"} <= inbox_keys
+    assert {"p", "x", "n", "q"} <= inbox_keys and not {"y", "d"} & inbox_keys
     # On the agent list, the keys are the highlighted agent's: it's working
-    assert {"t", "i", "c", "x", "n", "q"} <= keys and not {"y", "d", "r"} & keys
+    assert {"p", "i", "c", "x", "n", "q"} <= keys and not {"y", "d", "r", "t"} & keys
 
 
 async def test_live_events_show_on_home_and_load_shows_on_the_agent_line():
@@ -50,14 +50,9 @@ async def test_the_inbox_sits_on_top_of_home_and_counts_on_its_card():
     assert card.startswith("1") and "in inbox" in card
 
 
-async def test_y_on_an_inbox_item_approves_that_agent_and_waking_its_sandbox():
-    boat, _ = await run([into_inbox, "y"])
-    assert boat.calls[0] == ("wake", OFF) and boat.calls[1][3] == "Approved. Go ahead."
-
-
-async def test_d_and_p_on_an_inbox_item_answer_that_agent():
-    boat, _ = await run([into_inbox, "d", tuple("no"), "enter", "p", tuple("try v2"), "enter"])
-    assert [call[3] for call in acted(boat)] == ["Denied. Don't do that. no", "try v2"]
+async def test_p_on_an_inbox_item_prompts_that_agent_resuming_its_sandbox():
+    boat, _ = await run([into_inbox, "p", tuple("create a PR"), "enter"])
+    assert boat.calls[0] == ("wake", OFF) and boat.calls[1][3] == "create a PR"
 
 
 async def test_x_dismisses_an_item_and_it_stays_dismissed(tmp_path):

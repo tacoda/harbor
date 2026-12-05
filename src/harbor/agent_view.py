@@ -155,6 +155,9 @@ class AgentDetails(Vertical):
     def action_tab(self, tab: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab
 
+    def focus_prompt(self) -> None:
+        self.query_one(MessageBar).focus_input()
+
     def focus_results(self) -> None:
         self.action_tab("results")
         self.query_one("#result-list").focus()

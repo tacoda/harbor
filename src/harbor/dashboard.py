@@ -128,8 +128,7 @@ def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = Non
 class InboxList(OptionList):
     """The inbox on Home. Its keys act on the highlighted item."""
 
-    BINDINGS = [Binding("y", "act('approve')", "Approve"), Binding("d", "act('deny')", "Deny"),
-                Binding("p", "act('feedback')", "Prompt"),
+    BINDINGS = [Binding("p", "act('prompt')", "Prompt"),
                 Binding("x", "act('dismiss')", "Dismiss")]
 
     def action_act(self, action: str) -> None:
@@ -138,7 +137,7 @@ class InboxList(OptionList):
 
 class Dashboard(Vertical):
     class Acted(Message):
-        """A key on the inbox: approve, deny, feedback, dismiss, or open."""
+        """A key on the inbox: prompt, dismiss, or open."""
 
         def __init__(self, action: str):
             super().__init__()
@@ -178,7 +177,7 @@ class Dashboard(Vertical):
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
         inbox = self.query_one("#inbox")
-        inbox.border_title = "Inbox · y approve · d deny · p prompt · x dismiss · Enter opens"
+        inbox.border_title = "Inbox · p prompt · x dismiss · Enter opens"
         inbox.display = False
 
     def show_inbox(self, items: list[Item]) -> None:

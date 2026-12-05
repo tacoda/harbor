@@ -95,20 +95,22 @@ async def test_the_details_follow_the_agent_list_cursor():
     assert target == OFF
 
 
-async def test_a_working_agent_can_be_steered_and_stopped():
-    boat, keys = await run([into_agent, "t", tuple("this way"), "enter", "i"], inspect=footer)
+async def test_p_steers_a_working_agent_through_the_prompt_bar_and_i_interrupts_it():
+    async def interrupt(app, pilot):
+        app.action_back()  # out of the prompt bar, so i is a key again
+        await pilot.press("i")
+    boat, keys = await run([into_agent, "p", tuple("this way"), "enter", interrupt],
+                           inspect=footer)
     assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
-    assert {"t", "i"} <= keys and not {"y", "d", "r"} & keys
+    assert {"p", "i"} <= keys and not {"y", "d", "r", "t"} & keys
 
 
-async def test_y_d_p_r_answer_a_waiting_agent_waking_its_sandbox():
-    boat, keys = await run([into_agent, "y", "d", tuple("too risky"), "enter", "p",
-                            tuple("use v2"), "enter", "r"], boat=FakeBoat(IDLE), inspect=footer)
-    assert [call[3] for call in acted(boat)] == [
-        "Approved. Go ahead.", "Denied. Don't do that. too risky", "use v2",
-        "Continue where you left off."]
+async def test_p_sends_a_follow_up_prompt_to_a_waiting_agent_resuming_its_sandbox():
+    boat, keys = await run([into_agent, "p", tuple("use v2"), "enter"], boat=FakeBoat(IDLE),
+                           inspect=footer)
+    assert [call[3] for call in acted(boat)] == ["use v2"]
     assert ("wake", BOX) in boat.calls
-    assert {"y", "d", "r"} <= keys and not {"t", "i"} & keys
+    assert "i" not in keys  # nothing to interrupt
 
 
 async def test_messaging_a_sleeping_agent_wakes_its_sandbox_first():
@@ -311,9 +313,9 @@ async def test_the_palette_offers_the_agent_commands_that_fit():
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
     assert "new agent" in working and "refresh" not in working
-    assert {"steer", "interrupt", "prompt", "shell", "logs", "delete"} <= set(working)
-    assert "approve" not in working
-    assert {"approve", "deny", "continue"} <= set(waiting) and "steer" not in waiting
+    assert {"interrupt", "prompt", "shell", "logs", "delete"} <= set(working)
+    assert "prompt" in waiting and "interrupt" not in waiting
+    assert not {"approve", "deny", "continue", "steer"} & set(working + waiting)
 
 
 async def test_a_palette_command_runs_on_the_agent():

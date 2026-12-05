@@ -68,7 +68,7 @@ The sandbox has an auto-stop timer (`auto_stop_minutes`, 30 by default). Boat
 resets it while the agent works, so the sandbox stops only once the agent has
 been idle that long, and the agent's changes stay on its disk. Harbor resumes
 the sandbox by itself whenever something needs it up: prompting the agent,
-approving or denying, opening the shell, or looking at artifacts. Results and
+opening the shell, or looking at artifacts. Results and
 logs read fine while it's stopped.
 
 `x` deletes the agent's sandbox, after you confirm: `y` or the
@@ -85,8 +85,8 @@ inbox, one line per agent, and live events when they're on.
 **The inbox** sits on top, oldest first, and hides when it's empty. It holds
 what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
 with an error or degraded health, and a finished snapshot save. With the inbox
-highlighted, `y` approves, `d` denies, `p` sends a prompt, `Enter` opens the
-agent, and `x` dismisses the item. An item also leaves by itself once its cause
+highlighted, `p` opens that agent with the cursor in its prompt bar, `Enter`
+opens the agent, and `x` dismisses the item. An item also leaves by itself once its cause
 clears, for example when the agent starts its next turn. A dismissal lasts
 until the next turn or event, and Harbor keeps it in
 `~/.local/state/harbor/inbox.json`, so it survives a restart.
@@ -108,7 +108,7 @@ every 5 seconds, and at once when a live event arrives.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
 runs commands: "new agent" and the other screens anywhere, plus the highlighted
-agent's commands (approve, steer, stop, close, and the rest), offering only the
+agent's commands (prompt, interrupt, delete, and the rest), offering only the
 ones that fit what that agent is doing.
 
 ## The highlighted agent
@@ -123,11 +123,8 @@ it's doing:
 
 | Key | Action | Shown |
 |---|---|---|
-| `y` / `d` | Approve or deny. Deny asks for an optional reason. | when its turn is over |
-| `r` | Continue it | when its turn is over |
-| `t` | Steer it | while it works |
+| `p` | Prompt it: the cursor goes to the prompt bar | always |
 | `i` | Interrupt it | while it works |
-| `p` | Send it a prompt | always |
 | `c` | Open a shell on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
@@ -138,11 +135,10 @@ it's doing:
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to the agent list | |
 
-Agents always run in the background. Boat has no approval gate, so approving
-and denying are replies: `y` sends "Approved. Go ahead.", `d` sends "Denied.
-Don't do that." plus your reason, and `p` sends whatever you type. **The message
-bar** sends a message on `Enter`, or steers the agent if it's mid-turn; `F8`
-interrupts it.
+Agents always run in the background, and you talk to one through **the prompt
+bar**: `Enter` sends a follow-up prompt, or steers the agent if it's mid-turn,
+and the reply lands in Results. `F8` interrupts it. To approve, prompt it ("open
+a PR"); to deny, interrupt it (`i`) and delete its sandbox (`x`).
 
 **Results** lists every reply the agent wrote, newest first. `Enter` opens one
 whole.

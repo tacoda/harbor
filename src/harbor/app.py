@@ -48,13 +48,9 @@ from harbor.message_bar import ResultScreen
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
-APPROVE = "Approved. Go ahead."
-DENY = "Denied. Don't do that."
-RESUME_PROMPT = "Continue where you left off."
 # The highlighted agent's keys. Those that fit only one state hide in the other.
-AGENT_KEYS = [Binding("y", "approve", "Approve"), Binding("d", "deny", "Deny"),
-              Binding("r", "continue_agent", "Continue"), Binding("t", "steer", "Steer"),
-              Binding("i", "stop_agent", "Interrupt"), Binding("p", "prompt", "Prompt"),
+# Follow-ups go through the prompt bar (p), which also steers a running turn.
+AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("i", "stop_agent", "Interrupt"),
               Binding("c", "shell", "Shell"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
@@ -67,15 +63,12 @@ AGENT_KEYS = [Binding("y", "approve", "Approve"), Binding("d", "deny", "Deny"),
               Binding("4", "tab('shell')", "Shell", show=False),
               Binding("escape", "back", "Agents", show=False)]
 AGENT_ACTIONS = {b.action.partition("(")[0] for b in AGENT_KEYS}
-WHEN_WORKING = {"steer", "stop_agent"}
-WHEN_WAITING = {"approve", "deny", "continue_agent"}
-NEED_AGENT = {"prompt"} | WHEN_WORKING | WHEN_WAITING
+WHEN_WORKING = {"stop_agent"}
+NEED_AGENT = {"prompt"} | WHEN_WORKING
 
 
 def state_fits(action: str, running: bool) -> bool:
-    if action in WHEN_WORKING:
-        return running
-    return not running if action in WHEN_WAITING else True
+    return running if action in WHEN_WORKING else True
 
 
 class Harbor(App):
@@ -264,18 +257,8 @@ class Harbor(App):
             self.dismiss(item)
         elif message.action == "open":
             self.open_item(item)
-        elif pick := self._answerable(item):
-            {"approve": self.approve, "deny": self.deny, "feedback": self.feedback}[
-                message.action](pick)
-
-    def _answerable(self, item: Item) -> Pick | None:
-        """Only a finished turn has an agent to answer."""
-        turn_over = item.kind in ("asks", "waiting")
-        pick = next((p for p in self.fleet if p.box.id == item.box_id), None) if turn_over else None
-        if pick:
-            return pick
-        self.notify("Nothing to answer there. x dismisses it.", severity="warning")
-        return None
+        elif item.box_id and self.open_agent(item.box_id):  # prompt: answer it in the bar
+            self.action_prompt()
 
     def action_next_inbox(self) -> None:
         """Highlight the next agent with something in the inbox."""
@@ -400,16 +383,6 @@ class Harbor(App):
         pick = self._pick()
         return pick if pick and pick.agent else None
 
-    def _waiting(self) -> Pick | None:
-        """The agent on screen, if its turn is over. A working agent gets steered instead."""
-        p = self._agent()
-        if p and p.agent.running:
-            self.notify("It's still working. Steer it with t.", severity="warning")
-            return None
-        return p
-
-    # Doing things
-
     def _ask(self, question: str, then, value: str = "") -> None:
         self.push_screen(Ask(question, value), lambda answer: answer and then(answer))
 
@@ -419,14 +392,6 @@ class Harbor(App):
         if ok:
             self.call_from_thread(self.notify, done)
             self.call_from_thread(self.reload)
-
-    def _tell(self, done: str, pick: Pick, text: str) -> None:
-        """Send the agent a message, resuming its sandbox first if it's stopped."""
-        self._act(done, self._wake_and_prompt, pick, text)
-
-    def _wake_and_prompt(self, pick: Pick, text: str) -> None:
-        self.boat.wake(pick.box.id)
-        self.boat.prompt(pick.box.id, pick.agent, text)
 
     def action_hooks(self) -> None:
         self.push_screen(HooksScreen())
@@ -456,36 +421,10 @@ class Harbor(App):
         if p := self._agent():
             self._act("Agent interrupted", self.boat.interrupt, p.box.id, p.agent.id)
 
-    def action_continue_agent(self) -> None:
-        if p := self._waiting():
-            self._tell("Agent continued", p, RESUME_PROMPT)
-
     def action_prompt(self) -> None:
-        if p := self._agent():
-            self.feedback(p)
-
-    def action_approve(self) -> None:
-        if p := self._waiting():
-            self.approve(p)
-
-    def action_deny(self) -> None:
-        if p := self._waiting():
-            self.deny(p)
-
-    def feedback(self, p: Pick) -> None:
-        self._ask("Prompt for the agent", lambda text: self._tell("Prompt sent", p, text))
-
-    def approve(self, p: Pick) -> None:
-        self._tell("Approved", p, APPROVE)
-
-    def deny(self, p: Pick) -> None:
-        self.push_screen(Ask("Why not? (optional, Enter to skip)"),
-                         lambda reason: self._tell("Denied", p, f"{DENY} {reason or ''}".strip()))
-
-    def action_steer(self) -> None:
-        if p := self._agent():
-            self._ask("Steer the running turn", lambda text: self._act(
-                "Steer sent", self.boat.steer, p.box.id, p.agent.id, text))
+        """Into the prompt bar: a follow-up, or a steer while the agent works."""
+        if self._agent():
+            self.details.focus_prompt()
 
     @work(thread=True)
     def action_close_agent(self) -> None:
