@@ -55,11 +55,9 @@ footer a{border:0}
 
 <h2>Install</h2>
 <pre>uv tool install harbor-tui
-mkdir -p ~/.config/harbor
-echo 'api_key = "..."' >> ~/.config/harbor/config.toml
-chmod 600 ~/.config/harbor/config.toml
+harbor init
 harbor</pre>
-<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. Every other config key is optional. If <code>BOAT_API_KEY</code> is set, it wins over the file.</p>
+<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. <code>harbor init</code> writes it to <code>~/.config/harbor/config.toml</code>, which only you can read. Every other config key is optional, and <code>BOAT_API_KEY</code> wins over the file when it is set.</p>
 
 <h2>One agent, one sandbox</h2>
 <figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
