@@ -1,8 +1,8 @@
 """Harbor: a dashboard of Boat sandboxes and agents, with panes for shells and diffs.
 
-The dashboard is home. Its highlighted row is what every key acts on. An agent
-row shows its conversation under the lists, with a message box; Enter on a
-sandbox row opens a shell pane.
+The dashboard is home. Its highlighted row is what every key acts on. The
+message bar at the bottom talks to the highlighted agent, and Results keeps every
+reply agents wrote. Enter on a sandbox row opens a shell pane.
 """
 
 import webbrowser
@@ -22,11 +22,11 @@ from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.conversation import Conversation
 from harbor.core import Agent, Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.find import Navigate
 from harbor.local import Hidden, pin, public_key, ssh_command
+from harbor.message_bar import MessageBar, ResultScreen
 from harbor.panes import Panes
 from harbor.view import Pick, picks, search_text
 
@@ -70,13 +70,14 @@ class Harbor(App):
     COMMANDS = App.COMMANDS | {Navigate}
     CSS = """
     #dashboard { height: 1fr; }
-    #conversation { height: 1fr; }
+    #result { width: 90%; height: 85%; padding: 1 2; background: $panel; border: tall $accent; }
+    ResultScreen { align: center middle; }
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
     #panels { height: 1fr; }
     #sandboxes { height: 2fr; border: round $panel-lighten-2; }
-    #attention { height: 1fr; border: round $panel-lighten-2; }
+    #attention, #results { height: 1fr; border: round $panel-lighten-2; }
     #target { height: 1; padding: 0 1; }
     Ask { align: center middle; }
     #ask { width: 70; height: auto; padding: 1 2; background: $panel; border: tall $accent; }
@@ -124,12 +125,12 @@ class Harbor(App):
         self.repos: list[str] = []  # owner/name, from gh
         self.fleet: list = []  # [(box, [agent])] from the last refresh
         self.target: Pick | None = None  # the highlighted dashboard row
-        self.replies: dict[tuple, str] = {}  # (agent id, prompts) -> its last reply
+        self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield Dashboard(id="dashboard")
-        yield Conversation(self.boat, id="conversation")
+        yield MessageBar(self.boat, id="message")
         yield Panes(id="panes")
         yield Footer()
 
@@ -162,19 +163,17 @@ class Harbor(App):
         if not box.live:
             return []
         ok, agents = self._call(self.boat.agents, box.id)
-        return [self._with_reply(box, agent) for agent in agents] if ok else []
+        return [self._with_results(box, agent) for agent in agents] if ok else []
 
-    def _with_reply(self, box: Box, agent: Agent) -> Agent:
-        """A waiting agent, with what it said last. Fetched once per finished turn."""
-        if agent.running:
-            return agent
-        turn = (agent.id, agent.prompts)
-        if turn not in self.replies:
-            ok, reply = self._call(self.boat.last_reply, box.id, agent.id)
+    def _with_results(self, box: Box, agent: Agent) -> Agent:
+        """The agent with every reply it wrote. Fetched again only when its turn changes."""
+        turn = (agent.id, agent.prompts, agent.running)
+        if turn not in self.results:
+            ok, results = self._call(self.boat.results, box.id, agent.id)
             if not ok:
                 return agent
-            self.replies[turn] = reply
-        return replace(agent, reply=self.replies[turn])
+            self.results[turn] = tuple(results)
+        return replace(agent, results=self.results[turn])
 
     @work(thread=True, exclusive=True, group="load")
     def reload(self) -> None:
@@ -190,9 +189,9 @@ class Harbor(App):
         self.fleet = fleet
         fresh = {pick.key: pick for pick in picks(fleet)}
         self.target = fresh.get(self.target.key) if self.target else None
-        conversation = self.query_one(Conversation)
-        if conversation.pick and conversation.pick.key in fresh:
-            conversation.pick = fresh[conversation.pick.key]
+        bar = self.query_one(MessageBar)
+        if bar.pick:
+            bar.set_target(fresh.get(bar.pick.key))
         self.query_one(Dashboard).show(fleet, self._marks())
 
     def _marks(self) -> dict:
@@ -212,17 +211,7 @@ class Harbor(App):
     def _show_panes(self, shown: bool) -> None:
         self.query_one(Dashboard).display = not shown
         self.query_one(Panes).display = shown
-        self._show_conversation()
-
-    def _show_conversation(self) -> None:
-        """Under the lists: the highlighted agent's conversation, or nothing."""
-        conversation = self.query_one(Conversation)
-        agent = self.target if self.target and self.target.agent else None
-        conversation.display = bool(agent) and not self.query_one(Panes).display
-        if agent:
-            conversation.show_agent(agent)
-        else:
-            conversation.stop()
+        self.query_one(MessageBar).display = not shown
 
     def action_home(self) -> None:
         """Back to the dashboard. Open panes keep running."""
@@ -248,10 +237,14 @@ class Harbor(App):
     def on_dashboard_targeted(self, message: Dashboard.Targeted) -> None:
         self.target = message.pick
         self.query_one(Dashboard).show_target(target_line(message.pick))
-        self._show_conversation()
+        self.query_one(MessageBar).set_target(message.pick if message.pick.agent else None)
 
     def on_dashboard_picked(self, message: Dashboard.Picked) -> None:
-        self.open_pick(message.pick)
+        if message.text:  # a Results row: show the whole reply
+            agent = message.pick.agent.harness or "agent"
+            self.push_screen(ResultScreen(f"{agent} · {message.pick.box.name}", message.text))
+        else:
+            self.open_pick(message.pick)
 
     def open_pick(self, pick: Pick) -> None:
         """An agent: its message box. A sandbox: a shell pane."""
@@ -262,11 +255,11 @@ class Harbor(App):
             self.action_shell()
 
     def talk_to(self, pick: Pick) -> None:
-        """Highlight the agent and put the cursor in its message box."""
+        """Highlight the agent and put the cursor in the message bar."""
         self.focus_row(pick)
         self.target = pick
-        self._show_conversation()
-        self.call_after_refresh(self.query_one(Conversation).focus_input)
+        self.query_one(MessageBar).set_target(pick)
+        self.call_after_refresh(self.query_one(MessageBar).focus_input)
 
     def on_artifacts_pane_closed(self, message: ArtifactsPane.Closed) -> None:
         self._close(message.pane)

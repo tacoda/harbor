@@ -87,28 +87,46 @@ def attention_rows(items: list[Pick], now: datetime) -> list[tuple[Text, Pick]]:
     return problems + stopping + finished + idle
 
 
-def one_line(text: Text) -> Text:
-    """A row never wraps: it ends in … where the panel ends."""
+def one_line(text: Text, width: int) -> Text:
+    """A row never wraps: it ends in … where the panel ends (OptionList would wrap it)."""
     text = text.copy()
     text.plain = text.plain.splitlines()[0] if text.plain else ""
-    text.no_wrap, text.overflow = True, "ellipsis"
+    text.truncate(max(width, 10), overflow="ellipsis")
     return text
+
+
+RESULT_LIMIT = 100
+SCROLLBAR = 2
+
+
+def result_rows(items: list[Pick]) -> list[tuple[Text, Pick, str]]:
+    """Every reply every agent wrote, newest first: (row, its agent, the full reply)."""
+    found = [(result, p) for p in items if p.agent for result in p.agent.results]
+    found.sort(key=lambda pair: pair[0].at.timestamp() if pair[0].at else 0, reverse=True)
+    rows = []
+    for result, p in found[:RESULT_LIMIT]:
+        when = f"{result.at:%H:%M}  " if result.at else ""
+        head = Text.assemble((when, "dim"), (p.agent.harness or "agent", "bold"),
+                             (f" · {p.box.name}  ", "dim"), result.text.strip())
+        rows.append((head, p, result.text))
+    return rows
 
 
 class Dashboard(Vertical):
     class Picked(Message):
-        """Enter on a row: open it."""
+        """Enter on a row: open it. A result row carries the reply's full text."""
 
-        def __init__(self, pick: Pick):
+        def __init__(self, pick: Pick, text: str = ""):
             super().__init__()
-            self.pick = pick
+            self.pick, self.text = pick, text
 
     class Targeted(Picked):
         """A row was highlighted: keys now act on it."""
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.rows: dict[str, list[Pick]] = {"sandboxes": [], "attention": []}
+        self.rows: dict[str, list[Pick]] = {"sandboxes": [], "attention": [], "results": []}
+        self.replies: list[str] = []  # the full text of each Results row
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
@@ -118,10 +136,12 @@ class Dashboard(Vertical):
         with Vertical(id="panels"):
             yield OptionList(id="sandboxes")
             yield OptionList(id="attention")
+            yield OptionList(id="results")
 
     def on_mount(self) -> None:
         self.query_one("#sandboxes").border_title = "Sandboxes"
         self.query_one("#attention").border_title = "Needs attention"
+        self.query_one("#results").border_title = "Results"
 
     def show_target(self, label: Text) -> None:
         self.query_one("#target", Static).update(Text.assemble(("keys act on  ", "dim"), label))
@@ -135,6 +155,9 @@ class Dashboard(Vertical):
         rows = sandbox_rows(items, marks or {})
         self._fill("sandboxes", rows, "No sandboxes. Press n to create one.")
         self._fill("attention", attention_rows(items, now), "Nothing needs you.")
+        results = result_rows(items)
+        self.replies = [text for _, _, text in results]
+        self._fill("results", [(row, pick) for row, pick, _ in results], "No results yet.")
 
     def _fill(self, name: str, rows: list[tuple[Text, Pick]], empty: str) -> None:
         """Replace a panel's rows and keep the same row highlighted across refreshes."""
@@ -143,7 +166,8 @@ class Dashboard(Vertical):
         keep = old[panel.highlighted].key if panel.highlighted is not None and old else None
         panel.clear_options()
         self.rows[name] = [pick for _, pick in rows]
-        options = [Option(one_line(text)) for text, _ in rows]
+        width = (panel.content_region.width or 200) - SCROLLBAR  # leave room for one
+        options = [Option(one_line(text, width)) for text, _ in rows]
         options = options or [Option(Text(empty, "dim"), disabled=True)]
         panel.add_options(options)
         keys = [pick.key for pick in self.rows[name]]
@@ -165,7 +189,8 @@ class Dashboard(Vertical):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         if pick := self._row(event):
-            self.post_message(self.Picked(pick))
+            results = event.option_list.id == "results"
+            self.post_message(self.Picked(pick, self.replies[event.option_index] if results else ""))
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
         event.stop()

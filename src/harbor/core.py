@@ -65,6 +65,14 @@ class Box:
 
 
 @dataclass(frozen=True)
+class Result:
+    """One reply an agent wrote: the text of a turn, and when."""
+
+    text: str
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class Agent:
     id: str
     harness: str | None
@@ -73,7 +81,12 @@ class Agent:
     preview: str = ""
     prompts: int | None = None
     last_active: datetime | None = None
-    reply: str = ""  # what it said last, once its turn is over
+    results: tuple["Result", ...] = ()  # what it has written, newest first
+
+    @property
+    def reply(self) -> str:
+        """What it said last."""
+        return self.results[0].text if self.results else ""
 
     @property
     def asks(self) -> bool:
@@ -94,35 +107,6 @@ class Artifact:
     kind: str  # diff, file, image, conversation, or commands
     title: str
     ref: str = ""  # a path for diff, file, and image; an agent id for conversation
-
-
-@dataclass(frozen=True)
-class Update:
-    """One change to a transcript: a new or changed line, or more text for a line."""
-
-    key: str  # the same key replaces (or, with append, extends) the same line
-    line: Line
-    append: bool = False
-    drop: tuple[str, ...] = ()  # lines this one supersedes
-
-
-class Transcript:
-    """An agent's conversation as it streams in, in arrival order."""
-
-    def __init__(self):
-        self.entries: dict[str, Line] = {}
-
-    def apply(self, update: Update) -> None:
-        for key in update.drop:
-            self.entries.pop(key, None)
-        old = self.entries.get(update.key)
-        if update.append and old:
-            self.entries[update.key] = Line(old.kind, old.text + update.line.text)
-        else:
-            self.entries[update.key] = update.line
-
-    def lines(self) -> list[Line]:
-        return list(self.entries.values())
 
 
 @dataclass(frozen=True)

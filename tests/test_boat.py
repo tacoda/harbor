@@ -5,8 +5,8 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, Queued, frame_update, to_line
-from harbor.core import Agent, GitIdentity, Line, Order, Transcript, Update, parse_repo
+from harbor.boat import Boat, to_line
+from harbor.core import Agent, GitIdentity, Line, Order, parse_repo
 
 ID = "bx_23456789"
 
@@ -125,25 +125,6 @@ def test_start_agent_needs_a_boat():
 
 
 
-def test_a_prompt_shows_once_when_boat_sends_it_queued_then_real():
-    once, transcript = Queued(), Transcript()
-    for update in [Update("ev:qp-1", Line("prompt", "go")),
-                   Update("ev:p-1", Line("prompt", "go")),
-                   Update("msg:m", Line("response", "ok"), append=True)]:
-        transcript.apply(once(update))
-    assert transcript.lines() == [Line("prompt", "go"), Line("response", "ok")]
-
-
-def test_stream_frames_become_updates():
-    delta = {"type": "text_delta", "messageId": "m", "text": "hi"}
-    assert frame_update(delta) == Update("msg:m", Line("response", "hi"), append=True)
-    streamed = {"type": "event", "streamedMessageIds": ["m"],
-                "event": {"id": "e", "type": "response", "data": {"content": "hi"}}}
-    assert frame_update(streamed) is None  # already shown from the deltas
-    prompt = {"type": "event", "event": {"id": "e2", "type": "prompt", "data": {"prompt": "go"}}}
-    assert frame_update(prompt) == Update("ev:e2", Line("prompt", "go"))
-
-
 def event(kind, **data):
     return SandboxEvent(type=kind, data=data)
 
@@ -213,3 +194,15 @@ def test_boat_errors_show_boats_message_not_the_http_dump():
     error = SimpleNamespace(status=403, body='{"message": "Saved snapshots are not available during the free trial."}')
     assert error_text(error) == "Saved snapshots are not available during the free trial. (403)"
     assert error_text(ValueError("plain")) == "plain"
+
+
+def test_results_are_every_reply_with_text_newest_first():
+    api = fake_api()
+    api.events.return_value = SimpleNamespace(events=[
+        SandboxEvent(type="response", timestamp=1796427042470, data={"content": "second"}),
+        SandboxEvent(type="response", timestamp=1796427000000, data={"content": "", "tools": []}),
+        SandboxEvent(type="response", timestamp=None, data={"content": "first"})])
+    results = Boat(api).results(ID, "c1")
+    assert [r.text for r in results] == ["second", "first"]
+    assert results[0].at.year == 2026 and results[1].at is None
+    assert api.events.call_args.kwargs["type"] == "response"

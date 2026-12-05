@@ -46,7 +46,7 @@ own gh account when the list is empty.
 ## The dashboard
 
 Harbor opens on four numbers (sandboxes up, agents running, agents waiting on
-you, and cost this month), then two lists. **Sandboxes** fills the width, with
+you, and cost this month), then three lists. **Sandboxes** fills the width, with
 every sandbox and its agents under it, one line each. **Needs attention** sits
 below it, most urgent first:
 
@@ -70,7 +70,7 @@ says which row that is. The dashboard refreshes every 5 seconds.
 | `/` or `ctrl+p` | Search sandboxes, agents, and shells |
 | `n` | Create a sandbox |
 | `a` | Start an agent on the sandbox: repo, provider, model, prompt |
-| `Enter` | On an agent: type a message to it. On a sandbox: open a shell pane. |
+| `Enter` | On an agent: type in the message bar. On a sandbox: open a shell pane. On a result: read it whole. |
 | `c` | Open a shell pane on the sandbox |
 | `v` | Open the artifacts pane: diffs, changed files, images, and logs |
 | `r` / `s` | Start or stop. On an agent row, `r` continues a stopped agent and `s` stops it; the sandbox stays as it is. |
@@ -93,12 +93,14 @@ jump to `harbor`.
 
 ## Talking to an agent
 
-Highlight an agent row and its conversation streams in under the lists, as the
-model writes it. Tool calls show as `⚙ Read · /home/user/caml`, and a failed
-prompt shows why. `Enter` on the row puts you in the message box under it:
-`Enter` there sends a message, or steers the agent if it's mid-turn. `F8`
-interrupts it, and `escape` goes back to the list. Moving off the row only
-stops Harbor from following; the agent keeps working on Boat.
+The message bar at the bottom follows the highlighted agent; it says who it's
+`to:`. `Enter` on an agent row puts you in it, and `Enter` there sends a
+message, or steers the agent if it's mid-turn. `F8` interrupts the agent, and
+`escape` goes back to the lists.
+
+**Results** keeps every reply your agents wrote, newest first, with the time.
+Highlighting a result points every key at its agent, so `y`, `d`, and `p` work
+from there. `Enter` opens the whole reply.
 
 ## Panes
 

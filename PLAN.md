@@ -83,7 +83,11 @@ The README's key table is the current list.
     Agent panes are gone: an agent row streams its conversation under the
     lists, with a message box. `harbor agent --boat` replaces dispatch.
     Verify: pilot and unit tests, plus live runs for streaming, ssh, and diffs.
-14. **Snapshots (deferred).** See below.
+14. **Message bar and Results.** The streaming panel is gone (it only held the
+    last 50 events, so history fell off). A one-line message bar follows the
+    highlighted agent; Results lists every reply agents wrote, newest first.
+    Verify: pilot tests, plus a live read of real conversations.
+15. **Snapshots (deferred).** See below.
 
 ## Deferred: snapshots
 
@@ -116,8 +120,7 @@ created from it keeping the files, and how long a save takes.
 ## Remaining
 
 - Live check of `codex` agents (only `claude` has run live).
-- Boat's `events` `type=response` filter, used for last replies, has only run
-  in tests.
+
 
 ## Non-goals
 

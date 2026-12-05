@@ -1,4 +1,5 @@
 import tempfile
+from datetime import UTC, datetime
 from inspect import iscoroutinefunction
 from pathlib import Path
 
@@ -7,10 +8,10 @@ from textual.widgets import Input, RichLog, Select, Static
 from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.conversation import Conversation
-from harbor.core import Agent, Artifact, Box, Line, Order, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, Line, Order, Result, SshTarget
 from harbor.dashboard import Dashboard
 from harbor.local import Hidden
+from harbor.message_bar import MessageBar
 from harbor.panes import Panes
 
 BOX = "bx_23456789"
@@ -40,8 +41,9 @@ class FakeBoat:
     def agents(self, box_id):
         return [self.agent]
 
-    def last_reply(self, box_id, agent_id):
-        return "Should I also update the docs?"
+    def results(self, box_id, agent_id):
+        return [Result("Should I also update the docs?", datetime(2026, 12, 4, 12, 5, tzinfo=UTC)),
+                Result("I read the repo.", datetime(2026, 12, 4, 12, 0, tzinfo=UTC))]
 
     def diff(self, box_id, repo=None):
         return "### /home/user/harbor (against origin/main)\n+added line\n-removed line"
@@ -62,11 +64,6 @@ class FakeBoat:
 
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
-
-    def stream(self, box_id, agent_id):
-        yield Update("ev:1", Line("prompt", "fix tests"))
-        yield Update("msg:1", Line("response", "do"), append=True)
-        yield Update("msg:1", Line("response", "ne"), append=True)
 
 
 async def run(steps, inspect=lambda app: None, boat=None, repos=None):
@@ -119,10 +116,6 @@ def by_id(calls):
 
 def cards(app):
     return [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(4)]
-
-
-def log_text(app):
-    return "\n".join(line.text for line in app.query_one(Conversation).query_one(RichLog).lines)
 
 
 async def test_home_is_the_dashboard_with_every_sandbox():
@@ -183,25 +176,8 @@ async def test_agent_form_rejects_a_bad_repo():
 async def test_agent_keys_act_on_the_highlighted_agent():
     boat, _ = await run([row(0), "i", row(1), "i", "p", tuple("go"), "enter",
                          "t", tuple("stop"), "enter"])
-    assert acted(boat) == [("interrupt", BOX, AGENT), ("prompt", BOX, RUNNING, "go"),
-                           ("steer", BOX, AGENT, "stop")]
-
-
-async def test_highlighting_an_agent_streams_its_conversation_inline():
-    _, (shown, panes, text) = await run([row(1)], inspect=lambda app: (
-        app.query_one(Conversation).display, app.query_one(Panes).display, log_text(app)))
-    assert shown and not panes and text == "› fix tests\ndone"
-
-
-async def test_a_sandbox_row_hides_the_conversation():
-    _, shown = await run([row(1), row(0)], inspect=lambda app: app.query_one(Conversation).display)
-    assert not shown
-
-
-async def test_f8_in_the_message_box_interrupts_and_esc_goes_back_to_the_list():
-    boat, focused = await run([row(1), "enter", "f8", "escape"],
-                              inspect=lambda app: app.focused.id)
-    assert acted(boat) == [("interrupt", BOX, AGENT)] and focused == "sandboxes"
+    assert by_id(acted(boat)) == [("interrupt", BOX, AGENT), ("prompt", BOX, AGENT, "go"),
+                                  ("steer", BOX, AGENT, "stop")]
 
 
 async def test_search_puts_the_cursor_in_the_agents_message_box():
@@ -224,6 +200,38 @@ async def test_f2_moves_between_panes(monkeypatch):
     _, seen = await run([row(0), "v", "escape", row(0), "enter", cycle],
                         inspect=lambda app: app.seen)
     assert seen == ["Console", "OptionList"]
+
+
+async def test_the_message_bar_follows_the_highlighted_agent():
+    _, labels = await run([row(1), lambda app: setattr(app, "seen", [label(app)]), row(0)],
+                          inspect=lambda app: app.seen + [label(app)])
+    assert labels == ["to: codex · web", "to: nobody"]
+
+
+def label(app):
+    return str(app.query_one(MessageBar).query_one("Label").render())
+
+
+async def test_f8_in_the_message_bar_interrupts_and_esc_goes_back_to_the_list():
+    boat, focused = await run([row(1), "enter", "f8", "escape"],
+                              inspect=lambda app: app.focused.id)
+    assert acted(boat) == [("interrupt", BOX, AGENT)] and focused == "sandboxes"
+
+
+async def test_results_keep_every_reply_newest_first_and_enter_shows_one():
+    async def open_first(app, pilot):
+        app.query_one("#results").focus()
+        app.query_one("#results").highlighted = 0
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+    _, (rows, screen, target) = await run([open_first], boat=FakeBoat(IDLE), inspect=lambda app: (
+        [str(app.query_one("#results").get_option_at_index(i).prompt)
+         for i in range(app.query_one("#results").option_count)],
+        type(app.screen).__name__, app.target.key))
+    assert rows[0].startswith("12:05  codex · web  Should I also update the docs?")
+    assert rows[1].startswith("12:00  codex · web  I read the repo.")
+    assert screen == "ResultScreen" and target == (BOX, AGENT)
 
 
 async def test_enter_on_an_agent_sends_messages_inline():
@@ -400,3 +408,16 @@ async def test_enter_on_an_image_downloads_and_opens_it(monkeypatch):
 async def test_v_needs_a_running_sandbox():
     _, open_panes = await run([row(2), "v"], inspect=lambda app: dict(app.query_one(Panes).open))
     assert open_panes == {}
+
+
+async def test_a_long_reply_stays_on_one_line():
+    class Wordy(FakeBoat):
+        def results(self, box_id, agent_id):
+            return [Result("Usage: `caml greet world`. " * 20)]
+
+    def widths(app):
+        panel = app.query_one("#attention")
+        lines = [str(panel.get_option_at_index(i).prompt) for i in range(panel.option_count)]
+        return lines, panel.scrollable_content_region.width
+    _, (lines, width) = await run([], boat=Wordy(IDLE), inspect=widths)
+    assert lines[0].endswith("…") and all(len(line) <= width for line in lines)

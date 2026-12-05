@@ -4,15 +4,13 @@ Everything here turns Boat's SDK models into Harbor's small types (Box, Agent,
 Line), so the app and its tests never touch the SDK.
 """
 
-import base64
 import shlex
 import time
-from collections.abc import Iterator
-from dataclasses import replace
+from datetime import UTC, datetime
 
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
-from boat_sdk.boat_helpers import exec_command, stream_events
+from boat_sdk.boat_helpers import exec_command
 from boat_sdk.models.conversation import Conversation
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.prompt_request import PromptRequest
@@ -22,14 +20,13 @@ from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 
-from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, SshTarget, Update
+from harbor.core import Agent, Artifact, Box, GitIdentity, Line, Order, Result, SshTarget
 
 DEFAULT_URL = "https://boat.dev/api/v1"
 EVENT_LIMIT = 50
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
-STREAM_WINDOW_SECONDS = 60  # reconnect this often, so a reader can stop
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
 HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
@@ -101,6 +98,11 @@ def to_agent(c: Conversation) -> Agent:
 TOOL_ARGS = ("command", "file_path", "path", "pattern", "url", "query")
 
 
+def when(timestamp: int | None) -> datetime | None:
+    """Boat's millisecond timestamp as a time."""
+    return datetime.fromtimestamp(timestamp / 1000, UTC) if timestamp else None
+
+
 def tool_text(tool: dict) -> str:
     """`Read /home/user/caml` for one tool call: its name and its main argument."""
     use = tool.get("use") or {}
@@ -127,46 +129,6 @@ def to_line(event: SandboxEvent) -> Line:
     parts = [data["content"]] if data.get("content") else []
     parts += [f"⚙ {tool_text(tool)}" for tool in data.get("tools") or []]
     return Line("response" if data.get("content") else "tool", "\n".join(parts) or "…")
-
-
-def event_cursor(event: SandboxEvent) -> str | None:
-    """Where the live stream picks up after this event (Boat's cursor format)."""
-    if event.timestamp is None or event.id is None:
-        return None
-    raw = f"{event.timestamp}:{event.id}".encode()
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def frame_update(frame: dict) -> Update | None:
-    """A stream frame as a transcript update. Text deltas grow their message."""
-    if frame.get("type") == "text_delta":
-        text = Line("response", frame.get("text") or "")
-        return Update(f"msg:{frame.get('messageId')}", text, append=True)
-    if frame.get("type") != "event":
-        return None
-    line = to_line(SandboxEvent.from_dict(frame["event"]))
-    if line.kind == "response" and frame.get("streamedMessageIds"):
-        return None  # its text already arrived as deltas
-    return Update(f"ev:{frame['event'].get('id')}", line)
-
-
-class Queued:
-    """Boat sends a prompt twice: queued (id `qp-...`), then with its real id.
-
-    This drops the queued line when the real one arrives, so each prompt shows once.
-    """
-
-    def __init__(self):
-        self.keys: dict[str, str] = {}  # prompt text -> key of its queued line
-
-    def __call__(self, update: Update | None) -> Update | None:
-        if not (update and update.line.kind == "prompt"):
-            return update
-        if update.key.startswith("ev:qp-"):
-            self.keys[update.line.text] = update.key
-            return update
-        queued = self.keys.pop(update.line.text, None)
-        return replace(update, drop=(queued,)) if queued else update
 
 
 class Boat:
@@ -228,22 +190,6 @@ class Boat:
         page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
         return [to_line(e) for e in reversed(page.events)]
 
-    def stream(self, sandbox_id: str, agent_id: str) -> Iterator[Update | None]:
-        page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", conversation=agent_id)
-        past, once = list(reversed(page.events)), Queued()
-        for event in past:
-            yield once(Update(f"ev:{event.id}", to_line(event)))
-        cursor = event_cursor(past[-1]) if past else None
-        while True:
-            try:
-                for frame in stream_events(self.api, sandbox_id, conversation=agent_id,
-                                           cursor=cursor, timeout_seconds=STREAM_WINDOW_SECONDS):
-                    cursor = frame.get("cursor") or cursor
-                    yield once(frame_update(frame))
-            except TimeoutError:
-                pass
-            yield None
-
     def artifacts(self, sandbox_id: str) -> list[Artifact]:
         """Changed repos and files, and recent images, found by one shell call."""
         listing = self._run(sandbox_id, LIST_SCRIPT, "Artifact search").stdout
@@ -266,11 +212,12 @@ class Boat:
         return "\n".join(f"{c.started_at:%H:%M:%S}  exit {c.exit_code}  {one_line(c.command)}"
                          for c in theirs)
 
-    def last_reply(self, sandbox_id: str, agent_id: str) -> str:
-        """The agent's newest reply with text in it (tool-only turns have none)."""
-        page = self.api.events(sandbox_id, limit=10, sort="desc", type="response",
+    def results(self, sandbox_id: str, agent_id: str) -> list[Result]:
+        """Every reply with text in it, newest first (tool-only turns have none)."""
+        page = self.api.events(sandbox_id, limit=EVENT_LIMIT, sort="desc", type="response",
                                conversation=agent_id)
-        return next((e.data["content"] for e in page.events if (e.data or {}).get("content")), "")
+        return [Result(e.data["content"], when(e.timestamp)) for e in page.events
+                if (e.data or {}).get("content")]
 
     def new_agent(self, sandbox_id: str, order: Order) -> str | None:
         request = PromptRequest(
