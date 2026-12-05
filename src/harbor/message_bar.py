@@ -71,9 +71,9 @@ class MessageBar(Horizontal):
 
 
 class ResultScreen(ModalScreen[None]):
-    """One full reply, as Markdown. Escape closes it."""
+    """One full reply, as Markdown. C copies it, escape closes it."""
 
-    BINDINGS = [Binding("escape", "dismiss", "Close")]
+    BINDINGS = [Binding("escape", "dismiss", "Close"), Binding("C", "app.copy", "Copy")]
 
     def __init__(self, title: str, text: str):
         super().__init__()
@@ -85,4 +85,7 @@ class ResultScreen(ModalScreen[None]):
 
     def on_mount(self) -> None:
         self.query_one("#result").border_title = self.title_text
-        self.query_one("#result").border_subtitle = "esc close"
+        self.query_one("#result").border_subtitle = "C copy · esc close"
+
+    def copy_text(self) -> str:
+        return self.text

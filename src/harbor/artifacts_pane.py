@@ -59,6 +59,7 @@ class ArtifactsPane(Horizontal):
         super().__init__(**kwargs)
         self.box, self.boat, self.agents = box, boat, agents
         self.items: list[Artifact] = []
+        self.shown = ""  # the plain text of what the viewer shows, for copying
         self.border_subtitle = "Enter opens an image · F5 refresh"
 
     def compose(self) -> ComposeResult:
@@ -100,24 +101,35 @@ class ArtifactsPane(Horizontal):
     @work(thread=True, exclusive=True, group="view")
     def view(self, item: Artifact) -> None:
         try:
-            lines = self.render_artifact(item)
+            self.shown, lines = self.render_artifact(item)
         except Exception as error:  # noqa: BLE001 - shown, not raised
-            lines = [Text(f"Could not load it: {error}", "red")]
+            self.shown, lines = "", [Text(f"Could not load it: {error}", "red")]
         self.app.call_from_thread(self.show, lines)
 
-    def render_artifact(self, item: Artifact) -> list:
-        """What the viewer shows for one artifact. Runs in a worker thread."""
-        box = self.box.id
-        if item.kind == "diff":
-            return [diff_line(line) for line in self.boat.diff(box, item.ref).splitlines()]
-        if item.kind == "file":
-            text = self.boat.read_text(box, item.ref)
-            return [Syntax(text, Syntax.guess_lexer(item.ref, text), line_numbers=True)]
-        if item.kind == "conversation":
-            return [render_line(line) for line in self.boat.events(box, item.ref)]
-        if item.kind == "commands":
-            return [Text(self.boat.commands(box) or "No commands yet.")]
-        return [Text(IMAGE_NOTE, "yellow")]
+    def render_artifact(self, item: Artifact) -> tuple[str, list]:
+        """The artifact's plain text (for copying) and what the viewer shows. In a worker."""
+        loaders = {"diff": self._diff, "file": self._file, "conversation": self._conversation,
+                   "commands": self._commands}
+        return loaders.get(item.kind, self._image)(item)
+
+    def _diff(self, item: Artifact) -> tuple[str, list]:
+        text = self.boat.diff(self.box.id, item.ref)
+        return text, [diff_line(line) for line in text.splitlines()]
+
+    def _file(self, item: Artifact) -> tuple[str, list]:
+        text = self.boat.read_text(self.box.id, item.ref)
+        return text, [Syntax(text, Syntax.guess_lexer(item.ref, text), line_numbers=True)]
+
+    def _conversation(self, item: Artifact) -> tuple[str, list]:
+        lines = [render_line(line) for line in self.boat.events(self.box.id, item.ref)]
+        return "\n".join(line.plain for line in lines), lines
+
+    def _commands(self, item: Artifact) -> tuple[str, list]:
+        text = self.boat.commands(self.box.id)
+        return text, [Text(text or "No commands yet.")]
+
+    def _image(self, item: Artifact) -> tuple[str, list]:
+        return item.ref, [Text(IMAGE_NOTE, "yellow")]
 
     def show(self, lines: list) -> None:
         viewer = self.query_one(RichLog)

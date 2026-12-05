@@ -5,6 +5,8 @@ holds its agents and a shell, and its keys act on the sandbox. An agent's view
 holds its results and artifacts with a message bar, and its keys act on the agent.
 """
 
+import shutil
+import subprocess
 import webbrowser
 from dataclasses import replace
 from functools import partial
@@ -100,6 +102,7 @@ class Harbor(App):
         Binding("x", "delete", "Delete"),
         Binding("o", "desktop", "Desktop"),
         Binding("h", "toggle_hidden", "Hidden"),
+        Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("g", "refresh", "Refresh"),
         Binding("q", "quit", "Quit"),
@@ -252,6 +255,18 @@ class Harbor(App):
     def open_shell(self, box_id: str) -> None:
         if self.open_sandbox(box_id):
             self.call_after_refresh(self.action_shell)
+
+    def action_copy(self) -> None:
+        """Copy what the screen is showing: a reply, an artifact, or an id."""
+        source = self.screen if hasattr(self.screen, "copy_text") else self.query_one(Dashboard)
+        text = source.copy_text()
+        if not text:
+            self.notify("Nothing to copy here.", severity="warning")
+            return
+        self.copy_to_clipboard(text)  # the terminal's clipboard (OSC 52), where it works
+        if shutil.which("pbcopy"):  # macOS, in any terminal
+            subprocess.run(["pbcopy"], input=text, text=True, check=False)
+        self.notify(f"Copied {len(text)} characters.")
 
     # The target
 

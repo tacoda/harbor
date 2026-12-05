@@ -366,3 +366,16 @@ async def test_search_opens_a_sandbox_or_an_agent():
 async def test_search_offers_shells_only_for_running_sandboxes():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
     assert "shell web" in texts and "shell old" not in texts
+
+
+async def test_C_copies_what_the_screen_shows(monkeypatch):
+    copied = []
+    monkeypatch.setattr(Harbor, "copy_to_clipboard", lambda self, text: copied.append(text))
+    monkeypatch.setattr("harbor.app.shutil.which", lambda name: None)
+
+    async def open_reply(app, pilot):
+        app.screen.query_one("#result-list").highlighted = 1
+        await pilot.press("C", "enter")
+        await pilot.pause()
+    await run(["C", into_web, "C", "enter", open_reply, "C"])
+    assert copied == [BOX, BOX, "I read the repo.", "I read the repo."]

@@ -78,6 +78,9 @@ class SandboxScreen(Screen):
         if event.option_index < len(self.rows):
             self.post_message(self.AgentOpened(self.rows[event.option_index]))
 
+    def copy_text(self) -> str:
+        return self.box.id
+
     def action_tab(self, tab: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab
 

@@ -61,6 +61,11 @@ urgent first:
 
 Home only shows. `Enter` opens a sandbox, `n` creates one, `/` (or `ctrl+p`)
 searches sandboxes, agents, and shells, `g` refreshes, and `q` quits.
+
+`C` copies what you're looking at, on any screen: the highlighted sandbox's id
+on Home, the sandbox's id in its view, the highlighted reply in Results, the
+artifact in the viewer, or an open reply. It uses your terminal's clipboard
+support (OSC 52), and `pbcopy` too on macOS, so it works in any terminal.
 Everything refreshes every 5 seconds.
 
 ## A sandbox's view

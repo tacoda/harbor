@@ -64,6 +64,13 @@ class AgentScreen(Screen):
         title = f"{self.target.agent.harness or 'agent'} · {self.target.box.name}"
         self.app.push_screen(ResultScreen(title, self.replies[event.option_index]))
 
+    def copy_text(self) -> str:
+        """The highlighted reply, or the artifact in the viewer."""
+        if self.query_one("#tabs", TabbedContent).active == "artifacts":
+            return self.query_one(ArtifactsPane).shown
+        index = self.query_one("#result-list", OptionList).highlighted
+        return self.replies[index] if index is not None and index < len(self.replies) else ""
+
     def action_tab(self, tab: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab
 

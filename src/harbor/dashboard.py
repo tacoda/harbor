@@ -148,6 +148,9 @@ class Dashboard(Vertical):
     def key_at(self, index: int | None) -> str | None:
         return self.boxes[index].id if index is not None and index < len(self.boxes) else None
 
+    def copy_text(self) -> str:
+        return self.key_at(self.query_one("#sandboxes", OptionList).highlighted) or ""
+
     def highlight(self, box_id: str) -> None:
         panel = self.query_one("#sandboxes", OptionList)
         ids = [box.id for box in self.boxes]
