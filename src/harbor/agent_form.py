@@ -1,5 +1,6 @@
 """The agent form: repo, provider, model, and prompt for a new agent on a sandbox."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from textual.app import ComposeResult
@@ -17,6 +18,11 @@ class Choices:
 
     providers: list[str]
     repos: list[str] | None  # owner/name from gh; empty while loading, None when gh failed
+    models: Callable[[str], list[str]] = lambda provider: []  # provider -> its models
+
+
+def model_options(models: list[str]) -> list[tuple[str, str]]:
+    return [("provider default", ""), *((m, m) for m in models)]
 
 
 def repo_options(repos: list[str]) -> list[tuple[str, str]]:
@@ -34,6 +40,7 @@ class AgentForm(ModalScreen[Order | None]):
         self.last = last  # remembers the provider and model you chose before
         self.providers = choices.providers
         self.repos = choices.repos
+        self.models = choices.models
 
     def compose(self) -> ComposeResult:
         with Vertical(id="agent-form"):
@@ -42,7 +49,7 @@ class AgentForm(ModalScreen[Order | None]):
             known = self.last.provider in self.providers
             yield Select([(p, p) for p in self.providers], prompt="provider (required)",
                          value=self.last.provider if known else Select.NULL, id="provider")
-            yield Input(self.last.model, placeholder="model (blank: harness default)", id="model")
+            yield self._model_field(known)
             yield Input(placeholder="prompt: what should the agent do?", id="prompt")
             yield Label("Enter starts the agent · Tab next field · Esc cancels", classes="hint")
 
@@ -51,6 +58,19 @@ class AgentForm(ModalScreen[Order | None]):
         if self.repos is None:
             return Input(placeholder="repo: owner/name (optional)", id="repo")
         return Select(repo_options(self.repos), value="", allow_blank=False, id="repo")
+
+    def _model_field(self, known: bool) -> Select:
+        """Nothing until a provider is chosen; then its default, and its other models."""
+        options = model_options(self.models(self.last.provider)) if known else []
+        chosen = self.last.model if any(v == self.last.model for _, v in options) else ""
+        return Select(options or [("pick a provider first", "")], value=chosen if known else "",
+                      allow_blank=False, disabled=not known, id="model")
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "provider" and event.value is not Select.NULL:
+            field = self.query_one("#model", Select)
+            field.set_options(model_options(self.models(event.value)))
+            field.value, field.disabled = "", False
 
     def set_repos(self, repos: list[str]) -> None:
         """gh answered after the form opened: fill the list, keeping what's chosen."""
@@ -89,5 +109,6 @@ class AgentForm(ModalScreen[Order | None]):
         except ValueError as error:
             self.notify(str(error), severity="error")
             return
-        self.dismiss(Order(prompt=prompt, provider=provider, model=self._text("model"), repo=repo))
+        model = self.query_one("#model", Select).value or ""
+        self.dismiss(Order(prompt=prompt, provider=provider, model=model, repo=repo))
 

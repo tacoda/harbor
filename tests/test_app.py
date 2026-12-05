@@ -40,7 +40,7 @@ async def test_home_lists_every_agent_with_what_it_is_doing():
 
 async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
     boat, _ = await run(["n", choose("provider", "codex"), tuple("tacoda/harbor"), "tab", "tab",
-                         tuple("gpt-5"), "tab", tuple("go"), "enter"])
+                         choose("model", "gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
                                                  repo="tacoda/harbor", snapshot="base"), 1800)]
 
@@ -76,6 +76,24 @@ async def test_the_repo_list_starts_on_none_and_fills_in_when_gh_answers():
     assert value == "" and offered[0] == "none"
     assert "kiln · tacoda" in offered
     assert acted(boat)[0][1].repo == ""  # none stays the default
+
+
+async def test_models_offer_nothing_until_a_provider_is_chosen_then_its_default_and_list():
+    def options(app):
+        field = app.screen.query_one("#model", Select)
+        return field.disabled, field.value, [str(prompt) for prompt, _ in field._options]
+    def before(app):
+        app.seen = [options(app)]
+    def after(app):
+        app.seen.append(options(app))
+    settings = Settings(auto_stop_minutes=30, models={"pi": ["openrouter:x/y"]})
+    _, seen = await run(["n", before, choose("provider", "codex"), after,
+                         choose("provider", "pi"), after], settings=settings,
+                        inspect=lambda app: app.seen)
+    (shut, _, _), (_, value, codex), (_, _, pi) = seen
+    assert shut is True
+    assert value == "" and codex[0] == "provider default" and "gpt-5.4" in codex
+    assert pi == ["provider default", "openrouter:x/y"]  # the config sets a provider's list
 
 
 async def test_the_agent_form_needs_a_provider_and_a_good_repo():

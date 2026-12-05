@@ -41,6 +41,12 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
 
+# The models the form offers per provider, beside "provider default".
+# Harbor ships short lists for claude and codex; a line here replaces one.
+# [models]
+# claude = ["opus", "sonnet", "haiku"]
+# pi = ["openrouter:anthropic/claude-sonnet-4.5"]
+
 # Each repo's own commands, from its codebase (usually make targets or scripts):
 # [repo."tacoda/harbor"]
 # setup = "make setup"          # runs in the clone before the agent starts
@@ -61,7 +67,9 @@ none; if you open it before `gh` answers, the list fills in when it does.
 
 ## How an agent and its sandbox fit together
 
-`n` starts an agent: pick a repo, a provider, and a model, and write the task.
+`n` starts an agent: pick a repo (or none), a provider, and a model, and write
+the task. The model list stays empty until you pick a provider, then starts on
+that provider's default, which is the model Boat has set for that harness.
 Harbor then creates a sandbox just for it, sets your git identity there, clones
 the repo, and starts the agent. The sandbox's labels remember the agent, its
 task, and its repo, so Harbor knows them even while it's stopped.
