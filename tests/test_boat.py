@@ -8,7 +8,7 @@ from boat_sdk.models.sandbox_environment import SandboxEnvironment
 from boat_sdk.models.sandbox_event import SandboxEvent
 from boat_sdk.models.saved_snapshot import SavedSnapshot
 
-from harbor.boat import Boat, to_line
+from harbor.boat import Boat, LiveLink, to_line
 from harbor.core import (
     Agent,
     Box,
@@ -369,3 +369,60 @@ def test_an_agent_joins_the_environment_its_order_names():
     Boat(api).start_agent(Order(prompt="Fix it", provider="claude", environment="tools"))
     assert api.create.call_args.kwargs["create_sandbox_request"].environment == "tools"
     assert api.update.call_args.args[1].labels["harbor/environment"] == "tools"
+
+
+# Live events: one webhook and the OTel export, pointed at Harbor's tunnel
+
+TUNNEL = "https://calm-otter-12.trycloudflare.com"
+
+
+def live_api(telemetry=None):
+    api = fake_api()
+    api.list_webhooks.return_value.webhooks = [
+        SimpleNamespace(id="wh_old", name="harbor-live"), SimpleNamespace(id="wh_mine", name="ci")]
+    api.create_webhook.return_value = SimpleNamespace(
+        webhook=SimpleNamespace(id="wh_new"), secret="whsec_new")
+    api.get_telemetry.return_value.telemetry = telemetry
+    return api
+
+
+def test_connect_live_replaces_harbors_old_webhook_and_sets_otel_with_a_token():
+    api = live_api()
+    link = Boat(api).connect_live(TUNNEL, "t0k")
+    assert link == LiveLink("wh_new", "whsec_new", otel=True)
+    api.delete_webhook.assert_called_once_with("wh_old")  # never the user's own "ci"
+    request = api.create_webhook.call_args.kwargs["webhook_create_request"]
+    assert (request.name, request.url) == ("harbor-live", f"{TUNNEL}/webhook")
+    assert len(request.events) == 6
+    otel = api.set_telemetry.call_args.kwargs["telemetry_set_request"]
+    assert (otel.endpoint, otel.headers) == (TUNNEL, {"Authorization": "Bearer t0k"})
+
+
+def test_connect_live_never_replaces_an_otel_export_harbor_did_not_set():
+    api = live_api(SimpleNamespace(endpoint="https://otlp.datadoghq.com"))
+    link = Boat(api).connect_live(TUNNEL, "t0k")
+    assert not link.otel and "otlp.datadoghq.com" in link.note
+    api.set_telemetry.assert_not_called()
+
+
+def test_connect_live_replaces_an_otel_export_from_an_old_harbor_tunnel():
+    api = live_api(SimpleNamespace(endpoint="https://old-run-1.trycloudflare.com"))
+    assert Boat(api).connect_live(TUNNEL, "t0k").otel
+    api.set_telemetry.assert_called_once()
+
+
+def test_without_account_admin_the_webhook_still_works():
+    api = live_api()
+    api.get_telemetry.side_effect = RuntimeError("needs account.admin")
+    link = Boat(api).connect_live(TUNNEL, "t0k")
+    assert link.webhook_id == "wh_new" and not link.otel and "account.admin" in link.note
+
+
+def test_disconnect_live_removes_what_connect_made():
+    api = fake_api()
+    Boat(api).disconnect_live(LiveLink("wh_new", "whsec_new", otel=True))
+    api.delete_webhook.assert_called_once_with("wh_new")
+    api.delete_telemetry.assert_called_once_with()
+    api = fake_api()
+    Boat(api).disconnect_live(LiveLink("wh_new", "whsec_new", otel=False))
+    api.delete_telemetry.assert_not_called()
