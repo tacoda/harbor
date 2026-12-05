@@ -23,7 +23,7 @@ from harbor.message_bar import MessageBar, ResultScreen
 from harbor.view import Pick, render_line
 
 SHELL_HINT = "Press c for a console on this agent's sandbox. ctrl+] leaves it; it keeps running."
-NO_AGENT = "No agent highlighted. Press n to start one."
+NO_AGENT = "Start an agent with n, or select one in Agents or the Inbox."
 
 
 def info(pick: Pick, load: str = "") -> Text:
@@ -73,12 +73,13 @@ class AgentDetails(Vertical):
         if pick is None or pick.box.id != before:
             self.target = pick
             self.switched()
+        for part in (self.query_one("#tabs"), self.query_one(MessageBar)):
+            part.display = pick is not None  # nothing to show until an agent is picked
         if pick:
             self.update(pick)
         else:
             self.query_one("#agent-info", Static).update(NO_AGENT)
             self.query_one(MessageBar).set_target(None)
-            fill(self.query_one("#result-list", OptionList), [], "")
 
     def switched(self) -> None:
         box = self.target.box if self.target else None
@@ -154,9 +155,6 @@ class AgentDetails(Vertical):
 
     def action_tab(self, tab: str) -> None:
         self.query_one("#tabs", TabbedContent).active = tab
-
-    def focus_prompt(self) -> None:
-        self.query_one(MessageBar).focus_input()
 
     def focus_results(self) -> None:
         self.action_tab("results")

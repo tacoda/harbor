@@ -94,22 +94,34 @@ async def test_the_details_follow_the_agent_list_cursor():
     assert target == OFF
 
 
-async def test_p_steers_a_working_agent_through_the_prompt_bar_and_i_interrupts_it():
-    async def interrupt(app, pilot):
-        app.action_back()  # out of the prompt bar, so i is a key again
-        await pilot.press("i")
-    boat, keys = await run([into_agent, "p", tuple("this way"), "enter", interrupt],
+async def test_t_steers_a_working_agent_in_a_dialog_and_i_interrupts_it():
+    def dialog(app):
+        app.seen = screen_name(app)
+    boat, keys = await run([into_agent, "t", dialog, tuple("this way"), "enter", "i"],
                            inspect=footer)
     assert acted(boat) == [("steer", BOX, AGENT, "this way"), ("interrupt", BOX, AGENT)]
-    assert {"p", "i"} <= keys and not {"y", "d", "r", "t"} & keys
+    assert {"p", "t", "i"} <= keys and not {"y", "d", "r"} & keys
 
 
-async def test_p_sends_a_follow_up_prompt_to_a_waiting_agent_resuming_its_sandbox():
-    boat, keys = await run([into_agent, "p", tuple("use v2"), "enter"], boat=FakeBoat(IDLE),
-                           inspect=footer)
-    assert [call[3] for call in acted(boat)] == ["use v2"]
+async def test_p_prompts_in_a_dialog_resuming_the_sandbox():
+    def dialog(app):
+        app.seen = screen_name(app)
+    boat, (name, keys) = await run([into_agent, "p", dialog, tuple("use v2"), "enter"],
+                                   boat=FakeBoat(IDLE),
+                                   inspect=lambda app: (app.seen, footer(app)))
+    assert name == "Ask" and [call[3] for call in acted(boat)] == ["use v2"]
     assert ("wake", BOX) in boat.calls
-    assert "i" not in keys  # nothing to interrupt
+    assert not {"i", "t"} & keys  # nothing running to interrupt or steer
+
+
+async def test_with_nothing_highlighted_the_right_pane_says_what_to_do():
+    class Empty(FakeBoat):
+        def boxes(self):
+            return []
+    _, (text, tabs) = await run([], boat=Empty(), inspect=lambda app: (
+        str(app.query_one("#agent-info").render()), app.query_one("#tabs").display))
+    assert text == "Start an agent with n, or select one in Agents or the Inbox."
+    assert tabs is False
 
 
 async def test_messaging_a_sleeping_agent_wakes_its_sandbox_first():
@@ -312,9 +324,9 @@ async def test_the_palette_offers_the_agent_commands_that_fit():
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
     assert "new agent" in working and "refresh" not in working
-    assert {"interrupt", "prompt", "console", "logs", "delete"} <= set(working)
-    assert "prompt" in waiting and "interrupt" not in waiting
-    assert not {"approve", "deny", "continue", "steer"} & set(working + waiting)
+    assert {"interrupt", "steer", "prompt", "console", "logs", "delete"} <= set(working)
+    assert "prompt" in waiting and not {"interrupt", "steer"} & set(waiting)
+    assert not {"approve", "deny", "continue"} & set(working + waiting)
 
 
 async def test_a_palette_command_runs_on_the_agent():

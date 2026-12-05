@@ -60,8 +60,8 @@ what changed;
 - a TUI or GUI: run it on the desktop and take screenshots;
 - an MCP server: call the changed tools and save each request and its response.
 Finish with a list of the files and what each one shows."""
-# Follow-ups go through the prompt bar (p), which also steers a running turn.
-AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("i", "stop_agent", "Interrupt"),
+AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
+              Binding("i", "stop_agent", "Interrupt"),
               Binding("c", "shell", "Console"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
@@ -74,7 +74,7 @@ AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("i", "stop_agent", "Inte
               Binding("4", "tab('shell')", "Console", show=False),
               Binding("escape", "back", "Agents", show=False)]
 AGENT_ACTIONS = {b.action.partition("(")[0] for b in AGENT_KEYS}
-WHEN_WORKING = {"stop_agent"}
+WHEN_WORKING = {"steer", "stop_agent"}
 NEED_AGENT = {"prompt"} | WHEN_WORKING
 
 
@@ -265,7 +265,7 @@ class Harbor(App):
             self.dismiss(item)
         elif message.action == "open":
             self.open_item(item)
-        elif item.box_id and self.open_agent(item.box_id):  # prompt: answer it in the bar
+        elif item.box_id and self.open_agent(item.box_id):  # prompt that agent
             self.action_prompt()
 
     def dismiss(self, item: Item) -> None:
@@ -419,9 +419,16 @@ class Harbor(App):
             self._act("Agent interrupted", self.boat.interrupt, p.box.id, p.agent.id)
 
     def action_prompt(self) -> None:
-        """Into the prompt bar: a follow-up, or a steer while the agent works."""
-        if self._agent():
-            self.details.focus_prompt()
+        """A follow-up prompt, in a dialog. Resumes the sandbox if it's stopped."""
+        if p := self._agent():
+            self._ask(f"Prompt for {p.box.name}", lambda text: self._act(
+                "Prompt sent", self._resume_and_prompt, p, text))
+
+    def action_steer(self) -> None:
+        """Steer the turn that's running, in a dialog."""
+        if p := self._agent():
+            self._ask(f"Steer {p.box.name}'s running turn", lambda text: self._act(
+                "Steer sent", self.boat.steer, p.box.id, p.agent.id, text))
 
     @work(thread=True)
     def action_close_agent(self) -> None:

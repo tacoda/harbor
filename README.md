@@ -87,7 +87,7 @@ agents title says how many are working and what this month has cost.
 **The inbox** sits right above the agents, oldest first. It holds
 what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
 with an error or degraded health, and a finished snapshot save. With the inbox
-highlighted, `p` opens that agent with the cursor in its prompt bar, `Enter`
+highlighted, `p` prompts that agent in a dialog, `Enter`
 opens the agent, and `x` dismisses the item. An item also leaves by itself once its cause
 clears, for example when the agent starts its next turn. A dismissal lasts
 until the next turn or event, and Harbor keeps it in
@@ -110,7 +110,7 @@ every 5 seconds, and at once when a live event arrives.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and consoles, and it
 runs commands: "new agent" and the other screens anywhere, plus the highlighted
-agent's commands (prompt, interrupt, delete, and the rest), offering only the
+agent's commands (prompt, steer, interrupt, delete, and the rest), offering only the
 ones that fit what that agent is doing.
 
 ## The highlighted agent
@@ -125,7 +125,8 @@ it's doing:
 
 | Key | Action | Shown |
 |---|---|---|
-| `p` | Prompt it: the cursor goes to the prompt bar | always |
+| `p` | Prompt it, in a dialog | always |
+| `t` | Steer its running turn, in a dialog | while it works |
 | `i` | Interrupt it | while it works |
 | `c` | Open a console on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
@@ -137,10 +138,12 @@ it's doing:
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to the agent list | |
 
-Agents always run in the background, and you talk to one through **the prompt
-bar**: `Enter` sends a follow-up prompt, or steers the agent if it's mid-turn,
-and the reply lands in Results. `F8` interrupts it. To approve, prompt it ("open
-a PR"); to deny, interrupt it (`i`) and delete its sandbox (`x`).
+Agents always run in the background. `p` sends a follow-up prompt and `t`
+steers a running turn, each in a dialog, and the reply lands in Results. The
+prompt bar at the bottom does the same without a dialog: `Enter` prompts, or
+steers if the agent is mid-turn, and `F8` interrupts. To approve, prompt it
+("open a PR"); to deny, interrupt it (`i`) and delete its sandbox (`x`). With
+no agent highlighted, the right side says how to start or pick one.
 
 **Results** lists every reply the agent wrote, newest first. `Enter` opens one
 whole.

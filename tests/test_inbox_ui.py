@@ -10,7 +10,7 @@ async def test_home_shows_inbox_keys_only_while_the_inbox_has_focus():
     _, keys = await run([agents], inspect=footer)
     assert {"p", "x", "n", "q"} <= inbox_keys and not {"y", "d"} & inbox_keys
     # On the agent list, the keys are the highlighted agent's: it's working
-    assert {"p", "i", "c", "x", "n", "q"} <= keys and not {"y", "d", "r", "t"} & keys
+    assert {"p", "t", "i", "c", "x", "n", "q"} <= keys and not {"y", "d", "r"} & keys
 
 
 async def test_live_events_show_on_home_and_load_shows_on_the_agent_line():
