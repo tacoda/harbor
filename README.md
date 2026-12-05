@@ -162,17 +162,19 @@ whole.
 touches a repo's index. `F5` lists again.
 
 **Transcript** is everything that leads up to the results: your prompts, the
-agent's text, each tool call with its input and output, steers, and errors. It
-loads the whole session, then streams while the sandbox runs: text appears as
-the agent writes it, and a tool call fills in its output when that arrives.
+agent's text, one line per tool call, steers, and errors. It loads the whole
+session, then streams while the sandbox runs, so text appears as the agent
+writes it.
 
 **Boat log** is Boat's side: the sandbox's own events (ready, stopped, setup)
 and the commands Boat ran on it, without Harbor's own. Boat keeps both while
 the sandbox is stopped.
 
-**Agent log** is the agent harness's own log, the tail of its newest log files
-on the sandbox. It's a file on the sandbox, so it shows only while the sandbox
-runs; Harbor never resumes a sandbox to read it.
+**Agent log** is the same session with what each tool returned under its call:
+the text of the output, or a short summary when the output is a structured
+result such as a file read. It streams the same way, and a tool call fills in
+its output when that arrives. Boat stores the session, so the log reads fine
+while the sandbox is stopped.
 
 **The console** is a real terminal inside Harbor. Harbor authorizes your public
 key on the sandbox, writes the host key Boat reports to

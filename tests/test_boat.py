@@ -170,14 +170,26 @@ def test_tool_calls_show_their_output_under_them():
               "result": {"is_error": False, "content": "12 passed\n0 failed"}},
              {"use": {"name": "Read", "input": {"file_path": "/x"}},
               "result": {"is_error": True, "content": [{"type": "text", "text": "no such file"}]}}]
-    assert to_line(event("response", content="", tools=tools)) == Line(
+    assert to_line(event("response", content="", tools=tools), outputs=True) == Line(
         "tool", "⚙ Bash · npm test\n  │ 12 passed\n  │ 0 failed\n⚙ Read · /x\n  ✗ no such file")
+    assert to_line(event("response", content="", tools=tools)) == Line(
+        "tool", "⚙ Bash · npm test\n⚙ Read · /x")  # the transcript leaves output to the log
+
+
+def test_json_tool_output_shows_its_text_or_a_short_summary():
+    grep = '{"type":"grep_result","pending":false,"content":"/a/README.md\\n/b/README.md"}'
+    read = '{"type":"file_content","fileName":"README.md","lines":[{"number":null}]}'
+    tools = [{"use": {"name": "Grep", "input": {"pattern": "README*"}}, "result": {"content": grep}},
+             {"use": {"name": "Read", "input": {"file_path": "/x"}}, "result": {"content": read}}]
+    assert to_line(event("response", content="", tools=tools), outputs=True).text == (
+        "⚙ Grep · README*\n  │ /a/README.md\n  │ /b/README.md\n"
+        "⚙ Read · /x\n  │ file_content: README.md")
 
 
 def test_long_tool_output_is_cut_with_a_count_of_what_was_left_out():
     tools = [{"use": {"name": "Bash", "input": {"command": "ls"}},
               "result": {"content": "\n".join(f"f{n}" for n in range(30))}}]
-    text = to_line(event("response", content="", tools=tools)).text
+    text = to_line(event("response", content="", tools=tools), outputs=True).text
     assert "  │ f11" in text and "f12" not in text and "… 18 more lines" in text
 
 
@@ -570,11 +582,3 @@ def test_sandbox_events_are_the_ones_outside_any_conversation():
         SandboxEvent(id="b", type="sandbox.ready", timestamp=1780347055370, data={"state": "ready"})])
     [line] = Boat(api).sandbox_events(ID)
     assert line.endswith("sandbox.ready  state=ready")
-
-
-def test_the_session_log_tails_the_newest_harness_logs():
-    api = stub_api()
-    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
-        success=True, stderr="", stdout="== x.log\nhello", stdout_truncated=False))
-    assert Boat(api).session_log(ID) == "== x.log\nhello"
-    assert "tail -n" in api.command.call_args.args[1].command

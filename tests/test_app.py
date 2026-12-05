@@ -147,7 +147,7 @@ async def test_the_transcript_and_logs_never_resume_a_stopped_sandbox():
             await app.workers.wait_for_complete()
             await pilot.pause()
         log = app.screen.query_one("#log-view", RichLog)
-        app.seen = app.details.transcript_text, "\n".join(line.text for line in log.lines)
+        app.seen = app.details.query_one('#transcript-view').text, "\n".join(line.text for line in log.lines)
     boat, (transcript, logs) = await run([into_sleeper, look], inspect=lambda app: app.seen)
     assert "fix tests" in transcript and "done" in transcript
     assert "git status" in logs and "sandbox.ready" in logs and "fix tests" not in logs
@@ -162,20 +162,21 @@ async def test_boats_log_and_the_agents_log_are_two_tabs():
             await app.workers.wait_for_complete()
             await pilot.pause()
             app.seen.append(app.details.copy_text())
-    boat, (boat_log, agent_log) = await run([into_agent, logs], inspect=lambda app: app.seen)
+    _, (boat_log, agent_log) = await run([into_agent, logs], inspect=lambda app: app.seen)
     assert boat_log.index("sandbox.ready") < boat_log.index("git status")
-    assert "INFO turn started" not in boat_log and "INFO turn started" in agent_log
-    assert ("session_log", BOX) in boat.calls
+    assert "README.md" not in boat_log
+    assert agent_log.count("⚙ Bash · ls") == 1 and "│ README.md" in agent_log
 
 
-async def test_a_stopped_sandboxs_agent_log_says_when_it_shows():
+async def test_a_stopped_sandboxs_agent_log_still_shows_its_stored_session():
     async def agent_log(app, pilot):
         await pilot.press("a")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        app.seen = app.details.agent_log_text
+        app.seen = app.details.copy_text()
     boat, text = await run([into_sleeper, agent_log], inspect=lambda app: app.seen)
-    assert text == "The agent's log shows while its sandbox runs." and boat.calls == []
+    assert "fix tests" in text and "Looking at it" not in text  # history only: nothing streams
+    assert boat.calls == []
 
 
 async def test_artifacts_wake_the_sandbox_and_hold_only_what_it_made():
@@ -385,13 +386,13 @@ async def test_the_palette_holds_only_harbors_commands():
     assert not any("theme" in hit.lower() for hit in hits)
 
 
-async def test_the_transcript_streams_live_and_redraws_what_changes():
+async def test_the_transcript_streams_live_without_tool_output_and_redraws_what_changes():
     async def watch(app, pilot):
         await pilot.press("w")
         await app.workers.wait_for_complete()
         await pilot.pause()
-        app.seen = app.details.transcript_text
+        app.seen = app.details.copy_text()
     _, text = await run([into_agent, watch], inspect=lambda app: app.seen)
     assert "fix tests" in text and "done" in text
     assert text.count("Looking at it") == 1 and "Look\n" not in text
-    assert text.count("⚙ Bash · ls") == 1 and "│ README.md" in text
+    assert text.count("⚙ Bash · ls") == 1 and "README.md" not in text

@@ -72,23 +72,20 @@ class FakeBoat:
     def download(self, box_id, path):
         return b"PNG"
 
-    def events(self, box_id, agent_id):
+    def events(self, box_id, agent_id, outputs=False):
         return [("e1", Line("prompt", "fix tests")), ("e2", Line("response", "done"))]
 
-    def follow(self, box_id, agent_id):
+    def follow(self, box_id, agent_id, outputs=False):
         """The live stream: text as it's written, a tool call, then its output arriving."""
         yield "msg:m1", Line("response", "Look"), ()
         yield "msg:m1", Line("response", "Looking at it"), ()
         yield "e3", Line("response", "Looking at it"), ("msg:m1",)
         yield "e4", Line("tool", "⚙ Bash · ls"), ()
-        yield "e4", Line("tool", "⚙ Bash · ls\n  │ README.md"), ()
+        output = "\n  │ README.md" if outputs else ""
+        yield "e4", Line("tool", f"⚙ Bash · ls{output}"), ()
 
     def sandbox_events(self, box_id):
         return ["12:00:00  sandbox.ready"]
-
-    def session_log(self, box_id):
-        self.calls.append(("session_log", box_id))
-        return "== ~/.codex/log/codex-tui.log\nINFO turn started"
 
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
