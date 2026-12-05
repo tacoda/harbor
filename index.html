@@ -55,11 +55,9 @@ footer a{border:0}
 
 <h2>Install</h2>
 <pre>uv tool install harbor-tui
-curl -fsSL --create-dirs -o ~/.config/harbor/config.toml \
-  https://raw.githubusercontent.com/tacoda/harbor/main/config.example.toml
 export BOAT_API_KEY=...
 harbor</pre>
-<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. The config file never holds a secret: it names the env var that does.</p>
+<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. <code>~/.config/harbor/config.toml</code> is optional, and it never holds a secret: it names the env var that does.</p>
 
 <h2>One agent, one sandbox</h2>
 <figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
