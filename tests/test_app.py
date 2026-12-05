@@ -26,7 +26,6 @@ from harbor.app import Harbor
 from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Order, SshTarget
-from harbor.message_bar import MessageBar
 
 # Home
 
@@ -124,11 +123,8 @@ async def test_with_nothing_highlighted_the_right_pane_says_what_to_do():
     assert tabs is False
 
 
-async def test_messaging_a_sleeping_agent_wakes_its_sandbox_first():
-    async def say(app, pilot):
-        app.screen.query_one(MessageBar).focus_input()
-        await pilot.press(*"hello", "enter")
-    boat, _ = await run([into_sleeper, say])
+async def test_prompting_a_stopped_agent_resumes_its_sandbox_first():
+    boat, _ = await run([into_sleeper, "p", tuple("hello"), "enter"])
     assert boat.calls[0] == ("wake", OFF) and boat.calls[1][0] == "prompt"
 
 
@@ -142,14 +138,6 @@ async def test_results_list_every_reply_and_enter_shows_one():
         inspect=lambda app: (app.seen, screen_name(app)))
     assert lines[0].startswith("12:05  Should I also update the docs?")
     assert name == "ResultScreen"
-
-
-async def test_the_message_bar_sends_or_steers_and_f8_interrupts():
-    async def say(app, pilot):
-        app.screen.query_one(MessageBar).focus_input()
-        await pilot.press(*"more", "enter", "f8")
-    boat, _ = await run([into_agent, say])
-    assert acted(boat) == [("steer", BOX, AGENT, "more"), ("interrupt", BOX, AGENT)]
 
 
 async def test_logs_show_the_conversation_and_commands_without_waking():
@@ -354,3 +342,17 @@ async def test_e_without_a_command_asks_a_waiting_agent_for_evidence():
 async def test_e_without_a_command_waits_for_a_working_agents_turn_to_end():
     boat, _ = await run([into_agent, "e"])
     assert acted(boat) == []
+
+
+async def test_the_palette_holds_only_harbors_commands():
+    from textual.command import CommandList
+
+    async def search(app, pilot):
+        await pilot.press("slash")
+        await pilot.pause()
+        await pilot.press(*"theme")
+        await pilot.pause(0.3)
+        found = app.screen.query_one(CommandList)
+        app.seen = [str(found.get_option_at_index(i).prompt) for i in range(found.option_count)]
+    _, hits = await run([into_agent, search], inspect=lambda app: app.seen)
+    assert not any("theme" in hit.lower() for hit in hits)

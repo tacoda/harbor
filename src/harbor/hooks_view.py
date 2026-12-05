@@ -15,9 +15,8 @@ from textual.widgets import Footer, Header, OptionList
 from harbor.boat import LIVE_WEBHOOK
 from harbor.core import OtelExport, Webhook
 from harbor.dashboard import fill
-from harbor.dialogs import Ask, Confirm
+from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.environments_view import Worker
-from harbor.message_bar import ResultScreen
 
 
 def hook_row(hook: Webhook) -> Text:

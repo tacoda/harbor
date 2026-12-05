@@ -1,7 +1,7 @@
 """The highlighted agent's details, beside the agent list on Home.
 
-Results, artifacts, logs, and a console on its sandbox, with a message bar. The
-details follow the list's cursor. Each agent keeps its own shell while you move
+Results, artifacts, logs, and a console on its sandbox. The details follow the
+list's cursor. Each agent keeps its own console while you move
 around, so a console you opened is still there when you come back. Anything that
 needs the sandbox up (messaging, the shell, artifacts) wakes it first.
 """
@@ -19,7 +19,7 @@ from harbor.boat import Boat
 from harbor.console import Console
 from harbor.core import error_text, state_word
 from harbor.dashboard import fill, load_text, result_rows, status
-from harbor.message_bar import MessageBar, ResultScreen
+from harbor.dialogs import ResultScreen
 from harbor.view import Pick, render_line
 
 SHELL_HINT = "Press c for a console on this agent's sandbox. ctrl+] leaves it; it keeps running."
@@ -65,7 +65,6 @@ class AgentDetails(Vertical):
                 yield RichLog(id="log-view", wrap=True)
             with TabPane("Console", id="shell"):
                 yield Static(SHELL_HINT, id="shell-hint")
-        yield MessageBar(self.boat)
 
     def show(self, pick: Pick | None) -> None:
         """Follow the list: a new agent resets what belongs to the last one."""
@@ -73,13 +72,11 @@ class AgentDetails(Vertical):
         if pick is None or pick.box.id != before:
             self.target = pick
             self.switched()
-        for part in (self.query_one("#tabs"), self.query_one(MessageBar)):
-            part.display = pick is not None  # nothing to show until an agent is picked
+        self.query_one("#tabs").display = pick is not None  # nothing to show until one is picked
         if pick:
             self.update(pick)
         else:
             self.query_one("#agent-info", Static).update(NO_AGENT)
-            self.query_one(MessageBar).set_target(None)
 
     def switched(self) -> None:
         box = self.target.box if self.target else None
@@ -96,7 +93,6 @@ class AgentDetails(Vertical):
         self.target = pick
         load = load_text(getattr(self.app, "gauges", {}).get(pick.box.id, {}))
         self.query_one("#agent-info", Static).update(info(pick, load))
-        self.query_one(MessageBar).set_target(pick if pick.agent else None)
         rows = result_rows(pick)
         self.replies = [text for _, text in rows]
         panel = self.query_one("#result-list", OptionList)

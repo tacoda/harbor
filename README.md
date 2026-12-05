@@ -111,13 +111,14 @@ every 5 seconds, and at once when a live event arrives.
 `/` (or `ctrl+p`) opens the command palette. It finds agents and consoles, and it
 runs commands: "new agent" and the other screens anywhere, plus the highlighted
 agent's commands (prompt, steer, interrupt, delete, and the rest), offering only the
-ones that fit what that agent is doing.
+ones that fit what that agent is doing. It holds Harbor's commands and nothing
+else.
 
 ## The highlighted agent
 
 The right side follows the cursor in the agent list, or in the inbox. It has
 four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and
-**Console** (`4`), and the message bar at the bottom. Moving the cursor never
+**Console** (`4`). Moving the cursor never
 resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
 agent moves into its results, and `escape` goes back to the list. The keys act
 on the highlighted agent, and the footer shows only the ones that fit what
@@ -139,9 +140,8 @@ it's doing:
 | `escape` | Back to the agent list | |
 
 Agents always run in the background. `p` sends a follow-up prompt and `t`
-steers a running turn, each in a dialog, and the reply lands in Results. The
-prompt bar at the bottom does the same without a dialog: `Enter` prompts, or
-steers if the agent is mid-turn, and `F8` interrupts. To approve, prompt it
+steers a running turn, each in a dialog, and the reply lands in Results. To
+approve, prompt it
 ("open a PR"); to deny, interrupt it (`i`) and delete its sandbox (`x`). With
 no agent highlighted, the right side says how to start or pick one.
 

@@ -1,11 +1,11 @@
 """Harbor: your agents, each with exactly one sandbox.
 
 One screen. The left lists the inbox, every agent, and live events; the right
-shows the highlighted agent's results, artifacts, logs, and shell, with a
-message bar. The agent keys act on the highlighted agent. `n` starts an agent,
-which creates its sandbox.
-Closing an agent deletes its sandbox. Each sandbox stops itself after it sits
-idle (`auto_stop_minutes`), and Harbor wakes it whenever you need it up.
+shows the highlighted agent's results, artifacts, logs, and console. The agent
+keys act on the highlighted agent; prompts and steers go in dialogs. `n` starts
+an agent, which creates its sandbox, and `x` deletes it. Each sandbox stops
+itself after it sits idle (`auto_stop_minutes`), and Harbor resumes it whenever
+you need it up.
 """
 
 import shutil
@@ -29,7 +29,7 @@ from harbor.config import Settings
 from harbor.console import Console
 from harbor.core import Box, Order, error_text, snapshot_name_problem
 from harbor.dashboard import Dashboard
-from harbor.dialogs import Ask, Confirm
+from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
 from harbor.hooks_view import HooksScreen
@@ -44,7 +44,6 @@ from harbor.inbox import (
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
-from harbor.message_bar import ResultScreen
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
@@ -84,7 +83,7 @@ def state_fits(action: str, running: bool) -> bool:
 
 class Harbor(App):
     TITLE = "Harbor"
-    COMMANDS = App.COMMANDS | {Navigate}
+    COMMANDS = {Navigate}  # only Harbor's own commands, none of Textual's system ones
     CSS = """
     #home { height: 1fr; }
     #dashboard { width: 2fr; height: 1fr; }
