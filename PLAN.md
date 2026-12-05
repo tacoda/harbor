@@ -211,15 +211,23 @@ each one feeds the next.
     comes as protobuf or JSON, so the receiver takes both; the live run will
     tell.
 
-20. **Inbox.** One list of what needs you, fed by polling (agents that ask,
-    agents whose turn is over) and by phase 19 (errors, degraded sandboxes,
-    finished snapshot saves). Still to shape before building:
-    - How an item leaves it: answered (approve, deny, feedback), dismissed,
-      or read. Where that state lives: Harbor (a local file) or Boat (labels).
-    - Global: a Home view of only what needs you, oldest first, with keys to
-      act without opening the agent.
-    - In an agent's view: that agent's items, and a key to jump to the next
-      agent that needs you.
+20. **Inbox.** One list of what needs you. Decided 2026-12-04:
+    - What lands in it: an agent whose turn is over (it asks, or it waits),
+      a sandbox with an issue (error, degraded, failed setup), a degraded or
+      error live event not yet followed by recovered or ready, and a finished
+      snapshot save.
+    - How an item leaves: by itself when its cause clears (you approve, deny,
+      or send feedback, so a new turn starts; the sandbox recovers), or when
+      you dismiss it with `x`. Dismissals live in
+      `~/.local/state/harbor/inbox.json`, keyed so that a new turn or a new
+      event makes a new item.
+    - Home: the inbox on top, oldest first, hidden when empty. On an item:
+      `y` approve, `d` deny, `p` feedback, `Enter` opens the agent, `x`
+      dismisses. The "waiting on you" card becomes "in inbox".
+    - An agent's view: `]` opens the next agent with an item.
+    Slices: a. the rules (pure, tested); b. Home panel, keys, and card;
+    c. `]`, snapshot items, and the dismissal file.
+    Status: done (167 tests, Code Health gate passing).
 
 ## Remaining
 

@@ -53,6 +53,7 @@ class AgentScreen(Screen):
                 Binding("l", "tab('logs')", "Logs"),
                 Binding("o", "run('desktop')", "Desktop"),
                 Binding("S", "run('snapshot')", "Snapshot"),
+                Binding("right_square_bracket", "run('next_inbox')", "Next in inbox"),
                 Binding("x", "run('close_agent')", "Close"),
                 Binding("1", "tab('results')", "Results", show=False),
                 Binding("2", "tab('artifacts')", "Artifacts", show=False),

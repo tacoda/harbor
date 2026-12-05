@@ -14,11 +14,11 @@ def agent(running, reply=""):
     return Agent("a1", "codex", None, running=running, preview="Fix the test", results=results)
 
 
-def test_metrics_count_working_waiting_and_cost():
+def test_metrics_count_working_inbox_and_cost():
     fleet = [Pick(Box("b1", "x", "running", live=True, cost=1.5), agent(True)),
              Pick(ASLEEP, agent(False)), Pick(Box("b3", "y", "archived", live=False))]
-    assert metrics(fleet) == [("agents working", "1"), ("waiting on you", "1"),
-                              ("cost this month", "$1.75")]
+    assert metrics(fleet, inbox=2) == [("agents working", "1"), ("in inbox", "2"),
+                                       ("cost this month", "$1.75")]
 
 
 def test_status_says_the_most_urgent_thing():
@@ -85,3 +85,11 @@ def test_load_is_cpu_and_memory_as_percentages():
 
 def test_an_agent_row_ends_with_its_load_when_there_is_one():
     assert agent_row(Pick(UP, agent(True)), NOW, "cpu 25%").plain.endswith("tacoda/harbor  cpu 25%")
+
+
+def test_an_inbox_row_shows_age_kind_agent_and_what_it_said():
+    from harbor.dashboard import inbox_row
+    from harbor.inbox import Item
+    item = Item("k", "asks", "Ship it?", "b1", NOW)
+    assert inbox_row(item, {"b1": "agent-fix"}).plain == "12:00  ? asks  agent-fix  Ship it?"
+    assert inbox_row(Item("k", "snapshot", "base is ready"), {}).plain == "◆ snapshot  base is ready"

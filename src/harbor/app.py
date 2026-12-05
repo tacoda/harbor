@@ -31,6 +31,14 @@ from harbor.dialogs import Ask, Confirm
 from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
 from harbor.hooks_view import HooksScreen
+from harbor.inbox import (
+    DISMISSED_PATH,
+    Item,
+    all_items,
+    inbox_items,
+    load_dismissed,
+    save_dismissed,
+)
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
@@ -50,6 +58,7 @@ class Harbor(App):
     #metrics { height: 5; }
     .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
               content-align: center middle; }
+    #inbox { height: auto; max-height: 12; border: round $warning; }
     #agents { height: 1fr; border: round $panel-lighten-2; }
     #events { height: 10; border: round $panel-lighten-2; }
     #agent-info { height: 1; padding: 0 1; }
@@ -93,6 +102,8 @@ class Harbor(App):
         self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
         self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
         self.live: LiveFeed | None = None
+        self.saves: list = []  # (when, Snapshot) for each finished snapshot save
+        self.dismissed = load_dismissed(DISMISSED_PATH)
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
         self.views: dict[str, AgentScreen] = {}  # sandbox id -> its agent's view, kept
@@ -165,6 +176,7 @@ class Harbor(App):
         """New data everywhere: Home, and every agent view."""
         self.fleet = fleet
         self.query_one(Dashboard).show(fleet, gauges=self.gauges)
+        self.refresh_inbox()
         for pick in fleet:
             if view := self.views.get(pick.box.id):
                 view.update(pick)
@@ -187,12 +199,63 @@ class Harbor(App):
     def add_event(self, event: LiveEvent) -> None:
         self.events.appendleft((datetime.now(UTC), event))
         self.query_one(Dashboard).show_events(list(self.events))
+        self.refresh_inbox()
         self.reload()  # a sandbox changed state
 
     def set_gauges(self, gauges: list[Gauge]) -> None:
         for gauge in gauges:
             self.gauges.setdefault(gauge.sandbox_id, {})[gauge.name] = gauge.value
         self._show_fleet(self.fleet)
+
+    # The inbox: what needs you, on top of Home
+
+    def refresh_inbox(self) -> None:
+        items = inbox_items(self.fleet, self.events, self.saves, self.dismissed)
+        self.query_one(Dashboard).show_inbox(items)
+
+    def on_dashboard_acted(self, message: Dashboard.Acted) -> None:
+        item = self.query_one(Dashboard).item()
+        if not item:
+            return
+        if message.action == "dismiss":
+            self.dismiss(item)
+        elif message.action == "open":
+            self.open_item(item)
+        elif pick := self._answerable(item):
+            {"approve": self.approve, "deny": self.deny, "feedback": self.feedback}[
+                message.action](pick)
+
+    def _answerable(self, item: Item) -> Pick | None:
+        """Only a finished turn has an agent to answer."""
+        turn_over = item.kind in ("asks", "waiting")
+        pick = next((p for p in self.fleet if p.box.id == item.box_id), None) if turn_over else None
+        if pick:
+            return pick
+        self.notify("Nothing to answer there. x dismisses it.", severity="warning")
+        return None
+
+    def action_next_inbox(self) -> None:
+        """Open the next agent with something in the inbox."""
+        here = self._pick()
+        current = here.box.id if here else None
+        found = next((i for i in self.query_one(Dashboard).items
+                      if i.box_id and i.box_id != current), None)
+        if found:
+            self.open_agent(found.box_id)
+        else:
+            self.notify("Nothing else in the inbox.")
+
+    def dismiss(self, item: Item) -> None:
+        self.dismissed.add(item.key)
+        keep = {i.key for i in all_items(self.fleet, self.events, self.saves)}
+        save_dismissed(DISMISSED_PATH, self.dismissed, keep)
+        self.refresh_inbox()
+
+    def open_item(self, item: Item) -> None:
+        if item.kind == "snapshot":
+            self.action_snapshots()
+        elif item.box_id:
+            self.open_agent(item.box_id)
 
     # Screens
 
@@ -322,16 +385,25 @@ class Harbor(App):
 
     def action_prompt(self) -> None:
         if p := self._agent():
-            self._ask("Feedback for the agent", lambda text: self._tell("Feedback sent", p, text))
+            self.feedback(p)
 
     def action_approve(self) -> None:
         if p := self._waiting():
-            self._tell("Approved", p, APPROVE)
+            self.approve(p)
 
     def action_deny(self) -> None:
         if p := self._waiting():
-            self.push_screen(Ask("Why not? (optional, Enter to skip)"),
-                             lambda reason: self._tell("Denied", p, f"{DENY} {reason or ''}".strip()))
+            self.deny(p)
+
+    def feedback(self, p: Pick) -> None:
+        self._ask("Feedback for the agent", lambda text: self._tell("Feedback sent", p, text))
+
+    def approve(self, p: Pick) -> None:
+        self._tell("Approved", p, APPROVE)
+
+    def deny(self, p: Pick) -> None:
+        self.push_screen(Ask("Why not? (optional, Enter to skip)"),
+                         lambda reason: self._tell("Denied", p, f"{DENY} {reason or ''}".strip()))
 
     def action_steer(self) -> None:
         if p := self._agent():
@@ -401,6 +473,7 @@ class Harbor(App):
         ok, snapshot = self._call(self.boat.wait_snapshot, name) if ok else (False, None)
         if not ok:
             return
+        self.call_from_thread(self.record_save, snapshot)
         if snapshot.status == "ready":
             self.call_from_thread(self.notify, f"Snapshot {name} is ready.")
             self.call_from_thread(self.load_snapshots)
@@ -421,6 +494,10 @@ class Harbor(App):
             webbrowser.open(url)
         elif ok:
             self.call_from_thread(self.notify, "Nothing to open yet. Try again.")
+
+    def record_save(self, snapshot) -> None:
+        self.saves.append((datetime.now(UTC), snapshot))
+        self.refresh_inbox()
 
     def _desktop_url(self, pick: Pick) -> str | None:
         self.boat.wake(pick.box.id)

@@ -71,8 +71,19 @@ on a branch and push it").
 
 ## Home
 
-Three numbers (agents working, agents waiting on you, and cost this month),
-then one line per agent:
+Three numbers (agents working, items in the inbox, and cost this month), the
+inbox, one line per agent, and live events when they're on.
+
+**The inbox** sits on top, oldest first, and hides when it's empty. It holds
+what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
+with an error or degraded health, and a finished snapshot save. With the inbox
+highlighted, `y` approves, `d` denies, `p` sends feedback, `Enter` opens the
+agent, and `x` dismisses the item. An item also leaves by itself once its cause
+clears, for example when the agent starts its next turn. A dismissal lasts
+until the next turn or event, and Harbor keeps it in
+`~/.local/state/harbor/inbox.json`, so it survives a restart.
+
+The agent list has one line per agent:
 
 | Status | Meaning |
 |---|---|
@@ -109,6 +120,7 @@ shows only the ones that fit what it's doing:
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `S` | Save its sandbox as a snapshot | always |
+| `]` | Open the next agent with something in the inbox | always |
 | `x` | Close it: its sandbox is deleted | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to Home (from the message bar: back to the results) | |

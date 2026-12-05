@@ -9,32 +9,31 @@ from datetime import UTC, datetime, timedelta
 
 from rich.text import Text
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from harbor.core import Box
+from harbor.inbox import Item
 from harbor.live import LiveEvent
 from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
-CARDS = 3  # agents working, waiting on you, cost this month
+CARDS = 3  # agents working, in inbox, cost this month
+INBOX_LOOKS = {"asks": ("?", "yellow"), "waiting": ("○", "cyan"), "error": ("▲", "red"),
+               "degraded": ("▲", "yellow"), "snapshot": ("◆", "green")}
 SCROLLBAR = 2
 
 
-def waiting(fleet: list[Pick]) -> list[Pick]:
-    """Agents whose turn is over: they wait for a person."""
-    return [p for p in fleet if p.agent and not p.agent.running]
-
-
-def metrics(fleet: list[Pick]) -> list[tuple[str, str]]:
+def metrics(fleet: list[Pick], inbox: int = 0) -> list[tuple[str, str]]:
     costs = [p.box.cost for p in fleet if p.box.cost is not None]
     working = sum(1 for p in fleet if p.agent and p.agent.running)
     return [
         ("agents working", str(working)),
-        ("waiting on you", str(len(waiting(fleet)))),
+        ("in inbox", str(inbox)),
         ("cost this month", f"${sum(costs):.2f}" if costs else "n/a"),
     ]
 
@@ -72,6 +71,15 @@ def event_row(at: datetime, event: LiveEvent) -> Text:
     reason = f"  {event.reason}" if event.reason else ""
     return Text.assemble((f"{at:%H:%M}  ", "dim"), (f"{mark} {kind}", color),
                          f"  {event.sandbox_name or event.sandbox_id}", (reason, "dim"))
+
+
+def inbox_row(item: Item, names: dict[str, str]) -> Text:
+    """`12:00  ? asks  agent-fix  Ship it?`"""
+    mark, color = INBOX_LOOKS.get(item.kind, ("·", "dim"))
+    who = names.get(item.box_id, item.box_id) if item.box_id else ""
+    return Text.assemble((f"{item.at:%H:%M}  " if item.at else "", "dim"),
+                         (f"{mark} {item.kind}", color), (f"  {who}" if who else "", "bold"),
+                         f"  {item.text}")
 
 
 def load_text(values: dict[str, float]) -> str:
@@ -117,7 +125,25 @@ def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = Non
         panel.highlighted = keep
 
 
+class InboxList(OptionList):
+    """The inbox on Home. Its keys act on the highlighted item."""
+
+    BINDINGS = [Binding("y", "act('approve')", "Approve"), Binding("d", "act('deny')", "Deny"),
+                Binding("p", "act('feedback')", "Feedback"),
+                Binding("x", "act('dismiss')", "Dismiss")]
+
+    def action_act(self, action: str) -> None:
+        self.post_message(Dashboard.Acted(action))
+
+
 class Dashboard(Vertical):
+    class Acted(Message):
+        """A key on the inbox: approve, deny, feedback, dismiss, or open."""
+
+        def __init__(self, action: str):
+            super().__init__()
+            self.action = action
+
     class Opened(Message):
         """Enter on an agent: open its view."""
 
@@ -128,11 +154,14 @@ class Dashboard(Vertical):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.fleet: list[Pick] = []
+        self.items: list[Item] = []
+        self.inbox_count = 0
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="metrics"):
             for index in range(CARDS):
                 yield Static(classes="metric", id=f"metric-{index}")
+        yield InboxList(id="inbox")
         yield OptionList(id="agents")
         yield OptionList(id="events")
 
@@ -141,6 +170,28 @@ class Dashboard(Vertical):
         events = self.query_one("#events")
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
+        inbox = self.query_one("#inbox")
+        inbox.border_title = "Inbox · y approve · d deny · p feedback · x dismiss · Enter opens"
+        inbox.display = False
+
+    def show_inbox(self, items: list[Item]) -> None:
+        self.items = items
+        self.inbox_count = len(items)
+        panel = self.query_one("#inbox", InboxList)
+        panel.display = bool(items)
+        names = {p.box.id: p.box.name for p in self.fleet}
+        fill(panel, [inbox_row(item, names) for item in items], "",
+             min(panel.highlighted or 0, max(len(items) - 1, 0)))
+        self.show_cards()
+
+    def item(self) -> Item | None:
+        index = self.query_one("#inbox", InboxList).highlighted
+        return self.items[index] if index is not None and index < len(self.items) else None
+
+    def show_cards(self) -> None:
+        for index, (label, value) in enumerate(metrics(self.fleet, self.inbox_count)):
+            card = Text.assemble((value, "bold"), "\n", (label, "dim"))
+            self.query_one(f"#metric-{index}", Static).update(card)
 
     def show_events(self, events: list[tuple[datetime, LiveEvent]]) -> None:
         panel = self.query_one("#events", OptionList)
@@ -149,13 +200,11 @@ class Dashboard(Vertical):
 
     def show(self, fleet: list[Pick], now: datetime | None = None,
              gauges: dict[str, dict[str, float]] | None = None) -> None:
-        for index, (label, value) in enumerate(metrics(fleet)):
-            card = Text.assemble((value, "bold"), "\n", (label, "dim"))
-            self.query_one(f"#metric-{index}", Static).update(card)
         now = now or datetime.now(UTC)
         panel = self.query_one("#agents", OptionList)
-        keep = self.key_at(panel.highlighted)
+        keep = self.key_at(panel.highlighted)  # from the old fleet, so the cursor stays put
         self.fleet = fleet
+        self.show_cards()
         ids = [p.box.id for p in fleet]
         gauges = gauges or {}
         rows = [agent_row(p, now, load_text(gauges.get(p.box.id, {}))) for p in fleet]
@@ -170,5 +219,7 @@ class Dashboard(Vertical):
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        if event.option_index < len(self.fleet):
+        if event.option_list.id == "inbox":
+            self.post_message(self.Acted("open"))
+        elif event.option_index < len(self.fleet):
             self.post_message(self.Opened(self.fleet[event.option_index]))
