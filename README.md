@@ -68,8 +68,8 @@ none; if you open it before `gh` answers, the list fills in when it does.
 ## How an agent and its sandbox fit together
 
 `n` starts an agent: pick a repo (or none), a provider, and a model, and write
-the task. The model list stays empty until you pick a provider, then starts on
-that provider's default, which is the model Boat has set for that harness.
+the task. The model list stays empty until you pick a provider. Then it starts
+on that provider's default: the model Boat has set for that harness.
 Harbor then creates a sandbox just for it, sets your git identity there, clones
 the repo, and starts the agent. The sandbox's labels remember the agent, its
 task, and its repo, so Harbor knows them even while it's stopped.
