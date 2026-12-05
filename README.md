@@ -264,6 +264,27 @@ flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`). Flag
 defaults. Harbor checks every order before it starts anything, starts up to 8
 at once, prints one line per order, and exits with 1 if any failed.
 
+The same commands manage agents after they start, so you can work without the
+TUI at all. Quitting the TUI leaves agents running in the cloud, and the
+command line sees exactly what the TUI sees. Name an agent by its sandbox name,
+its id, or a unique prefix of the name:
+
+```bash
+harbor agents                          # each agent with the TUI's status words
+harbor prompt agent-bump "yes, push it and open a PR"
+gh pr view 7 --comments | harbor prompt agent-bump -
+harbor steer agent-fix "use the v2 API instead"
+harbor interrupt agent-fix
+harbor results agent-bump              # the newest reply; --all for every one
+harbor snapshot agent-tools            # save its sandbox as the new base
+harbor delete agent-bump               # asks first; --yes skips that
+```
+
+`prompt` resumes a stopped sandbox first. `steer` and `interrupt` need a working
+agent. `delete` saves the agent's logs before it deletes the sandbox. A command
+exits with 2 when the agent's name matches nothing or more than one, and with 1
+when Boat refuses.
+
 ## How the repo gets there
 
 Before an agent starts, Harbor puts your prompt first and a note about the

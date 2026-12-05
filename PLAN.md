@@ -269,7 +269,7 @@ idle. Following from that, the same day:
 "..."` (resumes a stopped sandbox), `harbor steer`, `harbor interrupt`,
 `harbor results <agent>` (the replies, newest first), `harbor delete <agent>`
 (saves the logs first), and `harbor snapshot <agent>` (the new base). An agent
-is named by its sandbox name, or a unique prefix of it.
+is named by its sandbox name, id, or a unique prefix of it. Status: done.
 
 ## Queued (requested 2026-12-05, not started)
 

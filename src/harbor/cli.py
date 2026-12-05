@@ -1,4 +1,5 @@
-"""`harbor` opens the TUI. `harbor agent` starts agents without it."""
+"""`harbor` opens the TUI. The subcommands do the same work from the shell: start agents,
+list them, prompt, steer, interrupt, read their results, delete them, and save a base."""
 
 import argparse
 import asyncio
@@ -9,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from typing import TextIO
 
 from harbor.boat import Boat
+from harbor.commands import dispatch
 from harbor.config import Settings, load
 from harbor.core import Order, error_text
 from harbor.orders import from_args
@@ -39,7 +41,27 @@ def parser() -> argparse.ArgumentParser:
                                       "(default: snapshot in the config)")
     a.add_argument("--orders", metavar="FILE.toml",
                    help="start an agent for every [[order]] in the file; flags become defaults")
+    manage(sub)
     return root
+
+
+def manage(sub) -> None:
+    """The commands that act on running agents, named by sandbox name, id, or prefix."""
+    sub.add_parser("agents", help="list agents and what each is doing")
+    for name, does in (("prompt", "send an agent a prompt (resumes a stopped sandbox)"),
+                       ("steer", "steer an agent's running turn")):
+        p = sub.add_parser(name, help=does)
+        p.add_argument("agent", help="sandbox name, id, or a unique prefix")
+        p.add_argument("text", help='what to say, or "-" to read it from stdin')
+    for name, does in (("interrupt", "stop an agent's running turn"),
+                       ("snapshot", "save an agent's sandbox as the new base")):
+        sub.add_parser(name, help=does).add_argument("agent")
+    r = sub.add_parser("results", help="an agent's newest reply")
+    r.add_argument("agent")
+    r.add_argument("--all", action="store_true", help="every reply, newest first")
+    d = sub.add_parser("delete", help="delete an agent and its sandbox (logs are saved first)")
+    d.add_argument("agent")
+    d.add_argument("--yes", action="store_true", help="don't ask first")
 
 
 def label(order: Order) -> str:
@@ -102,6 +124,8 @@ def main(argv: list[str] | None = None) -> None:
         boat = settings.connect()
     except ValueError as error:
         sys.exit(f"harbor: {error}")
+    if args.command:
+        sys.exit(dispatch(args, boat, settings, Streams()))
 
     from harbor.app import Harbor
 
