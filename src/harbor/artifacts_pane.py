@@ -116,7 +116,7 @@ class ArtifactsPane(Horizontal):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         item = self.items[event.option_index]
-        if item.kind in ("image", "evidence"):
+        if item.kind == "image":
             self.open_image(item)
 
     @work(thread=True, exclusive=True, group="view")

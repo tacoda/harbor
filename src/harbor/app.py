@@ -1,6 +1,6 @@
 """Harbor: your agents, each with exactly one sandbox.
 
-One screen. The left lists the inbox, every agent, and live events; the right
+One screen. The left lists every agent and live events; the right
 shows the highlighted agent's results, artifacts, logs, and console. The agent
 keys act on the highlighted agent; prompts and steers go in dialogs. `n` starts
 an agent, which creates its sandbox, and `x` deletes it. Each sandbox stops
@@ -32,14 +32,6 @@ from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.find import Navigate
 from harbor.hooks_view import HooksScreen
-from harbor.inbox import (
-    DISMISSED_PATH,
-    Item,
-    all_items,
-    inbox_items,
-    load_dismissed,
-    save_dismissed,
-)
 from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
@@ -48,17 +40,6 @@ from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
 # The highlighted agent's keys. Those that fit only one state hide in the other.
-EVIDENCE_PROMPT = """Gather evidence that your change works, for a reviewer. Save every file \
-into ~/harbor-evidence/STAMP/ (create it). Record the desktop while you work: run \
-`ascii-record-desktop start ~/harbor-evidence/STAMP/run.mp4` first and \
-`ascii-record-desktop stop` when you're done. Then show the change, in the way that fits this \
-project:
-- a web app: start it, open it in Chrome on the desktop (DISPLAY=:0), and take screenshots of \
-what changed;
-- a CLI: run the changed commands and save their output as text;
-- a TUI or GUI: run it on the desktop and take screenshots;
-- an MCP server: call the changed tools and save each request and its response.
-Finish with a list of the files and what each one shows."""
 AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("i", "stop_agent", "Interrupt"),
               Binding("c", "shell", "Console"), Binding("w", "tab('transcript')", "Transcript"),
@@ -66,7 +47,6 @@ AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
-              Binding("e", "evidence", "Evidence"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
               Binding("2", "tab('transcript')", "Transcript", show=False),
@@ -97,7 +77,6 @@ class Harbor(App):
     #home { height: 1fr; }
     #dashboard { width: 40; height: 1fr; }
     #details { width: 1fr; height: 1fr; border: round $panel-lighten-2; }
-    #inbox { height: auto; min-height: 3; max-height: 12; border: round $warning; }
     #agents { height: 1fr; border: round $panel-lighten-2; }
     #events { height: 10; border: round $panel-lighten-2; }
     #agent-info { height: 1; padding: 0 1; }
@@ -138,8 +117,6 @@ class Harbor(App):
         self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
         self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
         self.live: LiveFeed | None = None
-        self.saves: list = []  # (when, Snapshot) for each finished snapshot save
-        self.dismissed = load_dismissed(DISMISSED_PATH)
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
         self.saved: set[tuple] = set()  # turns whose logs are already on disk
@@ -212,11 +189,10 @@ class Harbor(App):
             self.call_from_thread(self._show_fleet, [self._pick_for(box) for box in boxes])
 
     def _show_fleet(self, fleet: list[Pick]) -> None:
-        """New data everywhere: the list, the inbox, and the highlighted agent's details."""
+        """New data everywhere: the list and the highlighted agent's details."""
         self.fleet = fleet
         dashboard = self.query_one(Dashboard)
         dashboard.show(fleet, gauges=self.gauges)
-        self.refresh_inbox()
         self.save_finished_turns(fleet)
         shown = self.details.target.box.id if self.details.target else None
         self.show_details(shown if self.find(shown) else dashboard.highlighted_box())
@@ -260,44 +236,12 @@ class Harbor(App):
     def add_event(self, event: LiveEvent) -> None:
         self.events.appendleft((datetime.now(UTC), event))
         self.query_one(Dashboard).show_events(list(self.events))
-        self.refresh_inbox()
         self.reload()  # a sandbox changed state
 
     def set_gauges(self, gauges: list[Gauge]) -> None:
         for gauge in gauges:
             self.gauges.setdefault(gauge.sandbox_id, {})[gauge.name] = gauge.value
         self._show_fleet(self.fleet)
-
-    # The inbox: what needs you, on top of Home
-
-    def refresh_inbox(self) -> None:
-        items = inbox_items(self.fleet, self.events, self.saves, self.dismissed)
-        self.query_one(Dashboard).show_inbox(items)
-
-    def on_dashboard_acted(self, message: Dashboard.Acted) -> None:
-        item = self.query_one(Dashboard).item()
-        if not item:
-            return
-        if message.action == "dismiss":
-            self.dismiss(item)
-        elif message.action == "open":
-            self.open_item(item)
-        elif item.box_id and self.open_agent(item.box_id):  # prompt that agent
-            self.action_prompt()
-
-    def dismiss(self, item: Item) -> None:
-        self.dismissed.add(item.key)
-        keep = {i.key for i in all_items(self.fleet, self.events, self.saves)}
-        save_dismissed(DISMISSED_PATH, self.dismissed, keep)
-        self.refresh_inbox()
-
-    def open_item(self, item: Item) -> None:
-        if item.kind == "saved snapshot":
-            self.action_snapshots()
-        elif item.box_id:
-            self.open_agent(item.box_id)
-
-    # The highlighted agent
 
     def on_dashboard_opened(self, message: Dashboard.Opened) -> None:
         self.open_agent(message.pick.box.id)
@@ -511,7 +455,6 @@ class Harbor(App):
         ok, snapshot = self._call(self.boat.wait_snapshot, name) if ok else (False, None)
         if not ok:
             return
-        self.call_from_thread(self.record_save, snapshot)
         if snapshot.status == "ready":
             self.call_from_thread(self.notify, f"Saved snapshot {name} is ready.")
             self.call_from_thread(self.load_snapshots)
@@ -558,36 +501,9 @@ class Harbor(App):
         self.boat.wake(box_id)
         return self.boat.serve(box_id, folder, commands.serve, commands.port)
 
-    def action_evidence(self) -> None:
-        """Show the change working: the repo's own evidence command, or else the agent."""
-        if not (pick := self._pick()):
-            return
-        repo = pick.box.labels.get("harbor/repo", "")
-        command = self.settings.commands_for(repo).evidence
-        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        if command:
-            self.notify("Gathering evidence. The Artifacts tab lists it when it's done.")
-            folder = Order(prompt="", provider="", repo=repo).folder
-            self._act("Evidence saved. See the Artifacts tab.", self._resume_and_run_evidence,
-                      pick.box.id, folder, command, stamp)
-        elif pick.agent and not pick.agent.running:
-            self._act("Asked the agent for evidence", self._resume_and_prompt, pick,
-                      EVIDENCE_PROMPT.replace("STAMP", stamp))
-        else:
-            self.notify("It's working. Ask for evidence when its turn ends, or add an evidence "
-                        f'command under [repo."{repo or "owner/name"}"].', severity="warning")
-
-    def _resume_and_run_evidence(self, box_id: str, folder: str, command: str, stamp: str):
-        self.boat.wake(box_id)
-        return self.boat.evidence(box_id, folder, command, stamp)
-
     def _resume_and_prompt(self, pick: Pick, text: str) -> None:
         self.boat.wake(pick.box.id)
         self.boat.prompt(pick.box.id, pick.agent, text)
-
-    def record_save(self, snapshot) -> None:
-        self.saves.append((datetime.now(UTC), snapshot))
-        self.refresh_inbox()
 
     def _desktop_url(self, pick: Pick) -> str | None:
         self.boat.wake(pick.box.id)

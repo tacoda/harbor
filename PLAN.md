@@ -211,7 +211,7 @@ each one feeds the next.
     comes as protobuf or JSON, so the receiver takes both; the live run will
     tell.
 
-20. **Inbox.** One list of what needs you. Decided 2026-12-04:
+20. **Inbox (dropped 2026-12-05).** One list of what needs you. Decided 2026-12-04:
     - What lands in it: an agent whose turn is over (it asks, or it waits),
       a sandbox with an issue (error, degraded, failed setup), a degraded or
       error live event not yet followed by recovered or ready, and a finished
@@ -248,6 +248,28 @@ default Boat environment (`base`). Saved snapshots stay; saving under a name
 that exists replaces it once the new one is ready, so there's one per name.
 Logs left the UI the same day: they're saved to
 `~/.local/state/harbor/logs/<sandbox>/` instead.
+
+The workflow, 2026-12-05 (Ian): send an agent some information and let it run
+in the background; give it feedback when it needs it; prompt it again whenever;
+repeat until the task is done, then delete the agent and its sandbox. Aborting
+a change is just deleting. The TUI shows and manages this; quitting it leaves
+the agent running in the cloud, or its sandbox stops itself once the agent sits
+idle. Following from that, the same day:
+
+- The inbox is gone. The agent list's status says who needs you: `? needs you`
+  (bold yellow) when its last reply asks something, `✓ done` (bold green) when
+  its turn is over, `● working`, `✗ <issue>`, and `■ no agent`.
+- Evidence is gone (`e`, the evidence command, `~/harbor-evidence`): the agent
+  skill that drives a change gathers its own evidence.
+
+## Next: the command line does what the TUI does
+
+`harbor agent` only starts agents. To manage them without the TUI, add:
+`harbor agents` (list with the same status words), `harbor prompt <agent>
+"..."` (resumes a stopped sandbox), `harbor steer`, `harbor interrupt`,
+`harbor results <agent>` (the replies, newest first), `harbor delete <agent>`
+(saves the logs first), and `harbor snapshot <agent>` (the new base). An agent
+is named by its sandbox name, or a unique prefix of it.
 
 ## Queued (requested 2026-12-05, not started)
 

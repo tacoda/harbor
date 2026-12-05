@@ -24,7 +24,7 @@ from harbor.dialogs import ResultScreen
 from harbor.view import Pick, render_line
 
 SHELL_HINT = "Press c for a console on this agent's sandbox. ctrl+] leaves it; it keeps running."
-NO_AGENT = "Start an agent with n, or select one in Agents or the Inbox."
+NO_AGENT = "Start an agent with n, or select one in Agents."
 
 
 def info(pick: Pick, load: str = "") -> Text:

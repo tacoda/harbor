@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from harbor.core import Agent, Box, Result
-from harbor.dashboard import agent_row, agents_title, inbox_title, result_rows, status
+from harbor.dashboard import agent_row, agents_title, result_rows, status
 from harbor.view import Pick
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
@@ -19,19 +19,18 @@ def test_the_panel_titles_carry_the_numbers():
              Pick(ASLEEP, agent(False)), Pick(Box("b3", "y", "archived", live=False))]
     assert agents_title(fleet) == "Agents · 1 working · $1.75 this month · n starts one"
     assert agents_title([]) == "Agents · 0 working · n starts one"  # no cost data, no cost
-    assert inbox_title(2) == "Inbox · 2 · p prompt · x dismiss · Enter opens"
 
 
-def test_status_says_the_most_urgent_thing():
+def test_status_makes_done_and_needs_you_obvious():
     broken = Box("b1", "x", "error", live=False, issue="error: boom")
     soon = Box("b1", "x", "idle", live=True, stops_at=NOW + timedelta(minutes=5))
-    assert status(Pick(broken, agent(True)), NOW).plain == "▲ error: boom"
+    assert status(Pick(broken, agent(True)), NOW).plain == "✗ error: boom"
     assert status(Pick(UP, agent(True)), NOW).plain == "● working"
-    assert status(Pick(UP, agent(False, "Ship it?")), NOW).plain == "? asks"
-    assert status(Pick(soon, agent(False, "Done.")), NOW).plain == "○ waiting  ◷ auto-stop soon"
-    assert status(Pick(ASLEEP, agent(False)), NOW).plain == "○ waiting, stopped"
-    assert status(Pick(ASLEEP, agent(False, "Ship it?")), NOW).plain == "? asks, stopped"
-    assert status(Pick(ASLEEP), NOW).plain == "■ stopped, no agent"
+    assert status(Pick(UP, agent(False, "Ship it?")), NOW).plain == "? needs you"
+    assert status(Pick(soon, agent(False, "Done.")), NOW).plain == "✓ done  ◷ auto-stop soon"
+    assert status(Pick(ASLEEP, agent(False)), NOW).plain == "✓ done, stopped"
+    assert status(Pick(ASLEEP, agent(False, "Ship it?")), NOW).plain == "? needs you, stopped"
+    assert status(Pick(ASLEEP), NOW).plain == "■ no agent"
 
 
 def test_an_agent_row_shows_status_harness_task_and_repo():
@@ -87,12 +86,3 @@ def test_a_row_fits_its_lines_to_the_panel():
     row = fit(agent_row(Pick(UP, agent(True)), NOW), width=14, lines=2)
     first, second = row.plain.split("\n")
     assert first == "● working  co…" and second == "Fix the test …"
-
-
-def test_an_inbox_row_shows_age_kind_agent_and_what_it_said():
-    from harbor.dashboard import inbox_row
-    from harbor.inbox import Item
-    item = Item("k", "asks", "Ship it?", "b1", NOW)
-    assert inbox_row(item, {"b1": "agent-fix"}).plain == "12:00  ? asks  agent-fix\nShip it?"
-    item = Item("k", "saved snapshot", "base is ready")
-    assert inbox_row(item, {}).plain == "◆ saved snapshot\nbase is ready"

@@ -114,10 +114,6 @@ class FakeBoat:
         self.calls.append(("set_telemetry", endpoint, headers))
         return "Test export went through."
 
-    def evidence(self, sandbox_id, folder, command, stamp):
-        self.calls.append(("evidence", sandbox_id, folder, command))
-        return f"~/harbor-evidence/{stamp}"
-
     def serve(self, sandbox_id, folder, command, port):
         self.calls.append(("serve", sandbox_id, folder, command, port))
         return f"https://{sandbox_id}-{port}.on.boat.dev/?_token=t"
@@ -200,10 +196,6 @@ def footer(app):
 
 def focused(app):
     return app.focused.id if app.focused else None
-
-
-def into_inbox(app):
-    app.query_one("#inbox").focus()
 
 
 def bash_for_ssh(monkeypatch):

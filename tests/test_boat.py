@@ -458,28 +458,6 @@ def test_serve_starts_the_command_once_in_the_background_and_hosts_its_port_with
     assert (hosted.port, hosted.localhost) == (8000, True) and not hosted.public  # token-gated
 
 
-def test_evidence_runs_the_repos_command_on_the_desktop_while_recording():
-    api = stub_api()
-    folder = Boat(api).evidence(ID, "~/harbor", "make evidence", "20261205-120000")
-    script = api.command.call_args.args[1].command
-    assert folder == "~/harbor-evidence/20261205-120000"
-    assert "cd ~/harbor" in script and "( make evidence )" in script
-    assert "export DISPLAY=:0 EVIDENCE_DIR=" in script
-    assert script.index("ascii-record-desktop start") < script.index("make evidence")
-    assert script.index("make evidence") < script.rindex("ascii-record-desktop stop")
-
-
-def test_evidence_files_show_as_artifacts():
-    api = stub_api()
-    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
-        success=True, stderr="", stdout_truncated=False,
-        stdout="evidence\t/home/user/harbor-evidence/x/run.mp4\n"
-               "image\t/home/user/harbor-evidence/x/screen.png\n"))
-    found = Boat(api).artifacts(ID)
-    assert [(a.kind, a.title) for a in found] == [("evidence", "harbor-evidence/x/run.mp4"),
-                                                  ("image", "harbor-evidence/x/screen.png")]
-
-
 def test_follow_streams_text_as_it_is_written_then_the_stored_event_replaces_it(monkeypatch):
     frames = [{"type": "text_delta", "messageId": "m1", "text": "Hel"},
               {"type": "text_delta", "messageId": "m1", "text": "lo"},

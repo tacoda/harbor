@@ -46,7 +46,6 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # setup = "make setup"          # runs in the clone before the agent starts
 # serve = "make serve"          # runs the project for UAT
 # port = 8000                   # where serve listens
-# evidence = "make evidence"    # shows the change working; Harbor records the desktop
 ```
 
 The `git` profile does two things. Its `user.name` and `user.email` go onto a
@@ -81,29 +80,19 @@ on a branch and push it").
 
 ## Home
 
-The inbox, then one line per agent, then live events when they're on. The
-numbers live in the panel titles: the inbox title counts its items, and the
-agents title says how many are working and what this month has cost.
-
-**The inbox** sits right above the agents, oldest first. It holds
-what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
-with an error or degraded health, and a finished snapshot save. With the inbox
-highlighted, `p` prompts that agent in a dialog, `Enter`
-opens the agent, and `x` dismisses the item. An item also leaves by itself once its cause
-clears, for example when the agent starts its next turn. A dismissal lasts
-until the next turn or event, and Harbor keeps it in
-`~/.local/state/harbor/inbox.json`, so it survives a restart.
-
-The agent list has one line per agent:
+Two lines per agent, then live events when they're on. The agents title says
+how many are working and what this month has cost. The status makes it obvious
+which agents need you:
 
 | Status | Meaning |
 |---|---|
-| `▲ …` | Its sandbox has an error, degraded health, or a failed setup |
+| `✗ …` | Its sandbox has an error, degraded health, or a failed setup |
 | `● working` | The agent is at work |
-| `? asks` | Its last reply ends in a question |
-| `○ waiting` | Its turn is over and it waits for you |
+| `? needs you` | Its turn is over and its last reply asks you something |
+| `✓ done` | Its turn is over: read the result, then prompt it again or delete it |
 | `◷ auto-stop soon` | Its sandbox's auto-stop is less than 15 minutes away |
 | `, stopped` | Its sandbox is stopped; Harbor resumes it when you need it |
+| `■ no agent` | The sandbox has no agent yet |
 
 `n` starts an agent, `S` lists snapshots, `W` lists
 webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
@@ -117,7 +106,7 @@ else.
 
 ## The highlighted agent
 
-The right side follows the cursor in the agent list, or in the inbox. It has
+The right side follows the cursor in the agent list. It has
 four tabs: **Results** (`1`), **Transcript** (`2`), **Artifacts** (`3`), and
 **Console** (`4`). Moving the cursor never
 resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
@@ -135,7 +124,6 @@ it's doing:
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as the new `base` | always |
 | `u` | Serve its repo for UAT and show the URL | always |
-| `e` | Gather evidence that its change works | always |
 | `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to the agent list | |
@@ -194,26 +182,6 @@ table in the config:
 serve = "make serve"
 port = 8000
 ```
-
-## Evidence
-
-`e` gathers evidence that the highlighted agent's change works, for any kind of
-project: web, CLI, MCP server, TUI, or GUI. Web projects get this evidence
-and manual UAT (`u`) on top.
-
-If the repo has an `evidence` command in its table, Harbor runs it inside the
-clone on the sandbox's desktop (`DISPLAY=:0`) and records the desktop to MP4
-while it runs. The command can save its own files (a Chrome screenshot of a
-page, a transcript) into `$EVIDENCE_DIR`, which is
-`~/harbor-evidence/<time>/`. Harbor adds the command's output and a final
-screenshot there.
-
-Without an `evidence` command, `e` asks the agent instead, once its turn is
-over: it uses its computer tools to show the change and saves screenshots, a
-recording, and text into the same kind of folder.
-
-Either way, the files show on the Artifacts tab, where `Enter` opens one and
-`s` saves it to `~/Downloads/harbor/`.
 
 ## Saved snapshots
 

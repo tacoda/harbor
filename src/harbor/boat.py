@@ -108,21 +108,7 @@ done
 find ~ /tmp -maxdepth 4 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' \
   -o -iname '*.webp' \) -mmin -1440 -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null |
   head -50 | while read -r f; do printf 'image	%s
-' "$f"; done
-find ~/harbor-evidence -type f -not -iname '*.png' -not -iname '*.jpg' 2>/dev/null | head -50 |
-  while read -r f; do printf 'evidence	%s
 ' "$f"; done""".replace("BASE", BASE)
-EVIDENCE_ROOT = "~/harbor-evidence"
-# Runs the repo's evidence command on the desktop while recording it. The command can save
-# its own files into $EVIDENCE_DIR; its output and a last screenshot land there too.
-EVIDENCE_SCRIPT = r"""dir=@DIR@
-mkdir -p "$dir" && cd @FOLDER@ || exit 1
-export DISPLAY=:0 EVIDENCE_DIR="$dir"
-ascii-record-desktop start "$dir/run.mp4" >/dev/null 2>&1 && rec=1
-( @COMMAND@ ) > "$dir/output.txt" 2>&1; status=$?
-{ import -window root "$dir/screen.png" || scrot "$dir/screen.png"; } >/dev/null 2>&1
-[ -n "$rec" ] && ascii-record-desktop stop >/dev/null 2>&1
-exit $status"""
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -300,14 +286,6 @@ class Boat:
         # Boat refuses the delete unless this header repeats the id.
         self.api.delete_sandbox(x_ascii_confirm_delete=sandbox_id, sandbox_id=sandbox_id)
 
-    def evidence(self, sandbox_id: str, folder: str, command: str, stamp: str) -> str:
-        """Run the repo's evidence command, recorded, and return the folder it filled."""
-        folder_out = f"{EVIDENCE_ROOT}/{stamp}"
-        script = (EVIDENCE_SCRIPT.replace("@DIR@", folder_out).replace("@FOLDER@", folder)
-                  .replace("@COMMAND@", command))
-        self._run(sandbox_id, script, "Evidence")
-        return folder_out
-
     def serve(self, sandbox_id: str, folder: str, command: str, port: int) -> str:
         """Run the repo's serve command for UAT and return its URL.
 
@@ -381,7 +359,7 @@ class Boat:
         rows = [line.partition("\t")[::2] for line in listing.splitlines()]
         images = {path for kind, path in rows if kind == "image"}
         return [Artifact(kind, path.removeprefix("/home/user/"), path) for kind, path in rows
-                if kind in ("diff", "file", "image", "evidence") and path
+                if kind in ("diff", "file", "image") and path
                 and not (kind == "file" and path in images)]  # an image is listed once
 
     def read_text(self, sandbox_id: str, path: str) -> str:

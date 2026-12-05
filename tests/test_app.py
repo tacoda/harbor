@@ -35,8 +35,8 @@ async def test_home_lists_every_agent_with_what_it_is_doing():
         app.query_one("#agents").border_title, rows(app, "#agents")))
     assert title.startswith("Agents · 0 working")
     # The sidebar is narrow, so rows end in …; agent_row's own test checks the whole text.
-    assert lines[0].startswith("? asks  codex\nfix tests")
-    assert lines[1].startswith("? asks, stop") and "\nwrite docs" in lines[1]
+    assert lines[0].startswith("? needs you  codex\nfix tests")
+    assert lines[1].startswith("? needs you, stopped") and "\nwrite docs" in lines[1]
 
 
 async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
@@ -135,7 +135,7 @@ async def test_with_nothing_highlighted_the_right_pane_says_what_to_do():
             return []
     _, (text, tabs) = await run([], boat=Empty(), inspect=lambda app: (
         str(app.query_one("#agent-info").render()), app.query_one("#tabs").display))
-    assert text == "Start an agent with n, or select one in Agents or the Inbox."
+    assert text == "Start an agent with n, or select one in Agents."
     assert tabs is False
 
 
@@ -337,26 +337,6 @@ async def test_a_palette_command_runs_on_the_agent():
         await find(app, pilot, "interrupt")
     boat, _ = await run([into_agent, stop])
     assert acted(boat) == [("interrupt", BOX, AGENT)]
-
-
-async def test_e_gathers_evidence_with_the_repos_own_command():
-    from harbor.config import RepoCommands
-    settings = Settings(repo={"tacoda/harbor": RepoCommands(evidence="make evidence")})
-    boat, _ = await run([into_agent, "e"], settings=settings)
-    assert acted(boat) == [("evidence", BOX, "~/harbor", "make evidence")]
-    assert ("wake", BOX) in boat.calls
-
-
-async def test_e_without_a_command_asks_a_waiting_agent_for_evidence():
-    boat, _ = await run([into_agent, "e"], boat=FakeBoat(IDLE))
-    [(name, box, _agent, text)] = acted(boat)
-    assert (name, box) == ("prompt", BOX)
-    assert "~/harbor-evidence/" in text and "ascii-record-desktop" in text
-
-
-async def test_e_without_a_command_waits_for_a_working_agents_turn_to_end():
-    boat, _ = await run([into_agent, "e"])
-    assert acted(boat) == []
 
 
 async def test_the_palette_holds_only_harbors_commands():

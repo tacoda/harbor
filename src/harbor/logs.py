@@ -5,12 +5,12 @@ the sandbox's own events and the commands Boat ran. Both are rewritten whole eac
 time, from what Boat stores, so they survive the sandbox being deleted.
 """
 
+import os
 from pathlib import Path
 
-from harbor.inbox import STATE
 from harbor.view import Pick
 
-LOGS = STATE / "logs"
+LOGS = Path(os.getenv("XDG_STATE_HOME", "~/.local/state")).expanduser() / "harbor" / "logs"
 
 
 def save_logs(boat, pick: Pick, root: Path = LOGS) -> Path:

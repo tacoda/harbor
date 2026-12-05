@@ -9,21 +9,17 @@ from datetime import UTC, datetime, timedelta
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.binding import Binding
 from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
-from harbor.core import Box, state_word
-from harbor.inbox import Item
+from harbor.core import Box
 from harbor.live import LiveEvent
 from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
-INBOX_LOOKS = {"asks": ("?", "yellow"), "waiting": ("○", "cyan"), "error": ("▲", "red"),
-               "degraded": ("▲", "yellow"), "saved snapshot": ("◆", "green")}
 SCROLLBAR = 2
 
 
@@ -35,10 +31,6 @@ def agents_title(fleet: list[Pick]) -> str:
     return f"Agents · {working} working{cost} · n starts one"
 
 
-def inbox_title(count: int) -> str:
-    return f"Inbox · {count} · p prompt · x dismiss · Enter opens"
-
-
 def stops_soon(box: Box, now: datetime) -> bool:
     return box.stops_at is not None and box.stops_at - now < STOP_WARNING
 
@@ -47,17 +39,17 @@ def status(pick: Pick, now: datetime) -> Text:
     """What one agent is doing, most urgent first."""
     box, agent = pick.box, pick.agent
     if box.issue:
-        return Text(f"▲ {box.issue}", "red")
+        return Text(f"✗ {box.issue}", "bold red")
     if not agent:
-        return Text(f"■ {state_word(box.state)}, no agent", "dim")
+        return Text("■ no agent", "dim")
     if agent.running:
         return Text("● working", "cyan")
     when = "  ◷ auto-stop soon" if stops_soon(box, now) else ""
     if not box.live:
         when = ", stopped"
-    if agent.asks:
-        return Text(f"? asks{when}", "yellow")
-    return Text(f"○ waiting{when}", "dim")
+    if agent.asks:  # its last reply is a question: your turn
+        return Text.assemble(("? needs you", "bold yellow"), (when, "dim"))
+    return Text.assemble(("✓ done", "bold green"), (when, "dim"))
 
 
 EVENT_LOOKS = {"ready": ("●", "green"), "hydrated": ("●", "green"), "recovered": ("●", "green"),
@@ -72,15 +64,6 @@ def event_row(at: datetime, event: LiveEvent) -> Text:
     reason = f"  {event.reason}" if event.reason else ""
     return Text.assemble((f"{at:%H:%M}  ", "dim"), (f"{mark} {kind}", color),
                          f"  {event.sandbox_name or event.sandbox_id}", (reason, "dim"))
-
-
-def inbox_row(item: Item, names: dict[str, str]) -> Text:
-    """Two lines: `12:00  ? asks  agent-fix`, then what it said."""
-    mark, color = INBOX_LOOKS.get(item.kind, ("·", "dim"))
-    who = names.get(item.box_id, item.box_id) if item.box_id else ""
-    return Text.assemble((f"{item.at:%H:%M}  " if item.at else "", "dim"),
-                         (f"{mark} {item.kind}", color), (f"  {who}" if who else "", "bold"),
-                         "\n", item.text.strip().split("\n")[0])
 
 
 def load_text(values: dict[str, float]) -> str:
@@ -128,26 +111,9 @@ def fill(panel: OptionList, rows: list[Text], empty: str, keep: int | None = Non
         panel.highlighted = keep
 
 
-class InboxList(OptionList):
-    """The inbox on Home. Its keys act on the highlighted item."""
-
-    BINDINGS = [Binding("p", "act('prompt')", "Prompt"),
-                Binding("x", "act('dismiss')", "Dismiss")]
-
-    def action_act(self, action: str) -> None:
-        self.post_message(Dashboard.Acted(action))
-
-
 class Dashboard(Vertical):
-    class Acted(Message):
-        """A key on the inbox: prompt, dismiss, or open."""
-
-        def __init__(self, action: str):
-            super().__init__()
-            self.action = action
-
     class Highlighted(Message):
-        """The cursor is on an agent, in the agent list or the inbox."""
+        """The cursor is on an agent in the agent list."""
 
         def __init__(self, box_id: str | None):
             super().__init__()
@@ -163,10 +129,8 @@ class Dashboard(Vertical):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.fleet: list[Pick] = []
-        self.items: list[Item] = []
 
     def compose(self) -> ComposeResult:
-        yield InboxList(id="inbox")
         yield OptionList(id="agents")
         yield OptionList(id="events")
 
@@ -175,22 +139,7 @@ class Dashboard(Vertical):
         events = self.query_one("#events")
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
-        for two_line in ("#agents", "#inbox"):
-            self.query_one(two_line).row_lines = 2
-        inbox = self.query_one("#inbox")
-        inbox.border_title = inbox_title(0)
-
-    def show_inbox(self, items: list[Item]) -> None:
-        self.items = items
-        panel = self.query_one("#inbox", InboxList)
-        panel.border_title = inbox_title(len(items))
-        names = {p.box.id: p.box.name for p in self.fleet}
-        fill(panel, [inbox_row(item, names) for item in items], "Nothing needs you.",
-             min(panel.highlighted or 0, max(len(items) - 1, 0)))
-
-    def item(self) -> Item | None:
-        index = self.query_one("#inbox", InboxList).highlighted
-        return self.items[index] if index is not None and index < len(self.items) else None
+        self.query_one("#agents").row_lines = 2
 
     def show_events(self, events: list[tuple[datetime, LiveEvent]]) -> None:
         panel = self.query_one("#events", OptionList)
@@ -233,8 +182,7 @@ class Dashboard(Vertical):
     def box_under(self, list_id: str | None) -> str | None:
         if list_id == "agents":
             return self.highlighted_box()
-        item = self.item() if list_id == "inbox" else None
-        return item.box_id if item else None
+        return None
 
     def highlighted_box(self) -> str | None:
         return self.key_at(self.query_one("#agents", OptionList).highlighted)
@@ -247,7 +195,5 @@ class Dashboard(Vertical):
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
-        if event.option_list.id == "inbox":
-            self.post_message(self.Acted("open"))
-        elif event.option_index < len(self.fleet):
+        if event.option_index < len(self.fleet):
             self.post_message(self.Opened(self.fleet[event.option_index]))
