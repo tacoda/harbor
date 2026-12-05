@@ -1,6 +1,6 @@
 [project]
 name = "harbor-tui"
-version = "0.2.2"
+version = "0.2.3"
 description = "One-key terminal UI for Boat sandboxes and their agents"
 readme = "README.md"
 license = "MIT"
