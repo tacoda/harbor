@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harbor · a terminal UI for coding agents on Boat</title>
-<meta name="description" content="Harbor runs coding agents on Boat, one sandbox each. Start, steer, approve, and close them from one terminal UI.">
+<meta name="description" content="Harbor runs coding agents on Boat, one sandbox each. Start, prompt, steer, and delete them from one terminal UI or the command line.">
 <meta name="voice-register" content="informational">
 <meta name="voice-first-person" content="exempt: product page, every claim describes what Harbor does, not a story of mine">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23242424'/%3E%3Ctext x='8' y='12' font-family='monospace' font-size='11' font-weight='700' text-anchor='middle' fill='%237ee0c0'%3Eh%3C/text%3E%3C/svg%3E">
@@ -46,17 +46,21 @@ footer a{border:0}
 <p class="tagline">a terminal UI for coding agents on Boat</p>
 </header>
 
-<p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox, your git identity, and a clone of the repo. Close the agent and its sandbox goes too, so an agent's work and its machine never drift apart.</p>
+<p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox, your git identity, and a clone of the repo. Delete the sandbox and the agent goes with it, so an agent's work and its machine never drift apart. One screen holds it all: the agent list on the left, the highlighted agent on the right.</p>
 
-<pre aria-label="Harbor's home screen, with example agents">
-<span class="d"> 2 working     1 waiting on you     $3.40 this month</span>
+<pre aria-label="Harbor's agent list, with example agents">
+<span class="d"> Agents · 2 working · $3.40 this month</span>
 
- ● working  codex   Fix the flaky test     tacoda/harbor
- ● working  claude  Add retries to sync    tacoda/caml
- <span class="m">? asks</span>     claude  Bump textual to 8.3    tacoda/harbor
- <span class="d">○ waiting, asleep  codex  Write the ADR  tacoda/otto</span>
+ ● working  <b>codex</b>
+ Fix the flaky test  <span class="d">tacoda/harbor</span>
+ ● working  <b>claude</b>
+ Add retries to sync  <span class="d">tacoda/caml</span>
+ <span class="m">? needs you</span>  <b>claude</b>
+ Bump textual to 8.3  <span class="d">tacoda/harbor</span>
+ ✓ done<span class="d">, stopped</span>  <b>codex</b>
+ Write the ADR  <span class="d">tacoda/otto</span>
 
-<span class="d"> enter open  n new  / commands  g refresh  q quit</span></pre>
+<span class="d"> n new  p prompt  c console  / commands  q quit</span></pre>
 
 <h2>Install</h2>
 <pre>uv tool install harbor-tui
@@ -67,32 +71,41 @@ harbor</pre>
 <p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. The config file never holds a secret: it names the env var that does.</p>
 
 <h2>One agent, one sandbox</h2>
-<p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it sleeps. When you message the agent, approve it, open a shell, or look at its artifacts, Harbor wakes that sandbox first. But results and logs read fine without waking it.</p>
-<p>Closing an agent asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then close it.</p>
+<p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it's stopped. When you prompt the agent, open a console, or look at its artifacts, Harbor resumes that sandbox first. Results and the transcript read fine without it.</p>
+<p>Deleting a sandbox asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then delete it. Harbor saves the agent's logs to <code>~/.local/state/harbor/logs/</code> before the sandbox goes.</p>
+<p>Every new agent starts from your <code>base</code> snapshot. Install your tools, MCP servers, and plugins on one sandbox, press <code>b</code>, and that sandbox replaces the old <code>base</code>, so you always keep exactly one.</p>
 
 <h2>Keys that show up when they apply</h2>
-<p>Agents run in the background. Open one with <code>Enter</code>, and the footer shows only the keys that fit what it's doing right now.</p>
+<p>Agents run in the background. The right side follows the cursor, and the footer shows only the keys that fit what the highlighted agent is doing right now.</p>
 <ul class="features">
-<li><b>y / d</b>  approve or deny, with an optional reason</li>
-<li><b>t / s</b>  steer it or stop it while it works</li>
-<li><b>p</b>  send it feedback</li>
-<li><b>c</b>  a real ssh shell on its sandbox, inside Harbor</li>
-<li><b>1-4</b>  results, artifacts (diffs, files, images), logs, shell</li>
-<li><b>C</b>  copy the reply, artifact, or log you're looking at</li>
-<li><b>x</b>  close it and delete its sandbox</li>
-<li><b>/</b>  the command palette: agents, shells, and every command above</li>
+<li><b>p</b>  prompt it: a follow-up, or "open a PR" to approve</li>
+<li><b>t / i</b>  steer its running turn, or interrupt it</li>
+<li><b>c</b>  a real ssh console on its sandbox, inside Harbor</li>
+<li><b>1-4</b>  results, transcript, artifacts (diffs, files, images), console</li>
+<li><b>u</b>  serve its repo for UAT on a token-gated URL</li>
+<li><b>b</b>  save its sandbox as the new <code>base</code></li>
+<li><b>C</b>  copy the reply, artifact, or URL you're looking at</li>
+<li><b>x</b>  delete its sandbox</li>
+<li><b>/</b>  the command palette: agents, consoles, and every command above</li>
 </ul>
+<p>Set <code>live_events = true</code> and Harbor opens a cloudflared tunnel for Boat's webhooks and OTel export. Each agent's line then shows its sandbox's CPU and memory, and the list refreshes the moment a sandbox changes.</p>
 
-<h2>Start agents from the shell</h2>
+<h2>Work from the command line</h2>
 <pre>harbor agent --repo tacoda/harbor --provider codex "fix the flaky test"
 gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
 harbor agent --orders sprint.toml --provider claude</pre>
 <p>An order file lists many tasks as <code>[[order]]</code> tables. Harbor checks every order before it starts any. It runs up to 8 at once and exits with 1 if one failed.</p>
+<p>The same commands manage agents after they start. Quitting the TUI leaves agents running in the cloud, and the command line sees exactly what the TUI sees:</p>
+<pre>harbor agents
+harbor prompt agent-bump "yes, push it and open a PR"
+harbor steer agent-fix "use the v2 API instead"
+harbor results agent-bump
+harbor delete agent-bump</pre>
 
 <h2>What it doesn't do</h2>
-<p>It doesn't manage local terminal panes, and it doesn't edit Boat environments, secrets, or webhooks. The shell pins each sandbox's host key and runs ssh with <code>StrictHostKeyChecking=yes</code>. Your private key never leaves your machine.</p>
+<p>It doesn't manage local terminal panes, and it doesn't edit Boat environments or secrets: every sandbox uses your default environment. The console pins each sandbox's host key and runs ssh with <code>StrictHostKeyChecking=yes</code>. Your private key never leaves your machine.</p>
 
-<p>Try it on one repo with one small task, then open the agent and read its diff.</p>
+<p>Try it on one repo with one small task, then highlight the agent and read its diff.</p>
 
 <footer>
 <a href="https://github.com/tacoda/harbor">github</a> · <a href="https://pypi.org/project/harbor-tui/">pypi</a> · MIT · <a href="https://www.tacoda.dev">tacoda.dev</a>
