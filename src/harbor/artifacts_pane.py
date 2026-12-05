@@ -40,13 +40,23 @@ def label(artifact: Artifact) -> Text:
     return kind + title
 
 
+DOWNLOADS = Path("~/Downloads/harbor").expanduser()
+
+
+def local_name(item: Artifact) -> str:
+    """A diff saves as <repo>.diff; anything else keeps its file name. Never a path."""
+    name = Path(item.title if item.kind == "diff" else item.ref).name or "artifact"
+    return f"{name}.diff" if item.kind == "diff" else name
+
+
 class ArtifactsPane(Horizontal):
     DEFAULT_CSS = """
     ArtifactsPane { height: 1fr; }
     ArtifactsPane OptionList { width: 45; border-right: solid $panel-lighten-2; }
     ArtifactsPane RichLog { width: 1fr; padding: 0 1; }
     """
-    BINDINGS = [Binding("f5", "refresh_list", "Refresh artifacts")]
+    BINDINGS = [Binding("f5", "refresh_list", "Refresh artifacts"),
+                Binding("s", "save", "Save to Downloads")]
 
     def __init__(self, box: Box | None, boat: Boat, agents: list[Agent], **kwargs):
         super().__init__(**kwargs)
@@ -54,7 +64,7 @@ class ArtifactsPane(Horizontal):
         self.items: list[Artifact] = []
         self.shown = ""  # the plain text of what the viewer shows, for copying
         self.loaded = False
-        self.border_subtitle = "Enter opens an image · F5 refresh"
+        self.border_subtitle = "Enter opens an image · s saves to ~/Downloads/harbor · F5 refresh"
 
     def compose(self) -> ComposeResult:
         yield OptionList()
@@ -139,13 +149,36 @@ class ArtifactsPane(Horizontal):
         for line in lines:
             viewer.write(line)
 
+    def fetch(self, item: Artifact, folder: Path) -> Path:
+        """Copy the artifact from the sandbox into this folder. In a worker."""
+        folder.mkdir(parents=True, exist_ok=True)
+        local = folder / local_name(item)
+        if item.kind == "diff":
+            local.write_text(self.boat.diff(self.box.id, item.ref))
+        else:
+            local.write_bytes(self.boat.download(self.box.id, item.ref))
+        return local
+
+    def highlighted(self) -> Artifact | None:
+        index = self.query_one(OptionList).highlighted
+        return self.items[index] if index is not None and index < len(self.items) else None
+
+    def action_save(self) -> None:
+        if item := self.highlighted():
+            self.save(item)
+
+    @work(thread=True, group="save")
+    def save(self, item: Artifact) -> None:
+        try:
+            local = self.fetch(item, DOWNLOADS)
+            self.app.call_from_thread(self.app.notify, f"Saved {local}")
+        except Exception as error:  # noqa: BLE001 - shown, not raised
+            self.app.call_from_thread(self.app.notify, error_text(error), severity="error")
+
     @work(thread=True, group="open")
     def open_image(self, item: Artifact) -> None:
         try:
-            folder = Path(tempfile.gettempdir()) / "harbor"
-            folder.mkdir(exist_ok=True)
-            local = folder / Path(item.ref).name
-            local.write_bytes(self.boat.download(self.box.id, item.ref))
+            local = self.fetch(item, Path(tempfile.gettempdir()) / "harbor")
             webbrowser.open(local.as_uri())
         except Exception as error:  # noqa: BLE001 - shown, not raised
             self.app.call_from_thread(self.app.notify, error_text(error), severity="error")

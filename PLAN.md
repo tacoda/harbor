@@ -249,8 +249,8 @@ each one feeds the next.
     "stop" means the sandbox), "close agent" became "delete" its sandbox, and
     "feedback" became "prompt". "Agent" stays: Boat's docs use it. Config keys
     are unchanged. Status: done.
-23. **Download artifacts.** A key on the Artifacts tab saves the highlighted
-    diff, file, or image to a local folder (default `~/Downloads/harbor/`).
+23. **Download artifacts.** `s` on the Artifacts tab saves the highlighted
+    diff, file, or image to `~/Downloads/harbor/`. Status: done.
 24. **UAT and evidence, for every kind of project.** Requested 2026-12-05.
     Web projects are the main case, but there are also CLIs, MCP servers,
     TUIs, GUIs, and more. Every kind gets generated evidence; web projects get

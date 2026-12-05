@@ -148,7 +148,9 @@ whole.
 | file | Each changed or new file in those repos, with syntax colors |
 | image | Images from the last day under `~` and `/tmp`. `Enter` downloads one and opens it on this machine. |
 
-It only reads; it never touches a repo's index. `F5` lists again.
+`s` saves the highlighted one to `~/Downloads/harbor/`: a diff as
+`<repo>.diff`, anything else under its own name. It only reads; it never
+touches a repo's index. `F5` lists again.
 
 **Logs** shows the agent's whole conversation (prompts, replies, and tool calls)
 and the commands Boat ran on its sandbox, without Harbor's own.

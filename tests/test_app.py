@@ -559,6 +559,25 @@ async def test_a_finished_snapshot_save_lands_in_the_inbox():
     assert any("◆ saved snapshot  base is ready" in row for row in items)
 
 
+async def test_s_on_the_artifacts_tab_saves_the_highlighted_artifact(tmp_path):
+    async def save(app, pilot, index):
+        from harbor.artifacts_pane import ArtifactsPane
+        pane = app.query_one(ArtifactsPane)
+        pane.query_one("OptionList").highlighted = index
+        pane.focus_list()
+        await pilot.press("s")
+        await app.workers.wait_for_complete()
+    async def save_diff_and_file(app, pilot):
+        await pilot.press("v")
+        await app.workers.wait_for_complete()
+        await save(app, pilot, 0)
+        await save(app, pilot, 1)
+    await run([into_agent, save_diff_and_file])
+    saved = tmp_path / "downloads"
+    assert (saved / "harbor.diff").read_text().startswith("### /home/user/harbor")
+    assert (saved / "app.py").read_bytes() == b"PNG"
+
+
 def bash_for_ssh(monkeypatch):
     monkeypatch.setattr(Harbor, "_ssh_argv", lambda self, pick: BASH)
 
