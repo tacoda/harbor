@@ -224,7 +224,7 @@ each one feeds the next.
     - Home: the inbox on top, oldest first, hidden when empty. On an item:
       `y` approve, `d` deny, `p` feedback, `Enter` opens the agent, `x`
       dismisses. The "waiting on you" card becomes "in inbox".
-    - An agent's view: `]` opens the next agent with an item.
+    - An agent's view: `]` opened the next agent with an item (dropped 2026-12-05).
     Slices: a. the rules (pure, tested); b. Home panel, keys, and card;
     c. `]`, snapshot items, and the dismissal file.
     Status: done (167 tests, Code Health gate passing).

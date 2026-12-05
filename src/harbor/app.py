@@ -62,17 +62,16 @@ what changed;
 Finish with a list of the files and what each one shows."""
 # Follow-ups go through the prompt bar (p), which also steers a running turn.
 AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("i", "stop_agent", "Interrupt"),
-              Binding("c", "shell", "Shell"), Binding("v", "tab('artifacts')", "Artifacts"),
+              Binding("c", "shell", "Console"), Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("l", "tab('logs')", "Logs"), Binding("o", "desktop", "Desktop"),
               Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
               Binding("e", "evidence", "Evidence"),
-              Binding("right_square_bracket", "next_inbox", "Next in inbox"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
               Binding("2", "tab('artifacts')", "Artifacts", show=False),
               Binding("3", "tab('logs')", "Logs", show=False),
-              Binding("4", "tab('shell')", "Shell", show=False),
+              Binding("4", "tab('shell')", "Console", show=False),
               Binding("escape", "back", "Agents", show=False)]
 AGENT_ACTIONS = {b.action.partition("(")[0] for b in AGENT_KEYS}
 WHEN_WORKING = {"stop_agent"}
@@ -90,10 +89,7 @@ class Harbor(App):
     #home { height: 1fr; }
     #dashboard { width: 2fr; height: 1fr; }
     #details { width: 3fr; height: 1fr; border: round $panel-lighten-2; }
-    #metrics { height: 5; }
-    .metric { width: 1fr; height: 5; border: round $panel-lighten-2; text-align: center;
-              content-align: center middle; }
-    #inbox { height: auto; max-height: 12; border: round $warning; }
+    #inbox { height: auto; min-height: 3; max-height: 12; border: round $warning; }
     #agents { height: 1fr; border: round $panel-lighten-2; }
     #events { height: 10; border: round $panel-lighten-2; }
     #agent-info { height: 1; padding: 0 1; }
@@ -272,17 +268,6 @@ class Harbor(App):
         elif item.box_id and self.open_agent(item.box_id):  # prompt: answer it in the bar
             self.action_prompt()
 
-    def action_next_inbox(self) -> None:
-        """Highlight the next agent with something in the inbox."""
-        here = self._pick()
-        current = here.box.id if here else None
-        found = next((i for i in self.query_one(Dashboard).items
-                      if i.box_id and i.box_id != current), None)
-        if found:
-            self.open_agent(found.box_id)
-        else:
-            self.notify("Nothing else in the inbox.")
-
     def dismiss(self, item: Item) -> None:
         self.dismissed.add(item.key)
         keep = {i.key for i in all_items(self.fleet, self.events, self.saves)}
@@ -348,7 +333,7 @@ class Harbor(App):
 
     def entries(self) -> list[tuple[str, str, object]]:
         """What search offers: the highlighted agent's commands, the global commands,
-        every agent, and a shell for every agent whose sandbox is up."""
+        every agent, and a console for every agent whose sandbox is up."""
         found = self.agent_commands()
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
                   ("saved snapshots", "list, delete, and start agents from saved snapshots (S)",
@@ -360,7 +345,7 @@ class Harbor(App):
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
             if pick.shell:
-                found.append((f"shell {pick.box.name}", "a shell inside Harbor",
+                found.append((f"console {pick.box.name}", "a console inside Harbor",
                               partial(self.open_shell, pick.box.id)))
         return found
 
@@ -470,7 +455,7 @@ class Harbor(App):
             self.call_from_thread(self.notify, "Resuming its sandbox…")
         ok, argv = self._call(self._ssh_argv, pick)
         if ok:
-            self.call_from_thread(view.attach, pick.box.id, Console(argv, f"shell {pick.box.name}"))
+            self.call_from_thread(view.attach, pick.box.id, Console(argv, f"console {pick.box.name}"))
 
     def _ssh_argv(self, pick: Pick) -> list[str]:
         self.boat.wake(pick.box.id)

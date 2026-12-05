@@ -10,9 +10,9 @@ from datetime import UTC, datetime, timedelta
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.message import Message
-from textual.widgets import OptionList, Static
+from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from harbor.core import Box, state_word
@@ -22,20 +22,21 @@ from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
 RESULT_LIMIT = 100
-CARDS = 3  # agents working, in inbox, cost this month
 INBOX_LOOKS = {"asks": ("?", "yellow"), "waiting": ("○", "cyan"), "error": ("▲", "red"),
                "degraded": ("▲", "yellow"), "saved snapshot": ("◆", "green")}
 SCROLLBAR = 2
 
 
-def metrics(fleet: list[Pick], inbox: int = 0) -> list[tuple[str, str]]:
+def agents_title(fleet: list[Pick]) -> str:
+    """`Agents · 2 working · $2.99 this month · n starts one`. No cost data, no cost."""
     costs = [p.box.cost for p in fleet if p.box.cost is not None]
     working = sum(1 for p in fleet if p.agent and p.agent.running)
-    return [
-        ("agents working", str(working)),
-        ("in inbox", str(inbox)),
-        ("cost this month", f"${sum(costs):.2f}" if costs else "n/a"),
-    ]
+    cost = f" · ${sum(costs):.2f} this month" if costs else ""
+    return f"Agents · {working} working{cost} · n starts one"
+
+
+def inbox_title(count: int) -> str:
+    return f"Inbox · {count} · p prompt · x dismiss · Enter opens"
 
 
 def stops_soon(box: Box, now: datetime) -> bool:
@@ -161,43 +162,31 @@ class Dashboard(Vertical):
         super().__init__(**kwargs)
         self.fleet: list[Pick] = []
         self.items: list[Item] = []
-        self.inbox_count = 0
 
     def compose(self) -> ComposeResult:
-        with Horizontal(id="metrics"):
-            for index in range(CARDS):
-                yield Static(classes="metric", id=f"metric-{index}")
         yield InboxList(id="inbox")
         yield OptionList(id="agents")
         yield OptionList(id="events")
 
     def on_mount(self) -> None:
-        self.query_one("#agents").border_title = "Agents · Enter opens one · n starts one"
+        self.query_one("#agents").border_title = agents_title([])
         events = self.query_one("#events")
         events.border_title = "Live events · newest first"
         events.display = False  # shows once the first event arrives
         inbox = self.query_one("#inbox")
-        inbox.border_title = "Inbox · p prompt · x dismiss · Enter opens"
-        inbox.display = False
+        inbox.border_title = inbox_title(0)
 
     def show_inbox(self, items: list[Item]) -> None:
         self.items = items
-        self.inbox_count = len(items)
         panel = self.query_one("#inbox", InboxList)
-        panel.display = bool(items)
+        panel.border_title = inbox_title(len(items))
         names = {p.box.id: p.box.name for p in self.fleet}
-        fill(panel, [inbox_row(item, names) for item in items], "",
+        fill(panel, [inbox_row(item, names) for item in items], "Nothing needs you.",
              min(panel.highlighted or 0, max(len(items) - 1, 0)))
-        self.show_cards()
 
     def item(self) -> Item | None:
         index = self.query_one("#inbox", InboxList).highlighted
         return self.items[index] if index is not None and index < len(self.items) else None
-
-    def show_cards(self) -> None:
-        for index, (label, value) in enumerate(metrics(self.fleet, self.inbox_count)):
-            card = Text.assemble((value, "bold"), "\n", (label, "dim"))
-            self.query_one(f"#metric-{index}", Static).update(card)
 
     def show_events(self, events: list[tuple[datetime, LiveEvent]]) -> None:
         panel = self.query_one("#events", OptionList)
@@ -210,7 +199,7 @@ class Dashboard(Vertical):
         panel = self.query_one("#agents", OptionList)
         keep = self.key_at(panel.highlighted)  # from the old fleet, so the cursor stays put
         self.fleet = fleet
-        self.show_cards()
+        self.query_one("#agents", OptionList).border_title = agents_title(fleet)
         ids = [p.box.id for p in fleet]
         gauges = gauges or {}
         rows = [agent_row(p, now, load_text(gauges.get(p.box.id, {}))) for p in fleet]

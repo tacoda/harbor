@@ -42,12 +42,15 @@ async def test_without_live_events_home_has_no_events_panel():
     assert shown is False
 
 
-async def test_the_inbox_sits_on_top_of_home_and_counts_on_its_card():
+async def test_the_inbox_sits_right_above_the_agents_and_counts_in_its_title():
     def look(app):
-        app.seen = rows(app, "#inbox"), str(app.query_one("#metric-1").render())
-    _, (items, card) = await run([look], inspect=lambda app: app.seen)
-    assert items == ["12:05  ? asks  agent-docs  Should I also update the docs?"]
-    assert card.startswith("1") and "in inbox" in card
+        inbox = app.query_one("#inbox")
+        order = [w.id for w in app.query_one("#dashboard").children]
+        app.seen = rows(app, "#inbox"), inbox.border_title, order
+    _, (items, title, order) = await run([look], inspect=lambda app: app.seen)
+    assert len(items) == 1 and items[0].startswith("12:05  ? asks  agent-docs  Should I")
+    assert title.startswith("Inbox · 1")
+    assert order.index("inbox") + 1 == order.index("agents") and "metrics" not in order
 
 
 async def test_p_on_an_inbox_item_prompts_that_agent_resuming_its_sandbox():
@@ -57,20 +60,14 @@ async def test_p_on_an_inbox_item_prompts_that_agent_resuming_its_sandbox():
 
 async def test_x_dismisses_an_item_and_it_stays_dismissed(tmp_path):
     from harbor.inbox import load_dismissed
-    _, shown = await run([into_inbox, "x"], inspect=lambda app: app.query_one("#inbox").display)
-    assert shown is False and len(load_dismissed(tmp_path / "inbox.json")) == 1
-    _, again = await run([], inspect=lambda app: app.query_one("#inbox").display)
-    assert again is False
+    _, left = await run([into_inbox, "x"], inspect=lambda app: rows(app, "#inbox"))
+    assert left == ["Nothing needs you."] and len(load_dismissed(tmp_path / "inbox.json")) == 1
+    _, again = await run([], inspect=lambda app: app.query_one("#inbox").border_title)
+    assert again.startswith("Inbox · 0")  # still dismissed after a restart
 
 
 async def test_enter_on_an_inbox_item_opens_its_agent():
     _, target = await run([into_inbox, "enter"], inspect=lambda app: app.details.target.box.id)
-    assert target == OFF
-
-
-async def test_right_bracket_opens_the_next_agent_with_an_inbox_item():
-    _, target = await run([into_agent, "right_square_bracket"],
-                          inspect=lambda app: app.details.target.box.id)
     assert target == OFF
 
 

@@ -1,8 +1,8 @@
 """The highlighted agent's details, beside the agent list on Home.
 
-Results, artifacts, logs, and a shell on its sandbox, with a message bar. The
+Results, artifacts, logs, and a console on its sandbox, with a message bar. The
 details follow the list's cursor. Each agent keeps its own shell while you move
-around, so a shell you opened is still there when you come back. Anything that
+around, so a console you opened is still there when you come back. Anything that
 needs the sandbox up (messaging, the shell, artifacts) wakes it first.
 """
 
@@ -22,7 +22,7 @@ from harbor.dashboard import fill, load_text, result_rows, status
 from harbor.message_bar import MessageBar, ResultScreen
 from harbor.view import Pick, render_line
 
-SHELL_HINT = "Press c for a shell on this agent's sandbox. ctrl+] leaves it; it keeps running."
+SHELL_HINT = "Press c for a console on this agent's sandbox. ctrl+] leaves it; it keeps running."
 NO_AGENT = "No agent highlighted. Press n to start one."
 
 
@@ -63,7 +63,7 @@ class AgentDetails(Vertical):
                 yield ArtifactsPane(None, self.boat, [])
             with TabPane("Logs", id="logs"):
                 yield RichLog(id="log-view", wrap=True)
-            with TabPane("Shell", id="shell"):
+            with TabPane("Console", id="shell"):
                 yield Static(SHELL_HINT, id="shell-hint")
         yield MessageBar(self.boat)
 
@@ -187,7 +187,7 @@ class AgentDetails(Vertical):
         self.consoles = {k: c for k, c in self.consoles.items() if c is not message.console}
         message.console.remove()
         self.query_one("#shell-hint").display = not self.console()
-        self.notify("Shell closed.")
+        self.notify("Console closed.")
 
     def forget(self, box_id: str) -> None:
         """The agent is closed: end its shell."""

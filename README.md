@@ -8,7 +8,7 @@ when you close it, so an agent's work and its machine never drift apart. A
 sandbox stops itself once its agent sits idle (Boat's auto-stop), and Harbor
 resumes it whenever you
 need it again. One screen: the agent list on the left, and the highlighted
-agent's results, artifacts, logs, and shell on the right.
+agent's results, artifacts, logs, and console on the right.
 
 It doesn't manage local terminal panes (herdr already does that), and it doesn't
 edit Boat environments, secrets, or webhooks.
@@ -52,7 +52,7 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 The `git` profile does two things. Its `user.name` and `user.email` go onto a
 sandbox before an agent starts, so commits carry the right identity. Its
 `core.sshCommand` key (`ssh -i ~/.ssh/id_tacoda`) is the key Harbor uses for
-shells. Your private key never leaves your machine, and pushing from a sandbox
+the console. Your private key never leaves your machine, and pushing from a sandbox
 still uses Boat's GitHub access.
 
 The repo list comes from `gh repo list` for each of `repo_owners`, or for your
@@ -69,7 +69,7 @@ The sandbox has an auto-stop timer (`auto_stop_minutes`, 30 by default). Boat
 resets it while the agent works, so the sandbox stops only once the agent has
 been idle that long, and the agent's changes stay on its disk. Harbor resumes
 the sandbox by itself whenever something needs it up: prompting the agent,
-opening the shell, or looking at artifacts. Results and
+opening the console, or looking at artifacts. Results and
 logs read fine while it's stopped.
 
 `x` deletes the agent's sandbox, after you confirm: `y` or the
@@ -80,10 +80,11 @@ on a branch and push it").
 
 ## Home
 
-Three numbers (agents working, items in the inbox, and cost this month), the
-inbox, one line per agent, and live events when they're on.
+The inbox, then one line per agent, then live events when they're on. The
+numbers live in the panel titles: the inbox title counts its items, and the
+agents title says how many are working and what this month has cost.
 
-**The inbox** sits on top, oldest first, and hides when it's empty. It holds
+**The inbox** sits right above the agents, oldest first. It holds
 what needs you: an agent whose turn is over (it asks, or it waits), a sandbox
 with an error or degraded health, and a finished snapshot save. With the inbox
 highlighted, `p` opens that agent with the cursor in its prompt bar, `Enter`
@@ -107,7 +108,7 @@ The agent list has one line per agent:
 webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
 every 5 seconds, and at once when a live event arrives.
 
-`/` (or `ctrl+p`) opens the command palette. It finds agents and shells, and it
+`/` (or `ctrl+p`) opens the command palette. It finds agents and consoles, and it
 runs commands: "new agent" and the other screens anywhere, plus the highlighted
 agent's commands (prompt, interrupt, delete, and the rest), offering only the
 ones that fit what that agent is doing.
@@ -116,7 +117,7 @@ ones that fit what that agent is doing.
 
 The right side follows the cursor in the agent list, or in the inbox. It has
 four tabs, **Results** (`1`), **Artifacts** (`2`), **Logs** (`3`), and
-**Shell** (`4`), and the message bar at the bottom. Moving the cursor never
+**Console** (`4`), and the message bar at the bottom. Moving the cursor never
 resumes a sandbox: artifacts load only when you open their tab. `Enter` on an
 agent moves into its results, and `escape` goes back to the list. The keys act
 on the highlighted agent, and the footer shows only the ones that fit what
@@ -126,13 +127,12 @@ it's doing:
 |---|---|---|
 | `p` | Prompt it: the cursor goes to the prompt bar | always |
 | `i` | Interrupt it | while it works |
-| `c` | Open a shell on its sandbox | always |
+| `c` | Open a console on its sandbox | always |
 | `v` / `l` | Show Artifacts or Logs | always |
 | `o` | Open its sandbox's desktop in your browser | always |
 | `b` | Save its sandbox as a snapshot | always |
 | `u` | Serve its repo for UAT and show the URL | always |
 | `e` | Gather evidence that its change works | always |
-| `]` | Highlight the next agent with something in the inbox | always |
 | `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
 | `escape` | Back to the agent list | |
@@ -160,11 +160,11 @@ touches a repo's index. `F5` lists again.
 **Logs** shows the agent's whole conversation (prompts, replies, and tool calls)
 and the commands Boat ran on its sandbox, without Harbor's own.
 
-**The shell** is a real terminal inside Harbor. Harbor authorizes your public
+**The console** is a real terminal inside Harbor. Harbor authorizes your public
 key on the sandbox, writes the host key Boat reports to
 `~/.config/harbor/known_hosts`, and runs `ssh` with
-`StrictHostKeyChecking=yes`. Every key goes to the shell except `ctrl+]`, which
-takes you back to Results. The shell keeps running while you're elsewhere, so
+`StrictHostKeyChecking=yes`. Every key goes to the console except `ctrl+]`, which
+takes you back to Results. The console keeps running while you're elsewhere, so
 `c` brings it back.
 
 ## UAT
@@ -226,7 +226,7 @@ Environments below).
 
 1. Press `n`, leave the repo empty, and give the agent a task like "install
    rtk, graphify, and the CodeScene MCP server, then check each one runs".
-   Or open its shell with `c` and install things yourself.
+   Or open its console with `c` and install things yourself.
 2. When it's done, highlight it, press `b`, and save it as `base`.
 3. Add `snapshot = "base"` to the config. Every new agent starts from it, and
    the form's snapshot field lets you pick another one or none.

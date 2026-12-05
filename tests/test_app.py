@@ -20,7 +20,7 @@ from app_helpers import (
     run,
     screen_name,
 )
-from textual.widgets import RichLog, Static
+from textual.widgets import RichLog
 
 from harbor.app import Harbor
 from harbor.config import Settings
@@ -32,10 +32,9 @@ from harbor.message_bar import MessageBar
 
 
 async def test_home_lists_every_agent_with_what_it_is_doing():
-    _, (cards, lines) = await run([], boat=FakeBoat(IDLE), inspect=lambda app: (
-        [str(app.query_one(f"#metric-{i}", Static).render()).split("\n")[0] for i in range(3)],
-        rows(app, "#agents")))
-    assert cards == ["0", "2", "n/a"]
+    _, (title, lines) = await run([], boat=FakeBoat(IDLE), inspect=lambda app: (
+        app.query_one("#agents").border_title, rows(app, "#agents")))
+    assert title.startswith("Agents · 0 working")
     assert lines[0].startswith("? asks  codex  fix tests  tacoda/harbor")
     assert lines[1].startswith("? asks, stopped  codex  write docs")
 
@@ -304,7 +303,7 @@ async def test_search_opens_an_agent():
 
 async def test_search_offers_shells_only_for_sandboxes_that_are_up():
     _, texts = await run([], inspect=lambda app: [text for text, _, _ in app.entries()])
-    assert "shell agent-fix-tests" in texts and "shell agent-docs" not in texts
+    assert "console agent-fix-tests" in texts and "console agent-docs" not in texts
 
 
 async def test_the_palette_offers_the_agent_commands_that_fit():
@@ -313,7 +312,7 @@ async def test_the_palette_offers_the_agent_commands_that_fit():
     _, working = await run([into_agent], inspect=names)
     _, waiting = await run([into_agent], boat=FakeBoat(IDLE), inspect=names)
     assert "new agent" in working and "refresh" not in working
-    assert {"interrupt", "prompt", "shell", "logs", "delete"} <= set(working)
+    assert {"interrupt", "prompt", "console", "logs", "delete"} <= set(working)
     assert "prompt" in waiting and "interrupt" not in waiting
     assert not {"approve", "deny", "continue", "steer"} & set(working + waiting)
 

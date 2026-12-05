@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from harbor.core import Agent, Box, Result
-from harbor.dashboard import agent_row, metrics, result_rows, status
+from harbor.dashboard import agent_row, agents_title, inbox_title, result_rows, status
 from harbor.view import Pick
 
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
@@ -14,11 +14,12 @@ def agent(running, reply=""):
     return Agent("a1", "codex", None, running=running, preview="Fix the test", results=results)
 
 
-def test_metrics_count_working_inbox_and_cost():
+def test_the_panel_titles_carry_the_numbers():
     fleet = [Pick(Box("b1", "x", "running", live=True, cost=1.5), agent(True)),
              Pick(ASLEEP, agent(False)), Pick(Box("b3", "y", "archived", live=False))]
-    assert metrics(fleet, inbox=2) == [("agents working", "1"), ("in inbox", "2"),
-                                       ("cost this month", "$1.75")]
+    assert agents_title(fleet) == "Agents · 1 working · $1.75 this month · n starts one"
+    assert agents_title([]) == "Agents · 0 working · n starts one"  # no cost data, no cost
+    assert inbox_title(2) == "Inbox · 2 · p prompt · x dismiss · Enter opens"
 
 
 def test_status_says_the_most_urgent_thing():
