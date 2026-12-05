@@ -40,6 +40,12 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # environment = "tools"         # new agents' sandboxes join this Boat environment
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
+
+# Each repo's own commands, from its codebase (usually make targets or scripts):
+# [repo."tacoda/harbor"]
+# setup = "make setup"          # runs in the clone before the agent starts
+# serve = "make serve"          # runs the project for UAT
+# port = 8000                   # where serve listens
 ```
 
 The `git` profile does two things. Its `user.name` and `user.email` go onto a
@@ -274,7 +280,9 @@ Before an agent starts, Harbor puts your prompt first and a note about the
 clone after it, so previews show your words. Then it runs the git identity
 commands and
 `gh repo clone owner/name ~/name` (falling back to `git clone`) on its new
-sandbox. If the clone fails, you get the error and no agent starts.
+sandbox. If the repo has a `setup` command in the config, Harbor runs it next,
+inside the clone (`cd ~/name && make setup`). If the clone or the setup fails,
+you get the error and no agent starts.
 
 ## Develop
 

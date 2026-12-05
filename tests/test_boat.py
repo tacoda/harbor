@@ -469,3 +469,11 @@ def test_setting_the_otel_export_sends_its_headers_and_returns_the_test_result()
     assert answer == "Test export failed: 403 denied"
     request = api.set_telemetry.call_args.kwargs["telemetry_set_request"]
     assert request.headers == {"dd-api-key": "k"}
+
+
+def test_a_repos_setup_command_runs_in_its_folder_after_the_clone():
+    api = stub_api()
+    order = Order(prompt="Fix it", provider="claude", repo="a/b", setup="make setup")
+    Boat(api).start_agent(order)
+    script = api.command.call_args.args[1].command
+    assert script.endswith("git clone https://github.com/a/b.git ~/b && cd ~/b && make setup")

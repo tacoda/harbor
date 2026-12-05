@@ -12,3 +12,9 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # snapshot = "base"             # new agents start from this saved snapshot
 # environment = "tools"         # new agents' sandboxes join this Boat environment
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
+
+# Each repo's own commands, from its codebase (usually make targets or scripts):
+# [repo."tacoda/harbor"]
+# setup = "make setup"          # runs in the clone before the agent starts
+# serve = "make serve"          # runs the project for UAT
+# port = 8000                   # where serve listens

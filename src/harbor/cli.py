@@ -5,11 +5,11 @@ import asyncio
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TextIO
 
 from harbor.boat import Boat
-from harbor.config import load
+from harbor.config import Settings, load
 from harbor.core import Order, error_text
 from harbor.orders import from_args
 
@@ -63,11 +63,13 @@ class Streams:
     stdin: TextIO = field(default_factory=lambda: sys.stdin)
 
 
-def start_agents(args, connect, io: Streams | None = None, auto_stop: int | None = None) -> int:
+def start_agents(args, connect, io: Streams | None = None, settings: Settings | None = None) -> int:
     """Read every order, let Boat check each one, then run them in parallel."""
-    io = io or Streams()
+    io, settings = io or Streams(), settings or Settings()
+    auto_stop = settings.auto_stop_seconds
     try:
-        orders = from_args(args, io.stdin)
+        orders = [replace(order, setup=settings.commands_for(order.repo).setup)
+                  for order in from_args(args, io.stdin)]
         boat = connect()
         for order in orders:
             boat.check(order)
@@ -91,7 +93,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "agent":
         args.snapshot = args.snapshot or settings.snapshot
         args.environment = args.environment or settings.environment
-        sys.exit(start_agents(args, settings.connect, auto_stop=settings.auto_stop_seconds))
+        sys.exit(start_agents(args, settings.connect, settings=settings))
     try:
         boat = settings.connect()
     except ValueError as error:

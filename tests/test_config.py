@@ -1,6 +1,6 @@
 import pytest
 
-from harbor.config import Settings, load
+from harbor.config import RepoCommands, Settings, load
 
 
 def test_no_file_means_defaults(tmp_path):
@@ -30,4 +30,20 @@ def test_unknown_keys_are_rejected(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text('[workspaces.x]\naccount = "y"\n')
     with pytest.raises(ValueError, match="unknown keys workspaces"):
+        load(path)
+
+
+def test_each_repo_has_its_own_commands(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[repo."tacoda/harbor"]\nsetup = "make setup"\nserve = "make serve"\n'
+                    'port = 8000\n')
+    settings = load(path)
+    assert settings.commands_for("tacoda/harbor") == RepoCommands("make setup", "make serve", 8000)
+    assert settings.commands_for("tacoda/other") == RepoCommands()
+
+
+def test_unknown_repo_command_keys_are_rejected(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[repo."tacoda/harbor"]\nbuild = "make"\n')
+    with pytest.raises(ValueError, match="tacoda/harbor.*build"):
         load(path)

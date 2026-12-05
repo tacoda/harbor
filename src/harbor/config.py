@@ -7,7 +7,7 @@ every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox.
 
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from harbor.boat import Boat
@@ -16,7 +16,17 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "snapshot", "environment", "live_events"}
+        "snapshot", "environment", "live_events", "repo"}
+REPO_KEYS = {"setup", "serve", "port"}
+
+
+@dataclass(frozen=True)
+class RepoCommands:
+    """One repo's own commands, from its codebase: usually make targets or scripts."""
+
+    setup: str = ""  # runs in the clone before the agent starts; a failure stops the start
+    serve: str = ""  # runs the project for UAT
+    port: int | None = None  # where serve listens
 
 
 @dataclass(frozen=True)
@@ -31,6 +41,10 @@ class Settings:
     snapshot: str | None = None  # new agents start from this saved snapshot
     environment: str | None = None  # new agents' sandboxes join this Boat environment
     live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
+    repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
+
+    def commands_for(self, repo: str) -> RepoCommands:
+        return self.repo.get(repo, RepoCommands())
 
     @property
     def auto_stop_seconds(self) -> int | None:
@@ -62,4 +76,14 @@ def load(path: Path = CONFIG_PATH) -> Settings:
     unknown = set(raw) - KEYS
     if unknown:
         raise ValueError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
-    return Settings(**{**raw, "repo_owners": tuple(raw.get("repo_owners", ()))})
+    return Settings(**{**raw, "repo_owners": tuple(raw.get("repo_owners", ())),
+                       "repo": repo_commands(path, raw.get("repo", {}))})
+
+
+def repo_commands(path: Path, tables: dict) -> dict[str, RepoCommands]:
+    """`[repo."owner/name"]` tables: setup, serve, and port."""
+    for name, table in tables.items():
+        unknown = set(table) - REPO_KEYS
+        if unknown:
+            raise ValueError(f"{path}: repo {name}: unknown keys {', '.join(sorted(unknown))}")
+    return {name: RepoCommands(**table) for name, table in tables.items()}

@@ -439,6 +439,7 @@ class Harbor(App):
         """A new agent, with its own new sandbox: repo, provider, model, prompt."""
         def start(order: Order | None) -> None:
             if order:
+                order = replace(order, setup=self.settings.commands_for(order.repo).setup)
                 self.last = replace(self.last, provider=order.provider, model=order.model,
                                     snapshot=order.snapshot, environment=order.environment)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")

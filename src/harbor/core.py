@@ -120,6 +120,7 @@ class Order:
     repo: str = ""
     snapshot: str = ""  # a saved snapshot to start the sandbox from; empty starts from nothing
     environment: str = ""  # a Boat environment by name; empty uses your default one
+    setup: str = ""  # the repo's own setup command, run in the clone before the agent starts
 
     @property
     def folder(self) -> str:
@@ -135,6 +136,7 @@ class Order:
         """Shell setup before the agent starts: git identity, then the repo clone."""
         steps = [identity.command()] if identity else []
         steps += [self.clone_command()] if self.repo else []
+        steps += [f"cd {self.folder} && {self.setup}"] if self.repo and self.setup else []
         return " && ".join(steps) or None
 
     def task(self) -> str:

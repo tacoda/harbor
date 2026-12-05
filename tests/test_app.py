@@ -212,6 +212,15 @@ async def test_new_agents_start_from_the_configured_snapshot_or_the_one_chosen()
     assert offered == ["base", "tools"]  # only ready ones
 
 
+async def test_a_new_agent_gets_its_repos_setup_command_from_the_config():
+    from harbor.config import RepoCommands
+    settings = Settings(auto_stop_minutes=30, repo={"tacoda/kiln": RepoCommands("make setup")})
+    boat, _ = await run(["n", choose("repo", "tacoda/kiln"), choose("provider", "pi"),
+                         "tab", "tab", "tab", tuple("go"), "enter"],
+                        repos=["tacoda/harbor", "tacoda/kiln"], settings=settings)
+    assert acted(boat)[0][1].setup == "make setup"
+
+
 async def test_the_agent_form_needs_a_provider_and_a_good_repo():
     boat, _ = await run(["n", "tab", "tab", "tab", tuple("hi"), "enter", "escape",
                          "n", choose("provider", "pi"), tuple("not a repo"), "tab", "tab",

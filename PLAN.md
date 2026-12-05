@@ -274,8 +274,10 @@ each one feeds the next.
     Harbor runs it after the clone, before the agent starts, and a failure
     stops the start the way a failed clone does. Where Harbor learns the
     command: a per-repo table in the config, like
-    `[repos."tacoda/harbor"]` with `setup = "make setup"`, `serve = "make
-    serve"`, and `port = 8000`, which also feeds phase 24.
+    `[repo."tacoda/harbor"]` with `setup = "make setup"`, `serve = "make
+    serve"`, and `port = 8000`, which also feeds phase 24. (The table is
+    `repo`, not `repos`, because `Settings.repos()` is the gh repo list.)
+    Status: setup done; serve and port wait for phase 24.
 
 ## Remaining
 

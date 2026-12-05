@@ -140,3 +140,13 @@ def test_environment_comes_from_the_flag_or_the_order_file(tmp_path):
     (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nenvironment = "ci"\n')
     _, orders, _ = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"])
     assert orders[0].environment == "ci"
+
+
+def test_each_order_gets_its_repos_setup_command(monkeypatch):
+    from harbor.config import RepoCommands, Settings
+    out, err = io.StringIO(), io.StringIO()
+    boat = FakeBoat()
+    args = parser().parse_args(["agent", "--repo", "tacoda/harbor", "--provider", "pi", "go"])
+    settings = Settings(repo={"tacoda/harbor": RepoCommands("make setup")})
+    start_agents(args, lambda: boat, Streams(out=out, err=err, stdin=io.StringIO()), settings)
+    assert boat.orders[0].setup == "make setup"
