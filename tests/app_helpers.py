@@ -11,7 +11,6 @@ from harbor.core import (
     Agent,
     Artifact,
     Box,
-    Environment,
     Line,
     OtelExport,
     Result,
@@ -95,14 +94,6 @@ class FakeBoat:
         return [Snapshot("base", "ready", BOX), Snapshot("tools", "ready", BOX),
                 Snapshot("half", "saving", BOX)]
 
-    def environments(self):
-        return [Environment("e1", "base", default=True, version=1, sandboxes=2),
-                Environment("e2", "tools", version=3, passes=("github", "secrets"),
-                            variables=("OPENAI_API_KEY",), files=(".npmrc",))]
-
-    def upgrade_environment(self, environment_id):
-        self.calls.append(("upgrade_environment", environment_id))
-        return 2, 0
 
     def webhooks(self):
         return [Webhook("wh_1", "ci", "https://ci.example.com/boat", 6),
@@ -208,11 +199,6 @@ def footer(app):
 
 def focused(app):
     return app.focused.id if app.focused else None
-
-
-def open_tools(app):
-    """Highlight the tools environment, so Enter opens it."""
-    app.screen.query_one("#environment-list").highlighted = 1
 
 
 def into_inbox(app):

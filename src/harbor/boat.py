@@ -17,21 +17,16 @@ from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.boat_helpers import exec_command, stream_events
 from boat_sdk.models.command_request import CommandRequest
 from boat_sdk.models.conversation import Conversation
-from boat_sdk.models.create_sandbox_environment_request import CreateSandboxEnvironmentRequest
 from boat_sdk.models.create_sandbox_request import CreateSandboxRequest
 from boat_sdk.models.host_port_request import HostPortRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
-from boat_sdk.models.sandbox_environment import SandboxEnvironment
 from boat_sdk.models.sandbox_event import SandboxEvent
 from boat_sdk.models.saved_snapshot import SavedSnapshot
 from boat_sdk.models.saved_snapshot_save_request import SavedSnapshotSaveRequest
-from boat_sdk.models.set_environment_secret_file_request import SetEnvironmentSecretFileRequest
-from boat_sdk.models.set_environment_var_request import SetEnvironmentVarRequest
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.telemetry_set_request import TelemetrySetRequest
-from boat_sdk.models.update_sandbox_environment_request import UpdateSandboxEnvironmentRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 from boat_sdk.models.webhook_create_request import WebhookCreateRequest
 from boat_sdk.models.webhook_event_type import WebhookEventType
@@ -40,7 +35,6 @@ from harbor.core import (
     Agent,
     Artifact,
     Box,
-    Environment,
     GitIdentity,
     Line,
     Order,
@@ -50,7 +44,6 @@ from harbor.core import (
     SshTarget,
     Webhook,
     error_text,
-    variable_names,
 )
 
 DEFAULT_URL = "https://boat.dev/api/v1"
@@ -150,7 +143,7 @@ def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
     """What a sandbox remembers about its agent, so a stopped one still shows its task."""
     labels = {"harbor/harness": order.provider, "harbor/model": order.model,
               "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200],
-              "harbor/snapshot": order.snapshot, "harbor/environment": order.environment}
+              "harbor/snapshot": order.snapshot}
     if agent_id:
         labels[AGENT_LABEL] = agent_id
     return {key: value for key, value in labels.items() if value}
@@ -177,20 +170,6 @@ def to_box(s: Sandbox) -> Box:
     return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details,
                issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after,
                labels=dict(s.labels or {}))
-
-
-PASSES = (("pass_github", "github"), ("pass_secrets", "secrets"),
-          ("pass_sandbox_credentials", "sandbox credentials"),
-          ("pass_agents_credentials", "agent credentials"))
-
-
-def to_environment(e: SandboxEnvironment) -> Environment:
-    passes = () if e.safe_for_third_parties else tuple(
-        name for field, name in PASSES if getattr(e, field))
-    return Environment(str(e.id), e.name, default=e.is_default, version=e.latest_version_number,
-                       sandboxes=sum(v.sandbox_count for v in e.versions), passes=passes,
-                       variables=variable_names(e.env_contents or ""),
-                       files=tuple(f.path for f in e.secret_files or ()))
 
 
 def to_snapshot(s: SavedSnapshot) -> Snapshot:
@@ -439,8 +418,7 @@ class Boat:
         """
         request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
                                        ttl_seconds=auto_stop_seconds,
-                                       var_from=order.snapshot or None,
-                                       environment=order.environment or None)
+                                       var_from=order.snapshot or None)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
         if script := order.prepare_command(self.identity):
@@ -475,45 +453,6 @@ class Boat:
 
     def delete_snapshot(self, name: str) -> None:
         self.api.delete_saved_snapshot(name)
-
-    # Environments: Harbor reads names, never values
-
-    def environments(self) -> list[Environment]:
-        return [to_environment(e) for e in self.api.environments().environments]
-
-    def create_environment(self, name: str, safe: bool = True) -> None:
-        request = CreateSandboxEnvironmentRequest(name=name, safe_for_third_parties=safe)
-        self.api.create_environment(create_sandbox_environment_request=request)
-
-    def delete_environment(self, environment_id: str) -> None:
-        self.api.delete_environment(environment_id)
-
-    def set_safe(self, environment_id: str, safe: bool) -> None:
-        """Safe for third parties: its sandboxes get nothing of yours."""
-        self.api.update_environment(environment_id,
-                                    UpdateSandboxEnvironmentRequest(safe_for_third_parties=safe))
-
-    def set_variable(self, environment_id: str, key: str, value: str) -> None:
-        request = SetEnvironmentVarRequest(value=value)
-        self.api.set_environment_var(environment_id, key, set_environment_var_request=request)
-
-    def delete_variable(self, environment_id: str, key: str) -> None:
-        self.api.delete_environment_var(environment_id, key)
-
-    def set_secret_file(self, environment_id: str, path: str, contents: str) -> None:
-        request = SetEnvironmentSecretFileRequest(path=path, contents=contents)
-        self.api.set_environment_secret_file(environment_id,
-                                             set_environment_secret_file_request=request)
-
-    def delete_secret_file(self, environment_id: str, path: str) -> None:
-        self.api.delete_environment_secret_file(path, environment_id)
-
-    def upgrade_environment(self, environment_id: str) -> tuple[int, int]:
-        """Move its sandboxes to the latest version. Returns (moved, failed)."""
-        answer = self.api.upgrade_environment(environment_id)
-        return answer.upgraded, answer.failed
-
-    # Live events: one webhook and the OTel export, pointed at Harbor's tunnel
 
     def connect_live(self, url: str, token: str) -> LiveLink:
         """Register the tunnel. Replaces Harbor's own old webhook, never anyone else's."""

@@ -119,7 +119,6 @@ class Order:
     model: str = ""
     repo: str = ""
     snapshot: str = ""  # a saved snapshot to start the sandbox from; empty starts from nothing
-    environment: str = ""  # a Boat environment by name; empty uses your default one
     setup: str = ""  # the repo's own setup command, run in the clone before the agent starts
 
     @property
@@ -159,28 +158,6 @@ class Snapshot:
     size_bytes: int | None = None
     error: str | None = None
     created: datetime | None = None
-
-
-@dataclass(frozen=True)
-class Environment:
-    """A Boat environment: what a sandbox gets passed in. Names only, never values."""
-
-    id: str
-    name: str
-    default: bool = False
-    version: int = 1
-    sandboxes: int = 0  # active sandboxes on any of its versions
-    passes: tuple[str, ...] = ()  # github, secrets, sandbox credentials, agent credentials
-    variables: tuple[str, ...] = ()  # variable names only
-    files: tuple[str, ...] = ()  # secret file paths only
-
-
-ENV_KEY = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", re.MULTILINE)
-
-
-def variable_names(env_contents: str) -> tuple[str, ...]:
-    """The keys of .env-style content. The values never leave this function."""
-    return tuple(ENV_KEY.findall(env_contents))
 
 
 @dataclass(frozen=True)

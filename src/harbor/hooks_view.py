@@ -16,7 +16,21 @@ from harbor.boat import LIVE_WEBHOOK
 from harbor.core import OtelExport, Webhook
 from harbor.dashboard import fill
 from harbor.dialogs import Ask, Confirm, ResultScreen
-from harbor.environments_view import Worker
+
+
+class Worker:
+    """Run a Boat call off the UI thread, say how it went, and reload the screen."""
+
+    def boat_call(self, done: str, fn, *args) -> None:
+        self._boat_call(done, fn, *args)
+
+    @work(thread=True, group="hooks")
+    def _boat_call(self, done: str, fn, *args) -> None:
+        ok, answer = self.app._call(fn, *args)
+        if ok:
+            message = done(answer) if callable(done) else done
+            self.app.call_from_thread(self.notify, message)
+            self.app.call_from_thread(self.action_load)
 
 
 def hook_row(hook: Webhook) -> Text:

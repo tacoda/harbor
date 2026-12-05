@@ -30,7 +30,6 @@ from harbor.console import Console
 from harbor.core import Box, Order, error_text, snapshot_name_problem
 from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm, ResultScreen
-from harbor.environments_view import EnvironmentsScreen
 from harbor.find import Navigate
 from harbor.hooks_view import HooksScreen
 from harbor.inbox import (
@@ -120,7 +119,6 @@ class Harbor(App):
     BINDINGS = [
         Binding("n", "new_agent", "New agent"),
         Binding("S", "snapshots", "Saved snapshots"),
-        Binding("E", "environments", "Environments"),
         Binding("W", "hooks", "Webhooks"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
@@ -134,11 +132,9 @@ class Harbor(App):
         self.settings = settings
         self.poll_seconds = poll_seconds
         # The form remembers your provider, model, and snapshot.
-        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "",
-                          environment=settings.environment or "")
+        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "")
         self.repos: list[str] = []  # owner/name, from gh
         self.snapshots: list[str] = []  # names of ready snapshots
-        self.environments: list[str] = []  # Boat environment names
         self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
         self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
         self.live: LiveFeed | None = None
@@ -162,7 +158,6 @@ class Harbor(App):
         self.reload()
         self.load_repos()
         self.load_snapshots()
-        self.load_environments()
         if self.settings.live_events:
             self.start_live()
         self.set_interval(self.poll_seconds, self.reload)
@@ -181,11 +176,6 @@ class Harbor(App):
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
             self.call_from_thread(self.notify, error_text(error), title="Harbor", severity="error")
             return False, None
-
-    @work(thread=True, group="environments-names")
-    def load_environments(self) -> None:
-        ok, found = self._call(self.boat.environments)
-        self.environments = [e.name for e in found] if ok else []
 
     @work(thread=True, group="snapshots-list")
     def load_snapshots(self) -> None:
@@ -360,8 +350,6 @@ class Harbor(App):
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
                   ("saved snapshots", "list, delete, and start agents from saved snapshots (S)",
                    self.action_snapshots),
-                  ("environments", "variables, secret files, and what Boat passes in (E)",
-                   self.action_environments),
                   ("webhooks", "webhooks and the OTel export (W)", self.action_hooks)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
@@ -415,9 +403,6 @@ class Harbor(App):
     def action_hooks(self) -> None:
         self.push_screen(HooksScreen())
 
-    def action_environments(self) -> None:
-        self.push_screen(EnvironmentsScreen())
-
     def action_snapshots(self) -> None:
         self.push_screen(SnapshotsScreen({p.box.id: p.box.name for p in self.fleet}))
 
@@ -427,11 +412,11 @@ class Harbor(App):
             if order:
                 order = replace(order, setup=self.settings.commands_for(order.repo).setup)
                 self.last = replace(self.last, provider=order.provider, model=order.model,
-                                    snapshot=order.snapshot, environment=order.environment)
+                                    snapshot=order.snapshot)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self.boat.start_agent, order,
                           self.settings.auto_stop_seconds)
-        choices = Choices(self.boat.providers, self.repos, self.snapshots, self.environments)
+        choices = Choices(self.boat.providers, self.repos, self.snapshots)
         last = replace(self.last, snapshot=snapshot) if snapshot else self.last
         form = AgentForm("New agent", last, choices)
         self.push_screen(form, start)
@@ -503,8 +488,9 @@ class Harbor(App):
         """Save the agent's sandbox under a name, so new agents can start from it."""
         if not (pick := self._pick()):
             return
-        question = ("Save this sandbox as a saved snapshot. It keeps everything on its disk "
-                    "(files, cloned repos) and its env. Name:")
+        question = ("Save this sandbox as a saved snapshot, with everything on its disk: tools, "
+                    "MCP servers, plugins, cloned repos. If the name is taken, the new snapshot "
+                    "replaces it once it's ready, so you keep one. Name:")
         self._ask(question, partial(self._save_snapshot, pick), self.settings.snapshot or "base")
 
     def _save_snapshot(self, pick: Pick, name: str) -> None:

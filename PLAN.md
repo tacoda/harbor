@@ -165,7 +165,7 @@ webhook and OTel data in the TUI; and "an inbox pattern to easily manage agents
 at the global level, as well as in the agent view." Built in this order, because
 each one feeds the next.
 
-18. **Environments.** A screen (`E` on Home, and the palette) over Boat's
+18. **Environments (dropped 2026-12-05).** A screen (`E` on Home, and the palette) over Boat's
     environments: list them with their version, sandbox count, and what they
     pass in (GitHub, secrets, credentials). For one environment: set or remove
     a variable, write or remove a secret file, add or remove a repo, flip
@@ -242,6 +242,12 @@ each one feeds the next.
 Keys, 2026-12-05: approve, deny, continue, and steer are gone. Follow-ups go
 through the prompt bar (`p`), which also steers a running turn; approving is a
 prompt ("open a PR"), and denying is interrupt (`i`) plus delete (`x`).
+
+Environments, 2026-12-05: dropped from the app. Every sandbox uses the
+default Boat environment (`base`). Saved snapshots stay; saving under a name
+that exists replaces it once the new one is ready, so there's one per name.
+Logs left the UI the same day: they're saved to
+`~/.local/state/harbor/logs/<sandbox>/` instead.
 
 ## Queued (requested 2026-12-05, not started)
 

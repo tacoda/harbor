@@ -37,8 +37,6 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--model", help="model id (default: the harness default)")
     a.add_argument("--snapshot", help="start each sandbox from this saved snapshot "
                                       "(default: snapshot in the config)")
-    a.add_argument("--environment", help="Boat environment for each sandbox "
-                                         "(default: environment in the config, else Boat's)")
     a.add_argument("--orders", metavar="FILE.toml",
                    help="start an agent for every [[order]] in the file; flags become defaults")
     return root
@@ -92,7 +90,6 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"harbor: {error}")
     if args.command == "agent":
         args.snapshot = args.snapshot or settings.snapshot
-        args.environment = args.environment or settings.environment
         sys.exit(start_agents(args, settings.connect, settings=settings))
     try:
         boat = settings.connect()

@@ -4,7 +4,6 @@ from unittest.mock import create_autospec
 
 import pytest
 from boat_sdk.api.boat_api import BoatApi
-from boat_sdk.models.sandbox_environment import SandboxEnvironment
 from boat_sdk.models.sandbox_event import SandboxEvent
 from boat_sdk.models.saved_snapshot import SavedSnapshot
 
@@ -12,7 +11,6 @@ from harbor.boat import Boat, LiveLink, to_line
 from harbor.core import (
     Agent,
     Box,
-    Environment,
     GitIdentity,
     Line,
     Order,
@@ -340,80 +338,6 @@ def test_wait_snapshot_gives_up_after_its_timeout():
     api.get_saved_snapshot.return_value = snapshot_model(status="saving")
     with pytest.raises(TimeoutError, match="base"):
         Boat(api).wait_snapshot("base", poll=0, timeout=0)
-
-
-# Environments
-
-ENV_ID = "00000000-0000-4000-8000-0000000000e1"
-
-
-def environment_model(**extra):
-    versions = [{"id": f"00000000-0000-4000-8000-00000000000{n}", "version_number": n,
-                 "sandbox_count": count, "created_at": SAVED} for n, count in ((1, 1), (2, 3))]
-    fields = {"id": ENV_ID, "name": "tools", "is_default": False, "latest_version_id": "00000000-0000-4000-8000-000000000002",
-              "latest_version_number": 2, "safe_for_third_parties": False,
-              "pass_github": True, "pass_secrets": True, "pass_sandbox_credentials": False,
-              "pass_agents_credentials": True,
-              "env_contents": "# keys\nexport OPENAI_API_KEY=sk-secret\nRTK_MODE=lean\n\n",
-              "secret_files": [{"path": ".npmrc", "contents": "//token=hidden"}],
-              "selected_repositories": [], "access": None, "network": None,
-              "versions": versions}
-    return SandboxEnvironment.model_validate({**fields, **extra}, by_name=True)
-
-
-def test_environments_keep_only_names_never_values():
-    api = fake_api()
-    api.environments.return_value.environments = [environment_model()]
-    [env] = Boat(api).environments()
-    assert env == Environment(ENV_ID, "tools", default=False, version=2, sandboxes=4,
-                              passes=("github", "secrets", "agent credentials"),
-                              variables=("OPENAI_API_KEY", "RTK_MODE"), files=(".npmrc",))
-    assert "sk-secret" not in repr(env) and "hidden" not in repr(env)
-
-
-def test_a_safe_environment_passes_nothing():
-    api = fake_api()
-    api.environments.return_value.environments = [environment_model(safe_for_third_parties=True)]
-    assert Boat(api).environments()[0].passes == ()
-
-
-def test_environment_variables_and_secret_files_are_set_and_removed_one_at_a_time():
-    api = fake_api()
-    boat = Boat(api)
-    boat.set_variable(ENV_ID, "RTK_MODE", "lean")
-    boat.delete_variable(ENV_ID, "RTK_MODE")
-    boat.set_secret_file(ENV_ID, ".npmrc", "//token=x")
-    boat.delete_secret_file(ENV_ID, ".npmrc")
-    assert api.set_environment_var.call_args.kwargs["set_environment_var_request"].value == "lean"
-    api.delete_environment_var.assert_called_once_with(ENV_ID, "RTK_MODE")
-    request = api.set_environment_secret_file.call_args.kwargs["set_environment_secret_file_request"]
-    assert (request.path, request.contents) == (".npmrc", "//token=x")
-    api.delete_environment_secret_file.assert_called_once_with(".npmrc", ENV_ID)
-
-
-def test_environments_are_created_safe_unless_asked_and_can_be_flipped():
-    api = fake_api()
-    boat = Boat(api)
-    boat.create_environment("tools", safe=False)
-    assert api.create_environment.call_args.kwargs[
-        "create_sandbox_environment_request"].safe_for_third_parties is False
-    boat.set_safe(ENV_ID, True)
-    assert api.update_environment.call_args.args[1].safe_for_third_parties is True
-    boat.delete_environment(ENV_ID)
-    api.delete_environment.assert_called_once_with(ENV_ID)
-
-
-def test_upgrade_says_how_many_sandboxes_moved_and_failed():
-    api = fake_api()
-    api.upgrade_environment.return_value = SimpleNamespace(upgraded=3, failed=1)
-    assert Boat(api).upgrade_environment(ENV_ID) == (3, 1)
-
-
-def test_an_agent_joins_the_environment_its_order_names():
-    api = stub_api()
-    Boat(api).start_agent(Order(prompt="Fix it", provider="claude", environment="tools"))
-    assert api.create.call_args.kwargs["create_sandbox_request"].environment == "tools"
-    assert api.update.call_args.args[1].labels["harbor/environment"] == "tools"
 
 
 # Live events: one webhook and the OTel export, pointed at Harbor's tunnel

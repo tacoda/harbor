@@ -134,14 +134,6 @@ def test_a_bad_snapshot_name_fails_before_any_agent():
     assert code == 2 and orders == [] and "lowercase letters" in out
 
 
-def test_environment_comes_from_the_flag_or_the_order_file(tmp_path):
-    _, orders, _ = run(["--provider", "pi", "--environment", "tools", "go"])
-    assert orders[0].environment == "tools"
-    (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nenvironment = "ci"\n')
-    _, orders, _ = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi"])
-    assert orders[0].environment == "ci"
-
-
 def test_each_order_gets_its_repos_setup_command(monkeypatch):
     from harbor.config import RepoCommands, Settings
     out, err = io.StringIO(), io.StringIO()

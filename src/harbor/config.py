@@ -16,7 +16,7 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "snapshot", "environment", "live_events", "repo"}
+        "snapshot", "live_events", "repo"}
 REPO_KEYS = {"setup", "serve", "port", "evidence"}
 
 
@@ -44,7 +44,6 @@ class Settings:
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
     snapshot: str | None = None  # new agents start from this saved snapshot
-    environment: str | None = None  # new agents' sandboxes join this Boat environment
     live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 
