@@ -1,6 +1,6 @@
 """Harbor: your agents, each with exactly one sandbox.
 
-One screen. The left lists every agent and live events; the right
+One screen. The left lists every agent; the right
 shows the highlighted agent's results, artifacts, logs, and console. The agent
 keys act on the highlighted agent; prompts and steers go in dialogs. `n` starts
 an agent, which creates its sandbox, and `x` deletes it. Each sandbox stops
@@ -11,9 +11,7 @@ you need it up.
 import shutil
 import subprocess
 import webbrowser
-from collections import deque
 from dataclasses import replace
-from datetime import UTC, datetime
 from functools import partial
 
 from textual import work
@@ -31,8 +29,6 @@ from harbor.core import Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.find import Navigate
-from harbor.hooks_view import HooksScreen
-from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
 from harbor.logs import LOGS, save_logs
@@ -95,7 +91,6 @@ class Harbor(App):
     """
     BINDINGS = [
         Binding("n", "new_agent", "New agent"),
-        Binding("W", "hooks", "Webhooks"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
         Binding("q", "quit", "Quit"),
@@ -110,8 +105,6 @@ class Harbor(App):
         # The form remembers your provider and model.
         self.last = Order(prompt="", provider="")
         self.repos: list[str] | None = []  # owner/name from gh; None when gh failed
-        self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
-        self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
         self.live: LiveFeed | None = None
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
         self.results: dict[tuple, tuple] = {}  # (agent id, prompts, running) -> its results
@@ -183,7 +176,7 @@ class Harbor(App):
         """New data everywhere: the list and the highlighted agent's details."""
         self.fleet = fleet
         dashboard = self.query_one(Dashboard)
-        dashboard.show(fleet, gauges=self.gauges)
+        dashboard.show(fleet)
         self.save_finished_turns(fleet)
         shown = self.details.target.box.id if self.details.target else None
         self.show_details(shown if self.find(shown) else dashboard.highlighted_box())
@@ -209,30 +202,16 @@ class Harbor(App):
     def on_dashboard_highlighted(self, message: Dashboard.Highlighted) -> None:
         self.show_details(message.box_id)
 
-    # Live events: pushed by Boat through the tunnel, when the config turns them on
+    # Live events: Boat's webhooks through the tunnel, so Home refreshes at once
 
     @work(thread=True, group="live")
     def start_live(self) -> None:
-        listener = Listener(lambda event: self.call_from_thread(self.add_event, event),
-                            lambda gauges: self.call_from_thread(self.set_gauges, gauges))
-        self.live = LiveFeed(self.boat, listener)
-        ok, note = self._call(self.live.start)
+        self.live = LiveFeed(self.boat, lambda event: self.call_from_thread(self.reload))
+        ok, _ = self._call(self.live.start)
         if not ok:
             self.live = None
             return
         self.call_from_thread(self.notify, "Live events on.")
-        if note:
-            self.call_from_thread(self.notify, note, severity="warning")
-
-    def add_event(self, event: LiveEvent) -> None:
-        self.events.appendleft((datetime.now(UTC), event))
-        self.query_one(Dashboard).show_events(list(self.events))
-        self.reload()  # a sandbox changed state
-
-    def set_gauges(self, gauges: list[Gauge]) -> None:
-        for gauge in gauges:
-            self.gauges.setdefault(gauge.sandbox_id, {})[gauge.name] = gauge.value
-        self._show_fleet(self.fleet)
 
     def on_dashboard_opened(self, message: Dashboard.Opened) -> None:
         self.open_agent(message.pick.box.id)
@@ -287,8 +266,7 @@ class Harbor(App):
         """What search offers: the highlighted agent's commands, the global commands,
         every agent, and a console for every agent whose sandbox is up."""
         found = self.agent_commands()
-        found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
-                  ("webhooks", "webhooks and the OTel export (W)", self.action_hooks)]
+        found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
@@ -337,9 +315,6 @@ class Harbor(App):
         if ok:
             self.call_from_thread(self.notify, done)
             self.call_from_thread(self.reload)
-
-    def action_hooks(self) -> None:
-        self.push_screen(HooksScreen())
 
     def action_new_agent(self) -> None:
         """A new agent, with its own new sandbox, built by the config's setup."""

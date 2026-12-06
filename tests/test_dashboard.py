@@ -46,25 +46,6 @@ def test_result_rows_are_newest_first():
     assert rows[0][0].plain == "12:01  second"
 
 
-def test_an_event_row_shows_time_kind_sandbox_and_reason():
-    from harbor.dashboard import event_row
-    from harbor.live import LiveEvent
-    event = LiveEvent("evt_1", "sandbox.degraded", "b1", "agent-fix", reason="disk 95% full")
-    assert event_row(NOW, event).plain == "12:00  ▲ degraded  agent-fix  disk 95% full"
-    assert event_row(NOW, LiveEvent("evt_2", "sandbox.ready", "b1")).plain == "12:00  ● ready  b1"
-
-
-def test_load_is_cpu_and_memory_as_percentages():
-    from harbor.dashboard import load_text
-    assert load_text({"boat.sandbox.cpu.utilization": 0.25,
-                      "boat.sandbox.memory.utilization": 0.4}) == "cpu 25%  mem 40%"
-    assert load_text({}) == ""
-
-
-def test_an_agent_row_ends_with_its_load_when_there_is_one():
-    assert agent_row(Pick(UP, agent(True)), NOW, "cpu 25%").plain.endswith("tacoda/harbor  cpu 25%")
-
-
 def test_a_row_fits_its_lines_to_the_panel():
     from harbor.dashboard import fit
     row = fit(agent_row(Pick(UP, agent(True)), NOW), width=14, lines=2)

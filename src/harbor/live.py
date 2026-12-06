@@ -1,9 +1,9 @@
-"""Live events: Boat's webhooks and OTel export, received on this machine.
+"""Live events: Boat's sandbox webhooks, received on this machine, so Home
+refreshes the moment a sandbox changes.
 
-Boat pushes both to a public HTTPS URL. Harbor listens on 127.0.0.1 and a
-tunnel makes that public, so everything that arrives is checked first: a webhook
-must carry Boat's signature, and OTel must carry this run's bearer token.
-Nothing that arrives is written to disk or run.
+Boat posts them to a public HTTPS URL. Harbor listens on 127.0.0.1 and a tunnel
+makes that public, so every webhook must carry Boat's signature. Nothing that
+arrives is written to disk or run.
 """
 
 import hashlib
@@ -16,13 +16,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from google.protobuf import json_format
-from google.protobuf.message import DecodeError
-from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
-from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
-    ExportMetricsServiceRequest,
-)
-
 MAX_BODY = 1024 * 1024
 MAX_AGE_SECONDS = 300  # older signed webhooks are refused (Boat's own sample uses 300)
 REMEMBERED = 1000  # event ids kept to drop repeats: delivery is at least once
@@ -30,7 +23,7 @@ REMEMBERED = 1000  # event ids kept to drop repeats: delivery is at least once
 
 @dataclass(frozen=True)
 class LiveEvent:
-    """A sandbox lifecycle event, from a webhook or an OTel log record."""
+    """A sandbox lifecycle event, from a webhook."""
 
     id: str
     type: str  # sandbox.ready, .hydrated, .error, .archived, .degraded, .recovered
@@ -39,15 +32,6 @@ class LiveEvent:
     state: str = ""
     previous: str = ""
     reason: str = ""
-
-
-@dataclass(frozen=True)
-class Gauge:
-    """The newest value of one metric, for one sandbox ("" for account-wide ones)."""
-
-    sandbox_id: str
-    name: str
-    value: float
 
 
 def signature_parts(headers) -> tuple[str, str, str] | None:
@@ -79,69 +63,13 @@ def webhook_event(body: bytes) -> LiveEvent:
                      data.get("reason", ""))
 
 
-def decode(body: bytes, content_type: str, message):
-    """OTLP/HTTP comes as protobuf or JSON; both fill the same message."""
-    if "json" in content_type:
-        return json_format.Parse(body, message, ignore_unknown_fields=True)
-    message.ParseFromString(body)
-    return message
-
-
-def strings(attributes) -> dict[str, str]:
-    return {a.key: a.value.string_value for a in attributes if a.value.HasField("string_value")}
-
-
-def points(request: ExportMetricsServiceRequest):
-    """(sandbox id, metric name, point) for every gauge point. Account metrics have no sandbox."""
-    for resource in request.resource_metrics:
-        owner = strings(resource.resource.attributes).get("boat.sandbox.id", "")
-        metrics = (m for scope in resource.scope_metrics for m in scope.metrics)
-        for metric in metrics:
-            account = metric.name.startswith("boat.account.")
-            for point in metric.gauge.data_points:
-                sandbox = strings(point.attributes).get("boat.sandbox.id", owner)
-                yield ("" if account else sandbox), metric.name, point
-
-
-def read_metrics(body: bytes, content_type: str) -> list[Gauge]:
-    """The newest point of every gauge, per sandbox."""
-    newest: dict[tuple[str, str], tuple[int, float]] = {}
-    for sandbox, name, point in points(decode(body, content_type, ExportMetricsServiceRequest())):
-        value = point.as_double if point.HasField("as_double") else point.as_int
-        if point.time_unix_nano >= newest.get((sandbox, name), (0, 0.0))[0]:
-            newest[(sandbox, name)] = (point.time_unix_nano, float(value))
-    return [Gauge(sandbox, name, value) for (sandbox, name), (_, value) in newest.items()]
-
-
-def log_event(record) -> LiveEvent:
-    a = strings(record.attributes)
-    return LiveEvent(a.get("boat.event.id", ""), a.get("event.name") or record.event_name,
-                     a.get("boat.sandbox.id", ""), a.get("boat.sandbox.name", ""),
-                     a.get("boat.sandbox.state", ""), a.get("boat.sandbox.previous_state", ""),
-                     a.get("boat.sandbox.reason", ""))
-
-
-def read_logs(body: bytes, content_type: str) -> list[LiveEvent]:
-    request = decode(body, content_type, ExportLogsServiceRequest())
-    return [log_event(record) for resource in request.resource_logs
-            for scope in resource.scope_logs for record in scope.log_records]
-
-
-@dataclass(frozen=True)
-class Listener:
-    """Where received data goes. Both are called on the receiver's thread."""
-
-    on_event: Callable[[LiveEvent], None]
-    on_gauges: Callable[[list[Gauge]], None]
-
-
 class Receiver:
-    """An HTTP server on 127.0.0.1 for /webhook, /v1/logs, and /v1/metrics."""
+    """An HTTP server on 127.0.0.1 for /webhook."""
 
-    def __init__(self, listener: Listener, token: str, secret: str | None = None,
+    def __init__(self, on_event: Callable[[LiveEvent], None], secret: str | None = None,
                  clock=time.time):
-        self.listener = listener
-        self.token, self.secret = token, secret  # secret arrives once the webhook exists
+        self.on_event = on_event  # called on the receiver's thread
+        self.secret = secret  # arrives once the webhook exists
         self.clock = clock
         self.seen: OrderedDict[str, None] = OrderedDict()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -161,34 +89,16 @@ class Receiver:
         self.seen[event.id] = None
         if len(self.seen) > REMEMBERED:
             self.seen.popitem(last=False)
-        self.listener.on_event(event)
+        self.on_event(event)
 
     def handle(self, path: str, headers, body: bytes) -> int:
         """Check, read, and pass on one request. Returns the HTTP status."""
-        routes = {"/webhook": self.webhook, "/v1/metrics": self.metrics, "/v1/logs": self.logs}
-        route = routes.get(path)
-        return route(headers, body) if route else 404
+        return self.webhook(headers, body) if path == "/webhook" else 404
 
     def webhook(self, headers, body: bytes) -> int:
         if not (self.secret and signed(headers, body, self.secret, self.clock())):
             return 401
         self.event(webhook_event(body))
-        return 200
-
-    def has_token(self, headers) -> bool:
-        return hmac.compare_digest(headers.get("Authorization") or "", f"Bearer {self.token}")
-
-    def metrics(self, headers, body: bytes) -> int:
-        if not self.has_token(headers):
-            return 401
-        self.listener.on_gauges(read_metrics(body, headers.get("Content-Type") or ""))
-        return 200
-
-    def logs(self, headers, body: bytes) -> int:
-        if not self.has_token(headers):
-            return 401
-        for event in read_logs(body, headers.get("Content-Type") or ""):
-            self.event(event)
         return 200
 
     def _handler(self):
@@ -214,7 +124,7 @@ class Receiver:
             def answer(self, body: bytes) -> int:
                 try:
                     return receiver.handle(self.path, self.headers, body)
-                except (ValueError, KeyError, DecodeError, json_format.ParseError):
+                except (ValueError, KeyError):
                     return 400
 
             def log_message(self, *args):  # keep the TUI's terminal clean

@@ -11,7 +11,6 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "boat-sdk>=1.15.0",
-    "opentelemetry-proto>=1.46.1",
     "pyte>=0.8.2",
     "textual>=8.2.8",
 ]

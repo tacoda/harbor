@@ -15,7 +15,7 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # setup = '''
 # npm install -g @codescene/codehealth-mcp
 # '''
-# live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
+# live_events = true            # refresh at once on Boat's webhooks (needs cloudflared)
 
 # Each repo's own commands, from its codebase (usually make targets or scripts):
 # [repo."tacoda/harbor"]

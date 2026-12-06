@@ -144,25 +144,6 @@ class Order:
         return f"{self.prompt}\n\n(The repository {self.repo} is cloned at {self.folder}.)"
 
 
-@dataclass(frozen=True)
-class Webhook:
-    """An account-wide endpoint Boat posts sandbox lifecycle events to."""
-
-    id: str
-    name: str
-    url: str
-    events: int  # how many event types it gets
-
-
-@dataclass(frozen=True)
-class OtelExport:
-    """The account's one OTel destination. Its headers never come back from Boat."""
-
-    endpoint: str
-    last_export: datetime | None = None
-    error: str = ""
-
-
 # The words Boat's CLI and dashboard show for its API states (docs.boat.dev/concepts).
 STATE_WORDS = {"provisioning": "starting", "provisioned": "starting", "archiving": "stopping",
                "archived": "stopped"}

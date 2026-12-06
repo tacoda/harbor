@@ -15,7 +15,6 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from harbor.core import Box
-from harbor.live import LiveEvent
 from harbor.view import Pick
 
 STOP_WARNING = timedelta(minutes=15)
@@ -52,35 +51,14 @@ def status(pick: Pick, now: datetime) -> Text:
     return Text.assemble(("✓ done", "bold green"), (when, "dim"))
 
 
-EVENT_LOOKS = {"ready": ("●", "green"), "hydrated": ("●", "green"), "recovered": ("●", "green"),
-               "archived": ("■", "dim"), "degraded": ("▲", "yellow"), "error": ("▲", "red")}
-EVENT_LIMIT = 200
-
-
-def event_row(at: datetime, event: LiveEvent) -> Text:
-    """`12:00  ▲ degraded  agent-fix  disk 95% full`"""
-    kind = event.type.removeprefix("sandbox.")
-    mark, color = EVENT_LOOKS.get(kind, ("?", "dim"))
-    reason = f"  {event.reason}" if event.reason else ""
-    return Text.assemble((f"{at:%H:%M}  ", "dim"), (f"{mark} {kind}", color),
-                         f"  {event.sandbox_name or event.sandbox_id}", (reason, "dim"))
-
-
-def load_text(values: dict[str, float]) -> str:
-    """`cpu 25%  mem 40%`, from a sandbox's newest gauges."""
-    parts = [(label, values.get(f"boat.sandbox.{name}.utilization"))
-             for label, name in (("cpu", "cpu"), ("mem", "memory"))]
-    return "  ".join(f"{label} {value:.0%}" for label, value in parts if value is not None)
-
-
-def agent_row(pick: Pick, now: datetime, load: str = "") -> Text:
-    """Two lines: `● working  codex`, then `Fix the flaky test  tacoda/harbor  cpu 25%`."""
+def agent_row(pick: Pick, now: datetime) -> Text:
+    """Two lines: `● working  codex`, then `Fix the flaky test  tacoda/harbor`."""
     agent, labels = pick.agent, pick.box.labels
     harness = (agent.harness if agent else None) or "-"
     task = (agent.preview if agent else "") or labels.get("harbor/task") or pick.box.name
     repo = labels.get("harbor/repo", "")
     return Text.assemble(status(pick, now), "  ", (harness, "bold"), "\n", task,
-                         (f"  {repo}" if repo else "", "dim"), (f"  {load}" if load else "", "cyan"))
+                         (f"  {repo}" if repo else "", "dim"))
 
 
 def fit(text: Text, width: int, lines: int = 1) -> Text:
@@ -132,30 +110,19 @@ class Dashboard(Vertical):
 
     def compose(self) -> ComposeResult:
         yield OptionList(id="agents")
-        yield OptionList(id="events")
 
     def on_mount(self) -> None:
         self.query_one("#agents").border_title = agents_title([])
-        events = self.query_one("#events")
-        events.border_title = "Live events · newest first"
-        events.display = False  # shows once the first event arrives
         self.query_one("#agents").row_lines = 2
 
-    def show_events(self, events: list[tuple[datetime, LiveEvent]]) -> None:
-        panel = self.query_one("#events", OptionList)
-        panel.display = bool(events)
-        fill(panel, [event_row(at, event) for at, event in events[:EVENT_LIMIT]], "")
-
-    def show(self, fleet: list[Pick], now: datetime | None = None,
-             gauges: dict[str, dict[str, float]] | None = None) -> None:
+    def show(self, fleet: list[Pick], now: datetime | None = None) -> None:
         now = now or datetime.now(UTC)
         panel = self.query_one("#agents", OptionList)
         keep = self.key_at(panel.highlighted)  # from the old fleet, so the cursor stays put
         self.fleet = fleet
         self.query_one("#agents", OptionList).border_title = agents_title(fleet)
         ids = [p.box.id for p in fleet]
-        gauges = gauges or {}
-        rows = [agent_row(p, now, load_text(gauges.get(p.box.id, {}))) for p in fleet]
+        rows = [agent_row(p, now) for p in fleet]
         fill(panel, rows, "No agents. Press n to start one.",
              ids.index(keep) if keep in ids else 0)
 

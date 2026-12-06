@@ -45,7 +45,7 @@ class Settings:
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
     env: tuple[str, ...] = ()  # local env var names, copied onto every sandbox (MCP credentials)
     setup: str = ""  # shell script that builds every new sandbox, before the repo clone
-    live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
+    live_events: bool = False  # refresh at once on Boat's webhooks, through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 
     def commands_for(self, repo: str) -> RepoCommands:

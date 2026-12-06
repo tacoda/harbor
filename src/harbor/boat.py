@@ -10,7 +10,6 @@ import shlex
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
 
 from boat_sdk import ApiClient, Configuration
 from boat_sdk.api.boat_api import BoatApi
@@ -24,7 +23,6 @@ from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
-from boat_sdk.models.telemetry_set_request import TelemetrySetRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
 from boat_sdk.models.webhook_create_request import WebhookCreateRequest
 from boat_sdk.models.webhook_event_type import WebhookEventType
@@ -36,11 +34,8 @@ from harbor.core import (
     GitIdentity,
     Line,
     Order,
-    OtelExport,
     Result,
     SshTarget,
-    Webhook,
-    error_text,
 )
 
 DEFAULT_URL = "https://boat.dev/api/v1"
@@ -55,7 +50,6 @@ POLL_SECONDS = 2
 LIVE = {"ready", "idle", "running"}
 HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
 LIVE_WEBHOOK = "harbor-live"  # the webhook Harbor registers for its tunnel
-TUNNEL_HOST = ".trycloudflare.com"
 
 
 @dataclass(frozen=True)
@@ -64,8 +58,6 @@ class LiveLink:
 
     webhook_id: str
     secret: str  # the webhook's signing secret; Boat shows it only once
-    otel: bool  # whether the OTel export now points at the tunnel
-    note: str = ""  # why OTel is off, when it is
 
 
 def one_line(command: str) -> str:
@@ -399,7 +391,7 @@ class Boat:
         self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
         return sandbox_id, agent_id
 
-    def connect_live(self, url: str, token: str) -> LiveLink:
+    def connect_live(self, url: str) -> LiveLink:
         """Register the tunnel. Replaces Harbor's own old webhook, never anyone else's."""
         for old in self.api.list_webhooks().webhooks:
             if old.name == LIVE_WEBHOOK:
@@ -407,60 +399,10 @@ class Boat:
         request = WebhookCreateRequest(name=LIVE_WEBHOOK, url=f"{url}/webhook",
                                        events=list(WebhookEventType))
         made = self.api.create_webhook(webhook_create_request=request)
-        otel, note = self._point_otel(url, token)
-        return LiveLink(made.webhook.id, made.secret, otel, note)
-
-    def _point_otel(self, url: str, token: str) -> tuple[bool, str]:
-        """Set the OTel export to the tunnel, unless someone else's export is there."""
-        try:
-            current = self.api.get_telemetry().telemetry
-            host = (urlsplit(current.endpoint).hostname or "") if current else ""
-            if current and not host.endswith(TUNNEL_HOST):
-                return False, f"OTel already goes to {host}; Harbor left it alone."
-            headers = {"Authorization": f"Bearer {token}"}
-            request = TelemetrySetRequest(endpoint=url, headers=headers)
-            self.api.set_telemetry(telemetry_set_request=request)
-            return True, ""
-        except Exception as error:  # noqa: BLE001 - webhooks still work without OTel
-            return False, f"OTel is off: {error_text(error)}"
-
-    def webhooks(self) -> list[Webhook]:
-        return [Webhook(w.id, w.name, w.url, len(w.events or ()))
-                for w in self.api.list_webhooks().webhooks]
-
-    def add_webhook(self, name: str, url: str) -> str:
-        """Register an endpoint for every event type. Returns its secret: Boat shows it once."""
-        request = WebhookCreateRequest(name=name, url=url, events=list(WebhookEventType))
-        return self.api.create_webhook(webhook_create_request=request).secret
-
-    def delete_webhook(self, webhook_id: str) -> None:
-        self.api.delete_webhook(webhook_id)
-
-    def rotate_webhook(self, webhook_id: str) -> str:
-        return self.api.rotate_webhook_signing_secret(webhook_id).secret
-
-    def telemetry(self) -> OtelExport | None:
-        current = self.api.get_telemetry().telemetry
-        if not current:
-            return None
-        error = current.last_error.message if current.last_error else ""
-        return OtelExport(current.endpoint, current.last_export_at, error or "")
-
-    def set_telemetry(self, endpoint: str, headers: dict[str, str]) -> str:
-        """Point the export somewhere. Boat sends a test export at once; returns how it went."""
-        request = TelemetrySetRequest(endpoint=endpoint, headers=headers or None)
-        test = self.api.set_telemetry(telemetry_set_request=request).test
-        if test.ok:
-            return "Test export went through."
-        return f"Test export failed: {test.status or ''} {test.message or ''}".strip()
-
-    def delete_telemetry(self) -> None:
-        self.api.delete_telemetry()
+        return LiveLink(made.webhook.id, made.secret)
 
     def disconnect_live(self, link: LiveLink) -> None:
         self.api.delete_webhook(link.webhook_id)
-        if link.otel:
-            self.api.delete_telemetry()
 
     def agent_of(self, box: Box) -> Agent | None:
         """The sandbox's agent: its live conversation when it's up, else what its labels say."""

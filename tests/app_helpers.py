@@ -12,9 +12,7 @@ from harbor.core import (
     Artifact,
     Box,
     Line,
-    OtelExport,
     Result,
-    Webhook,
 )
 
 BOX = "bx_23456789"
@@ -89,25 +87,6 @@ class FakeBoat:
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
 
-
-    def webhooks(self):
-        return [Webhook("wh_1", "ci", "https://ci.example.com/boat", 6),
-                Webhook("wh_2", "harbor-live", "https://x.trycloudflare.com/webhook", 6)]
-
-    def telemetry(self):
-        return OtelExport("https://otlp.example.com", None, "401 from collector")
-
-    def add_webhook(self, name, url):
-        self.calls.append(("add_webhook", name, url))
-        return "whsec_new"
-
-    def rotate_webhook(self, webhook_id):
-        self.calls.append(("rotate_webhook", webhook_id))
-        return "whsec_rotated"
-
-    def set_telemetry(self, endpoint, headers):
-        self.calls.append(("set_telemetry", endpoint, headers))
-        return "Test export went through."
 
     def serve(self, sandbox_id, folder, command, port):
         self.calls.append(("serve", sandbox_id, folder, command, port))

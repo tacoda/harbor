@@ -4,34 +4,32 @@ Started when the config says `live_events = true`, stopped when Harbor quits.
 A failed start leaves nothing running and nothing registered.
 """
 
-import secrets
+from collections.abc import Callable
 
 from harbor.boat import Boat, LiveLink
-from harbor.live import Listener, Receiver
+from harbor.live import LiveEvent, Receiver
 from harbor.tunnel import Tunnel
 
 
 class LiveFeed:
-    def __init__(self, boat: Boat, listener: Listener, tunnel=Tunnel):
-        self.boat, self.listener, self.make_tunnel = boat, listener, tunnel
+    def __init__(self, boat: Boat, on_event: Callable[[LiveEvent], None], tunnel=Tunnel):
+        self.boat, self.on_event, self.make_tunnel = boat, on_event, tunnel
         self.receiver: Receiver | None = None
         self.tunnel = None
         self.link: LiveLink | None = None
 
-    def start(self) -> str:
-        """Open the tunnel and register it. Returns a note when OTel stays off."""
-        token = secrets.token_urlsafe(32)  # OTel must send this; it lives only in memory
-        self.receiver = Receiver(self.listener, token)
+    def start(self) -> None:
+        """Open the tunnel and register it."""
+        self.receiver = Receiver(self.on_event)
         self.receiver.start()
         try:
             self.tunnel = self.make_tunnel(self.receiver.port)
             url = self.tunnel.start()
-            self.link = self.boat.connect_live(url, token)
+            self.link = self.boat.connect_live(url)
         except Exception:
             self.stop()
             raise
         self.receiver.secret = self.link.secret
-        return self.link.note
 
     def stop(self) -> None:
         """Unregister, close the tunnel, stop listening. Each step runs even if one fails."""

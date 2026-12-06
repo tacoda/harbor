@@ -19,7 +19,7 @@ from harbor.artifacts_pane import ArtifactsPane
 from harbor.boat import Boat
 from harbor.console import Console
 from harbor.core import Line, error_text, state_word
-from harbor.dashboard import fill, load_text, result_rows, status
+from harbor.dashboard import fill, result_rows, status
 from harbor.dialogs import ResultScreen
 from harbor.view import Pick, render_line
 
@@ -27,14 +27,13 @@ SHELL_HINT = "Press c for a console on this agent's sandbox. ctrl+] leaves it; i
 NO_AGENT = "Start an agent with n, or select one in Agents."
 
 
-def info(pick: Pick, load: str = "") -> Text:
+def info(pick: Pick) -> Text:
     box, agent = pick.box, pick.agent
     model = f"  model {agent.model}" if agent and agent.model else ""
     repo = box.labels.get("harbor/repo", "")
     return Text.assemble(status(pick, datetime.now(UTC)), "  ",
                          ((agent.harness if agent else "") or "", "bold"),
-                         (f"{model}  {repo}  sandbox {box.name} ({state_word(box.state)})", "dim"),
-                         (f"  {load}" if load else "", "cyan"))
+                         (f"{model}  {repo}  sandbox {box.name} ({state_word(box.state)})", "dim"))
 
 
 def task_of(pick: Pick) -> str:
@@ -145,8 +144,7 @@ class AgentDetails(Vertical):
     def update(self, pick: Pick) -> None:
         """Fresh data for the agent already shown."""
         self.target = pick
-        load = load_text(getattr(self.app, "gauges", {}).get(pick.box.id, {}))
-        self.query_one("#agent-info", Static).update(info(pick, load))
+        self.query_one("#agent-info", Static).update(info(pick))
         rows = result_rows(pick)
         self.replies = [text for _, text in rows]
         panel = self.query_one("#result-list", OptionList)

@@ -1,32 +1,38 @@
-"""Live events on Home."""
+"""Live events on Home: a webhook refreshes it at once, instead of on the next poll."""
 
-from app_helpers import BOX, into_agent, rows, run
+import asyncio
+import threading
 
+from app_helpers import FakeBoat, run
 
-async def test_live_events_show_on_home_and_load_shows_on_the_agent_line():
-    from harbor.live import Gauge, LiveEvent
-
-    def feed(app):
-        app.add_event(LiveEvent("evt_1", "sandbox.degraded", BOX, "agent-fix-tests",
-                                reason="disk 95% full"))
-        app.set_gauges([Gauge(BOX, "boat.sandbox.cpu.utilization", 0.5)])
-    def look(app):
-        app.seen = rows(app, "#events"), rows(app, "#agents")[0]
-    _, (events, first) = await run([feed, look], inspect=lambda app: app.seen)
-    assert events[0].endswith("▲ degraded  agent-fix-tests  disk 95% full")
-    assert "cpu 50%" in first or first.endswith("…")  # the left column may cut it short
+from harbor.config import Settings
 
 
-async def test_an_open_agents_view_shows_its_sandbox_load():
-    from harbor.live import Gauge
+async def test_a_live_event_refreshes_home_at_once(monkeypatch):
+    feeds = []
 
-    def feed(app):
-        app.set_gauges([Gauge(BOX, "boat.sandbox.memory.utilization", 0.4)])
-    _, line = await run([into_agent, feed],
-                        inspect=lambda app: str(app.query_one("#agent-info").render()))
-    assert line.endswith("mem 40%")
+    class FakeFeed:
+        def __init__(self, boat, on_event):
+            self.on_event = on_event
+            feeds.append(self)
 
+        def start(self):
+            pass
 
-async def test_without_live_events_home_has_no_events_panel():
-    _, shown = await run([], inspect=lambda app: app.query_one("#events").display)
-    assert shown is False
+        def stop(self):
+            pass
+
+    monkeypatch.setattr("harbor.app.LiveFeed", FakeFeed)
+    boat, loads = FakeBoat(), []
+    boxes = boat.boxes
+    boat.boxes = lambda: loads.append(1) or boxes()
+
+    async def event(app, pilot):  # the receiver calls back on its own thread
+        app.before = len(loads)
+        thread = threading.Thread(target=feeds[0].on_event, args=(None,))
+        thread.start()
+        await asyncio.to_thread(thread.join)  # keep the UI loop free for call_from_thread
+    _, (before, after) = await run(
+        [event], inspect=lambda app: (app.before, len(loads)), boat=boat,
+        settings=Settings(auto_stop_minutes=30, live_events=True))
+    assert after == before + 1
