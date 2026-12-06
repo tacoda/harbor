@@ -57,13 +57,18 @@ footer a{border:0}
 <pre>uv tool install harbor-tui
 export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
 harbor</pre>
-<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. Harbor reads the key only from <code>BOAT_API_KEY</code>, so put the export in your shell profile. The config file at <code>~/.config/harbor/config.toml</code> is optional and never holds a secret.</p>
+<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. Harbor reads the key only from the environment (<code>BOAT_API_KEY</code>, or the variable <code>token_env</code> names), so put the export in your shell profile. The config file at <code>~/.config/harbor/config.toml</code> is optional and never holds a secret.</p>
 
 <h2>One agent, one sandbox</h2>
 <figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
 <p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it's stopped. When you prompt the agent, open a console, or look at its artifacts, Harbor resumes that sandbox first. Results and the transcript read fine without it.</p>
 <p>Deleting a sandbox asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then delete it. Harbor saves the agent's logs to <code>~/.local/state/harbor/logs/</code> before the sandbox goes.</p>
-<p>Every new agent starts from your <code>base</code> snapshot. Install your tools, MCP servers, and plugins on one sandbox, press <code>b</code>, and that sandbox replaces the old <code>base</code>, so you always keep exactly one.</p>
+<p>Every new agent gets a fresh sandbox, and the <code>setup</code> script in your config builds it from nothing, so put your tools, MCP servers, and plugins there. <code>env</code> names the variables Harbor copies from your shell onto the sandbox, like an MCP server's token, so their values never sit in the config file.</p>
+<pre>env = ["CS_ACCESS_TOKEN"]
+setup = '''
+npm install -g @codescene/codehealth-mcp
+'''</pre>
+<p>Setup runs on every start, because nothing is cached between sandboxes. If the script fails, or a variable in <code>env</code> is unset, the agent doesn't start and Harbor tells you why.</p>
 
 <h2>Keys that show up when they apply</h2>
 <p>Agents run in the background. The right side follows the cursor, and the footer shows only the keys that fit what the highlighted agent is doing right now.</p>
@@ -73,7 +78,6 @@ harbor</pre>
 <li><b>c</b>  a real ssh console on its sandbox, inside Harbor</li>
 <li><b>1-4</b>  results, transcript, artifacts (diffs, files, images), console</li>
 <li><b>u</b>  serve its repo for UAT on a token-gated URL</li>
-<li><b>b</b>  save its sandbox as the new <code>base</code></li>
 <li><b>C</b>  copy the reply, artifact, or URL you're looking at</li>
 <li><b>x</b>  delete its sandbox</li>
 <li><b>/</b>  the command palette: agents, consoles, and every command above</li>
