@@ -1,8 +1,7 @@
 # Copy to ~/.config/harbor/config.toml (or point HARBOR_CONFIG at it).
-# Keep it private (chmod 600): api_key is your Boat API key.
+# This file never holds a secret: token_env names the env var that does.
 
-api_key = "..."                 # https://boat.dev/dashboard?tab=api-keys
-# token_env = "BOAT_API_KEY"    # an env var that, when set, wins over api_key
+token_env = "BOAT_API_KEY"      # default
 # base_url = "https://boat.dev/api/v1"
 
 git = "~/.gitconfig-tacoda"     # user.name/email for commits on the box; its -i key is the ssh key

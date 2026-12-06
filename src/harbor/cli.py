@@ -3,7 +3,6 @@ list them, prompt, steer, interrupt, read their results, delete them, and save a
 
 import argparse
 import asyncio
-import getpass
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +11,7 @@ from typing import TextIO
 
 from harbor.boat import Boat
 from harbor.commands import dispatch
-from harbor.config import CONFIG_PATH, Settings, init, load
+from harbor.config import Settings, load
 from harbor.core import Order, error_text
 from harbor.orders import from_args
 
@@ -29,9 +28,8 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
         prog="harbor", description="One-key terminal UI for Boat sandboxes and their agents.",
         epilog="Config: ~/.config/harbor/config.toml (optional). "
-               "The Boat API key comes from its api_key, or BOAT_API_KEY.")
+               "The Boat API key comes from BOAT_API_KEY.")
     sub = root.add_subparsers(dest="command")
-    sub.add_parser("init", help=f"write {CONFIG_PATH} with your Boat API key")
     a = sub.add_parser("agent", help="start agents, each with its own sandbox, without the TUI",
                        epilog=EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("prompt", nargs="?", help='the task, or "-" to read it from stdin')
@@ -114,24 +112,8 @@ def start_agents(args, connect, io: Streams | None = None, settings: Settings | 
     return 0 if all(ok for ok, _ in results) else 1
 
 
-def write_config(path=CONFIG_PATH, ask=getpass.getpass, err: TextIO = sys.stderr) -> int:
-    """Ask for the Boat API key without echoing it, then write a private config."""
-    if path.exists():
-        print(f"harbor: {path} already exists; edit it instead", file=err)
-        return 1
-    key = ask("Boat API key (https://boat.dev/dashboard?tab=api-keys): ").strip()
-    if not key:
-        print("harbor: no key given; nothing written", file=err)
-        return 1
-    init(path, key)
-    print(f"Wrote {path} (only you can read it).", file=err)
-    return 0
-
-
 def main(argv: list[str] | None = None) -> None:
     args = parser().parse_args(argv)
-    if args.command == "init":
-        sys.exit(write_config())
     try:
         settings = load()
     except (ValueError, OSError) as error:

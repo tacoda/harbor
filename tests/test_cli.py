@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harbor.cli import Streams, parser, start_agents, write_config
+from harbor.cli import Streams, parser, start_agents
 from harbor.core import Order
 
 
@@ -151,17 +151,3 @@ def test_each_order_gets_its_repos_setup_command(monkeypatch):
 def test_agents_start_from_the_latest_base_unless_told_otherwise():
     _, orders, _ = run(["--provider", "pi", "go"])
     assert orders[0].snapshot == "base"
-
-
-def test_init_asks_for_the_key_and_writes_the_config(tmp_path):
-    path, err = tmp_path / "config.toml", io.StringIO()
-    assert write_config(path, ask=lambda _: " k ", err=err) == 0
-    assert path.read_text() == 'api_key = "k"\n'
-    assert write_config(path, ask=lambda _: "other", err=err) == 1
-    assert "already exists" in err.getvalue()
-
-
-def test_init_writes_nothing_without_a_key(tmp_path):
-    path = tmp_path / "config.toml"
-    assert write_config(path, ask=lambda _: "", err=io.StringIO()) == 1
-    assert not path.exists()
