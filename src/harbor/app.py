@@ -27,7 +27,7 @@ from harbor.agent_view import AgentDetails
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
-from harbor.core import Box, Order, error_text, snapshot_name_problem
+from harbor.core import Box, Order, error_text
 from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.find import Navigate
@@ -36,7 +36,6 @@ from harbor.live import Gauge, Listener, LiveEvent
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
 from harbor.logs import LOGS, save_logs
-from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
 # The highlighted agent's keys. Those that fit only one state hide in the other.
@@ -45,7 +44,6 @@ AGENT_KEYS = [Binding("p", "prompt", "Prompt"), Binding("t", "steer", "Steer"),
               Binding("c", "shell", "Console"), Binding("w", "tab('transcript')", "Transcript"),
               Binding("v", "tab('artifacts')", "Artifacts"),
               Binding("o", "desktop", "Desktop"),
-              Binding("b", "snapshot", "Save snapshot"),  # Boat: a saved snapshot
               Binding("u", "uat", "UAT"),
               Binding("x", "close_agent", "Delete"),
               Binding("1", "tab('results')", "Results", show=False),
@@ -97,7 +95,6 @@ class Harbor(App):
     """
     BINDINGS = [
         Binding("n", "new_agent", "New agent"),
-        Binding("S", "snapshots", "Saved snapshots"),
         Binding("W", "hooks", "Webhooks"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
@@ -110,10 +107,9 @@ class Harbor(App):
         self.boat = boat
         self.settings = settings
         self.poll_seconds = poll_seconds
-        # The form remembers your provider, model, and snapshot.
+        # The form remembers your provider and model.
         self.last = Order(prompt="", provider="")
         self.repos: list[str] | None = []  # owner/name from gh; None when gh failed
-        self.snapshots: list[str] = []  # names of ready snapshots
         self.events: deque[tuple[datetime, LiveEvent]] = deque(maxlen=200)  # newest first
         self.gauges: dict[str, dict[str, float]] = {}  # sandbox id -> metric -> newest value
         self.live: LiveFeed | None = None
@@ -135,7 +131,6 @@ class Harbor(App):
         self.theme = "gruvbox"
         self.reload()
         self.load_repos()
-        self.load_snapshots()
         if self.settings.live_events:
             self.start_live()
         self.set_interval(self.poll_seconds, self.reload)
@@ -154,11 +149,6 @@ class Harbor(App):
         except Exception as error:  # noqa: BLE001 - every API failure goes to the user
             self.call_from_thread(self.notify, error_text(error), title="Harbor", severity="error")
             return False, None
-
-    @work(thread=True, group="snapshots-list")
-    def load_snapshots(self) -> None:
-        ok, found = self._call(self.boat.snapshots)
-        self.snapshots = [s.name for s in found if s.status == "ready"] if ok else []
 
     @work(thread=True, group="repos")
     def load_repos(self) -> None:
@@ -298,8 +288,6 @@ class Harbor(App):
         every agent, and a console for every agent whose sandbox is up."""
         found = self.agent_commands()
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent),
-                  ("saved snapshots", "list, delete, and start agents from saved snapshots (S)",
-                   self.action_snapshots),
                   ("webhooks", "webhooks and the OTel export (W)", self.action_hooks)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
@@ -353,21 +341,20 @@ class Harbor(App):
     def action_hooks(self) -> None:
         self.push_screen(HooksScreen())
 
-    def action_snapshots(self) -> None:
-        self.push_screen(SnapshotsScreen({p.box.id: p.box.name for p in self.fleet}))
-
     def action_new_agent(self) -> None:
-        """A new agent, with its own new sandbox, starting from the latest base."""
+        """A new agent, with its own new sandbox, built by the config's setup."""
         def start(order: Order | None) -> None:
             if order:
-                order = replace(order, setup=self.settings.commands_for(order.repo).setup,
-                                snapshot=self.settings.base_for(self.snapshots))
+                order = replace(order, setup=self.settings.commands_for(order.repo).setup)
                 self.last = replace(self.last, provider=order.provider, model=order.model)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
-                self._act("Agent started", self.boat.start_agent, order,
-                          self.settings.auto_stop_seconds)
+                self._act("Agent started", self._start_agent, order)
         form = AgentForm("New agent", self.last, Choices(self.boat.providers, self.repos))
         self.push_screen(form, start)
+
+    def _start_agent(self, order: Order) -> tuple[str, str]:
+        s = self.settings
+        return self.boat.start_agent(order, s.auto_stop_seconds, s.env_values(), s.setup)
 
     def action_stop_agent(self) -> None:
         if p := self._agent():
@@ -431,37 +418,6 @@ class Harbor(App):
         key = self.settings.key
         target = self.boat.ssh(pick.box.id, public_key(key))
         return ssh_command(target, key, pinned=pin(target))
-
-    def action_snapshot(self) -> None:
-        """Save the agent's sandbox as the new base, which every new agent starts from."""
-        if not (pick := self._pick()):
-            return
-        name = self.settings.snapshot
-        question = (f"Save {pick.box.name} as the new {name}? It keeps everything on its disk: "
-                    f"tools, MCP servers, plugins, cloned repos. The old {name} is replaced once "
-                    "the new one is ready, and new agents start from it.")
-        self.push_screen(Confirm(question, f"Save as {name}"),
-                         lambda yes: yes and self._save_snapshot(pick, name))
-
-    def _save_snapshot(self, pick: Pick, name: str) -> None:
-        if problem := snapshot_name_problem(name):
-            self.notify(problem, severity="error")
-            return
-        self.notify(f"Saving {name}. This can take minutes; Harbor says when it's done.")
-        self._wait_for_snapshot(pick.box.id, name)
-
-    @work(thread=True, group="snapshots")
-    def _wait_for_snapshot(self, sandbox_id: str, name: str) -> None:
-        ok, _ = self._call(self.boat.save_snapshot, sandbox_id, name)
-        ok, snapshot = self._call(self.boat.wait_snapshot, name) if ok else (False, None)
-        if not ok:
-            return
-        if snapshot.status == "ready":
-            self.call_from_thread(self.notify, f"Saved snapshot {name} is ready.")
-            self.call_from_thread(self.load_snapshots)
-        else:
-            self.call_from_thread(self.notify, f"Saved snapshot {name} failed: {snapshot.error}",
-                                  severity="error")
 
     @work(thread=True)
     def action_desktop(self) -> None:

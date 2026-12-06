@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from harbor.cli import Streams, parser
 from harbor.commands import dispatch
 from harbor.config import Settings
-from harbor.core import Agent, Box, Result, Snapshot
+from harbor.core import Agent, Box, Result
 
 T = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
 WORKING = Box("bx_1", "agent-fix-the-flaky-test", "running", live=True,
@@ -36,9 +36,6 @@ class FakeBoat:
 
     def commands(self, box_id):
         return ""
-
-    def wait_snapshot(self, name):
-        return Snapshot(name, "ready", "bx_3")
 
     def __getattr__(self, name):
         def record(*args):
@@ -109,9 +106,3 @@ def test_delete_asks_first_saves_the_logs_and_then_deletes(tmp_path, monkeypatch
     assert (tmp_path / "agent-write-the-adr" / "agent.log").exists()
     code, boat, _, _ = run(["delete", "agent-write", "--yes"])
     assert code == 0 and boat.calls == [("delete", "bx_3")]
-
-
-def test_snapshot_saves_the_agents_sandbox_as_the_new_base_and_waits():
-    code, boat, out, _ = run(["snapshot", "agent-write"])
-    assert code == 0 and boat.calls == [("save_snapshot", "bx_3", "base")]
-    assert "base is ready" in out

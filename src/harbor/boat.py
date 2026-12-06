@@ -22,8 +22,6 @@ from boat_sdk.models.host_port_request import HostPortRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
-from boat_sdk.models.saved_snapshot import SavedSnapshot
-from boat_sdk.models.saved_snapshot_save_request import SavedSnapshotSaveRequest
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.telemetry_set_request import TelemetrySetRequest
@@ -40,7 +38,6 @@ from harbor.core import (
     Order,
     OtelExport,
     Result,
-    Snapshot,
     SshTarget,
     Webhook,
     error_text,
@@ -54,8 +51,6 @@ RESULT_WIDTH = 300  # characters per output line
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
-SNAPSHOT_POLL_SECONDS = 10
-SNAPSHOT_TIMEOUT_SECONDS = 1200  # a running sandbox takes a fresh capture first
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
 HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
@@ -128,8 +123,7 @@ AGENT_LABEL = "harbor/agent"  # the agent's conversation id, once it has started
 def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
     """What a sandbox remembers about its agent, so a stopped one still shows its task."""
     labels = {"harbor/harness": order.provider, "harbor/model": order.model,
-              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200],
-              "harbor/snapshot": order.snapshot}
+              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200]}
     if agent_id:
         labels[AGENT_LABEL] = agent_id
     return {key: value for key, value in labels.items() if value}
@@ -156,10 +150,6 @@ def to_box(s: Sandbox) -> Box:
     return Box(id=s.id, name=s.name, state=s.state, live=s.state in LIVE, details=details,
                issue=issue(s), cost=s.cost.dollars if s.cost else None, stops_at=s.archive_after,
                labels=dict(s.labels or {}))
-
-
-def to_snapshot(s: SavedSnapshot) -> Snapshot:
-    return Snapshot(s.name, s.status, s.source_sandbox_id or "", s.size_bytes, s.error, s.created_at)
 
 
 def to_agent(c: Conversation) -> Agent:
@@ -387,50 +377,27 @@ class Boat:
             provider=order.provider, model=order.model or None, prompt=order.task(), new=True)
         return self.api.prompt(sandbox_id, request).prompt_run.conversation_id
 
-    def start_agent(self, order: Order, auto_stop_seconds: int | None = None) -> tuple[str, str]:
+    def start_agent(self, order: Order, auto_stop_seconds: int | None = None,
+                    env: dict[str, str] | None = None, setup: str = "") -> tuple[str, str]:
         """A new agent with its own new sandbox: this task, repo, provider, and model.
 
-        Creates the sandbox (with the auto-stop timer, which Boat resets while the agent
-        works), sets the git identity, clones the repo, starts the agent, and records the
-        agent's details in the sandbox's labels. Returns the sandbox id and the agent id.
+        Creates the sandbox from nothing (with `env` and the auto-stop timer, which Boat
+        resets while the agent works), runs `setup`, sets the git identity, clones the repo,
+        starts the agent, and records the agent's details in the sandbox's labels. Returns
+        the sandbox id and the agent id.
         """
         request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
-                                       ttl_seconds=auto_stop_seconds,
-                                       var_from=order.snapshot or None)
+                                       ttl_seconds=auto_stop_seconds, env=env or None)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         self._wait_live(sandbox_id)
+        if setup:
+            self._run_setup(sandbox_id, setup)  # its own command, so its own 600 s ceiling
         if script := order.prepare_command(self.identity):
             self._run_setup(sandbox_id, script)
         agent_id = self.new_agent(sandbox_id, order)
         labels = agent_labels(order, agent_id)
         self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
         return sandbox_id, agent_id
-
-    # Snapshots
-
-    def snapshots(self) -> list[Snapshot]:
-        return [to_snapshot(s) for s in self.api.list_saved_snapshots().snapshots]
-
-    def snapshot(self, name: str) -> Snapshot:
-        return to_snapshot(self.api.get_saved_snapshot(name))
-
-    def save_snapshot(self, sandbox_id: str, name: str) -> None:
-        """Freeze the sandbox under this name. Boat answers at once and finishes later."""
-        request = SavedSnapshotSaveRequest(sandbox_id=sandbox_id, name=name)
-        self.api.save_saved_snapshot(saved_snapshot_save_request=request)
-
-    def wait_snapshot(self, name: str, poll: float = SNAPSHOT_POLL_SECONDS,
-                      timeout: float = SNAPSHOT_TIMEOUT_SECONDS) -> Snapshot:
-        """Check a save until Boat says ready or failed."""
-        deadline = time.monotonic() + timeout
-        while (snapshot := self.snapshot(name)).status == "saving":
-            if time.monotonic() >= deadline:
-                raise TimeoutError(f"Snapshot {name} still saving after {timeout:.0f}s")
-            time.sleep(poll)
-        return snapshot
-
-    def delete_snapshot(self, name: str) -> None:
-        self.api.delete_saved_snapshot(name)
 
     def connect_live(self, url: str, token: str) -> LiveLink:
         """Register the tunnel. Replaces Harbor's own old webhook, never anyone else's."""

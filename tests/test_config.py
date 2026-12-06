@@ -26,6 +26,17 @@ def test_a_missing_token_names_the_env_var(monkeypatch):
         Settings(token_env="MY_BOAT").connect()
 
 
+def test_env_names_are_read_from_the_environment(tmp_path, monkeypatch):
+    path = tmp_path / "config.toml"
+    path.write_text('env = ["CS_ACCESS_TOKEN"]\nsetup = "make tools"\n')
+    monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
+    settings = load(path)
+    assert settings.env_values() == {"CS_ACCESS_TOKEN": "t"} and settings.setup == "make tools"
+    monkeypatch.delenv("CS_ACCESS_TOKEN")
+    with pytest.raises(ValueError, match="CS_ACCESS_TOKEN"):
+        settings.env_values()
+
+
 def test_unknown_keys_are_rejected(tmp_path):
     path = tmp_path / "config.toml"
     path.write_text('[workspaces.x]\naccount = "y"\n')

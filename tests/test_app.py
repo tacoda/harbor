@@ -43,15 +43,15 @@ async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
     boat, _ = await run(["n", choose("provider", "codex"), tuple("tacoda/harbor"), "tab", "tab",
                          tuple("gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
-                                                 repo="tacoda/harbor", snapshot="base"), 1800)]
+                                                 repo="tacoda/harbor"), 1800, {}, "")]
 
 
-async def test_new_agents_always_start_from_the_latest_base_when_there_is_one():
+async def test_a_new_agent_gets_the_configs_setup_and_env(monkeypatch):
+    monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
+    settings = Settings(auto_stop_minutes=30, setup="make tools", env=("CS_ACCESS_TOKEN",))
     steps = ["n", choose("provider", "pi"), "tab", "tab", "tab", tuple("go"), "enter"]
-    boat, form_fields = await run(steps, inspect=lambda app: app.snapshots)
-    no_base, _ = await run(steps, settings=Settings(auto_stop_minutes=30, snapshot="fresh"))
-    assert acted(boat)[0][1].snapshot == "base" and form_fields == ["base", "tools"]
-    assert acted(no_base)[0][1].snapshot == ""  # nothing saved under that name yet: start empty
+    boat, _ = await run(steps, settings=settings)
+    assert acted(boat)[0][2:] == (1800, {"CS_ACCESS_TOKEN": "t"}, "make tools")
 
 
 async def test_a_new_agent_gets_its_repos_setup_command_from_the_config():

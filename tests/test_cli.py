@@ -1,5 +1,4 @@
 import io
-from types import SimpleNamespace
 
 import pytest
 
@@ -16,11 +15,9 @@ class FakeBoat:
         if order.provider not in ("claude", "codex", "pi"):
             raise ValueError(f"unknown provider {order.provider}")
 
-    def snapshots(self):
-        return [SimpleNamespace(name="base", status="ready")]
-
-    def start_agent(self, order: Order, auto_stop=None):
+    def start_agent(self, order: Order, auto_stop_seconds=None, env=None, setup=""):
         self.orders.append(order)
+        self.started = auto_stop_seconds, env, setup
         if order.prompt == self.fail_on:
             raise RuntimeError("Setup failed: auth")
         return "bx_23456789", "c1"
@@ -39,7 +36,7 @@ def test_flags_make_one_order():
                              "--model", "gpt-5", "fix it"])
     assert code == 0 and "ok    bx_23456789" in out
     assert orders == [Order(prompt="fix it", provider="codex", model="gpt-5",
-                            repo="tacoda/harbor", snapshot="base")]
+                            repo="tacoda/harbor")]
 
 
 def test_prompt_from_stdin_and_from_a_file(tmp_path):
@@ -124,20 +121,6 @@ def test_quitting_does_not_wait_for_a_stuck_thread():
     assert codes == [0] and time.monotonic() - started < 5
 
 
-def test_snapshot_comes_from_the_flag_or_the_order_file(tmp_path):
-    _, orders, _ = run(["--provider", "pi", "--snapshot", "base", "go"])
-    assert orders[0].snapshot == "base"
-    (tmp_path / "o.toml").write_text('[[order]]\nprompt = "a"\nsnapshot = "tools"\n')
-    _, orders, _ = run(["--orders", str(tmp_path / "o.toml"), "--provider", "pi",
-                        "--snapshot", "base"])
-    assert orders[0].snapshot == "tools"
-
-
-def test_a_bad_snapshot_name_fails_before_any_agent():
-    code, orders, out = run(["--provider", "pi", "--snapshot", "My Base", "go"])
-    assert code == 2 and orders == [] and "lowercase letters" in out
-
-
 def test_each_order_gets_its_repos_setup_command(monkeypatch):
     from harbor.config import RepoCommands, Settings
     out, err = io.StringIO(), io.StringIO()
@@ -148,6 +131,21 @@ def test_each_order_gets_its_repos_setup_command(monkeypatch):
     assert boat.orders[0].setup == "make setup"
 
 
-def test_agents_start_from_the_latest_base_unless_told_otherwise():
-    _, orders, _ = run(["--provider", "pi", "go"])
-    assert orders[0].snapshot == "base"
+def test_every_agent_gets_the_configs_setup_and_env(monkeypatch):
+    from harbor.config import Settings
+    monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
+    boat, err = FakeBoat(), io.StringIO()
+    args = parser().parse_args(["agent", "--provider", "pi", "go"])
+    settings = Settings(setup="make tools", env=("CS_ACCESS_TOKEN",))
+    start_agents(args, lambda: boat, Streams(err=err, stdin=io.StringIO()), settings)
+    assert boat.started == (1800, {"CS_ACCESS_TOKEN": "t"}, "make tools")
+
+
+def test_a_missing_env_var_fails_before_any_agent(monkeypatch):
+    from harbor.config import Settings
+    monkeypatch.delenv("CS_ACCESS_TOKEN", raising=False)
+    boat, err = FakeBoat(), io.StringIO()
+    args = parser().parse_args(["agent", "--provider", "pi", "go"])
+    code = start_agents(args, lambda: boat, Streams(err=err, stdin=io.StringIO()),
+                        Settings(env=("CS_ACCESS_TOKEN",)))
+    assert code == 2 and boat.orders == [] and "CS_ACCESS_TOKEN" in err.getvalue()

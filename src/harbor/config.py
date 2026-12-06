@@ -2,7 +2,8 @@
 
 The file never holds a secret: `token_env` names the env var with the Boat API
 key. `git` names a gitconfig profile file: its user.name and user.email go onto
-every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox.
+every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox. `setup`
+builds every new sandbox from nothing, and `env` names local env vars to copy onto it.
 """
 
 import os
@@ -16,7 +17,7 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "snapshot", "live_events", "repo"}
+        "env", "setup", "live_events", "repo"}
 REPO_KEYS = {"setup", "serve", "port"}
 
 
@@ -42,11 +43,8 @@ class Settings:
     gh_user: str | None = None  # gh account to list repos as; the active one when unset
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
-    snapshot: str = "base"  # new agents start from the latest saved snapshot of this name
-
-    def base_for(self, ready: list[str]) -> str:
-        """The snapshot a new agent starts from: the base when one is ready, else none."""
-        return self.snapshot if self.snapshot in ready else ""
+    env: tuple[str, ...] = ()  # local env var names, copied onto every sandbox (MCP credentials)
+    setup: str = ""  # shell script that builds every new sandbox, before the repo clone
     live_events: bool = False  # receive Boat's webhooks and OTel through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 
@@ -67,6 +65,13 @@ class Settings:
     def repos(self) -> list[str]:
         return list_repos(self.repo_owners, self.gh_user)
 
+    def env_values(self) -> dict[str, str]:
+        """The `env` vars, read from your environment now. A missing one is an error."""
+        missing = [name for name in self.env if not os.environ.get(name)]
+        if missing:
+            raise ValueError(f"Set {', '.join(missing)}: env in {CONFIG_PATH} names them")
+        return {name: os.environ[name] for name in self.env}
+
     def connect(self) -> Boat:
         """Build the Boat client. No network call happens here."""
         token = os.environ.get(self.token_env)
@@ -84,6 +89,7 @@ def load(path: Path = CONFIG_PATH) -> Settings:
     if unknown:
         raise ValueError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
     return Settings(**{**raw, "repo_owners": tuple(raw.get("repo_owners", ())),
+                       "env": tuple(raw.get("env", ())),
                        "repo": repo_commands(path, raw.get("repo", {}))})
 
 

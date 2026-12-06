@@ -31,11 +31,9 @@ def info(pick: Pick, load: str = "") -> Text:
     box, agent = pick.box, pick.agent
     model = f"  model {agent.model}" if agent and agent.model else ""
     repo = box.labels.get("harbor/repo", "")
-    snapshot = box.labels.get("harbor/snapshot")
-    origin = f"  from saved snapshot {snapshot}" if snapshot else ""
     return Text.assemble(status(pick, datetime.now(UTC)), "  ",
                          ((agent.harness if agent else "") or "", "bold"),
-                         (f"{model}  {repo}  sandbox {box.name} ({state_word(box.state)}){origin}", "dim"),
+                         (f"{model}  {repo}  sandbox {box.name} ({state_word(box.state)})", "dim"),
                          (f"  {load}" if load else "", "cyan"))
 
 

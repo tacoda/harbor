@@ -7,9 +7,9 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TextIO
 
-from harbor.boat import Boat
 from harbor.commands import dispatch
 from harbor.config import Settings, load
 from harbor.core import Order, error_text
@@ -37,8 +37,6 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--repo", help="owner/name or GitHub URL, cloned to ~/name")
     a.add_argument("--provider", help="required harness: claude, codex, pi, opencode, ...")
     a.add_argument("--model", help="model id (default: the harness default)")
-    a.add_argument("--snapshot", help="start each sandbox from this saved snapshot "
-                                      "(default: snapshot in the config)")
     a.add_argument("--orders", metavar="FILE.toml",
                    help="start an agent for every [[order]] in the file; flags become defaults")
     manage(sub)
@@ -53,9 +51,7 @@ def manage(sub) -> None:
         p = sub.add_parser(name, help=does)
         p.add_argument("agent", help="sandbox name, id, or a unique prefix")
         p.add_argument("text", help='what to say, or "-" to read it from stdin')
-    for name, does in (("interrupt", "stop an agent's running turn"),
-                       ("snapshot", "save an agent's sandbox as the new base")):
-        sub.add_parser(name, help=does).add_argument("agent")
+    sub.add_parser("interrupt", help="stop an agent's running turn").add_argument("agent")
     r = sub.add_parser("results", help="an agent's newest reply")
     r.add_argument("agent")
     r.add_argument("--all", action="store_true", help="every reply, newest first")
@@ -68,9 +64,9 @@ def label(order: Order) -> str:
     return order.repo or order.prompt.splitlines()[0][:40]
 
 
-def attempt(boat: Boat, order: Order, auto_stop: int | None) -> tuple[bool, str]:
+def attempt(start, order: Order) -> tuple[bool, str]:
     try:
-        boat_id, agent_id = boat.start_agent(order, auto_stop)
+        boat_id, agent_id = start(order)
         return True, f"ok    {boat_id}  agent {agent_id}  {label(order)}"
     except Exception as error:  # noqa: BLE001 - one failed order must not stop the others
         return False, f"FAIL  {label(order)}: {error_text(error)}"
@@ -83,22 +79,18 @@ class Streams:
     stdin: TextIO = field(default_factory=lambda: sys.stdin)
 
 
-def prepare(orders: list[Order], settings: Settings, boat: Boat) -> list[Order]:
-    """Each order with its repo's setup command, starting from the latest base unless it
-    names another snapshot."""
-    base = settings.base_for([s.name for s in boat.snapshots() if s.status == "ready"])
-    return [replace(order, setup=settings.commands_for(order.repo).setup,
-                    snapshot=order.snapshot or base) for order in orders]
+def prepare(orders: list[Order], settings: Settings) -> list[Order]:
+    """Each order with its repo's setup command."""
+    return [replace(order, setup=settings.commands_for(order.repo).setup) for order in orders]
 
 
 def start_agents(args, connect, io: Streams | None = None, settings: Settings | None = None) -> int:
     """Read every order, let Boat check each one, then run them in parallel."""
     io, settings = io or Streams(), settings or Settings()
-    auto_stop = settings.auto_stop_seconds
     try:
-        orders = from_args(args, io.stdin)
+        orders = prepare(from_args(args, io.stdin), settings)
+        env = settings.env_values()
         boat = connect()
-        orders = prepare(orders, settings, boat)
         for order in orders:
             boat.check(order)
     except (ValueError, OSError) as error:
@@ -106,7 +98,9 @@ def start_agents(args, connect, io: Streams | None = None, settings: Settings | 
         return 2
     print(f"Starting {len(orders)} agent(s)…", file=io.err)
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(orders))) as pool:
-        results = list(pool.map(lambda order: attempt(boat, order, auto_stop), orders))
+        start = partial(boat.start_agent, auto_stop_seconds=settings.auto_stop_seconds, env=env,
+                        setup=settings.setup)
+        results = list(pool.map(lambda order: attempt(start, order), orders))
     for _, line in results:
         print(line, file=io.out)
     return 0 if all(ok for ok, _ in results) else 1

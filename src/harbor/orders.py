@@ -8,9 +8,9 @@ default. Boat checks the provider before anything runs.
 import tomllib
 from pathlib import Path
 
-from harbor.core import Order, parse_repo, snapshot_name_problem
+from harbor.core import Order, parse_repo
 
-KEYS = {"prompt", "prompt_file", "repo", "provider", "model", "snapshot"}
+KEYS = {"prompt", "prompt_file", "repo", "provider", "model"}
 
 
 def resolve(path: str, base: Path) -> Path:
@@ -39,20 +39,12 @@ def required(spec: dict, key: str) -> str:
     return spec[key]
 
 
-def spec_snapshot(spec: dict) -> str:
-    name = spec.get("snapshot", "")
-    if name and (problem := snapshot_name_problem(name)):
-        raise ValueError(problem)
-    return name
-
-
 def build(spec: dict, base: Path) -> Order:
     """Check one spec. Fails before any agent starts."""
     check_keys(spec)
     return Order(prompt=spec_prompt(spec, base).strip(), provider=required(spec, "provider"),
                  model=spec.get("model", ""),
-                 repo=parse_repo(spec["repo"]) if spec.get("repo") else "",
-                 snapshot=spec_snapshot(spec))
+                 repo=parse_repo(spec["repo"]) if spec.get("repo") else "")
 
 
 def load_orders(path: Path, defaults: dict) -> list[Order]:
@@ -72,7 +64,7 @@ def read_prompt(text: str | None, prompt_file: str | None, stdin) -> str:
 
 def from_args(args, stdin) -> list[Order]:
     flags = {"prompt": read_prompt(args.prompt, args.prompt_file, stdin), "repo": args.repo,
-             "provider": args.provider, "model": args.model, "snapshot": args.snapshot}
+             "provider": args.provider, "model": args.model}
     defaults = {key: value for key, value in flags.items() if value}
     if args.orders:
         return load_orders(Path(args.orders), defaults)

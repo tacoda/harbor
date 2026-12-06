@@ -98,19 +98,6 @@ def delete(boat, args, io) -> int:
     return 0
 
 
-def snapshot(boat, args, io, settings) -> int:
-    pick = find(fleet(boat), args.agent)
-    name = settings.snapshot
-    print(f"Saving {pick.box.name} as the new {name}. This can take minutes…", file=io.err)
-    boat.save_snapshot(pick.box.id, name)
-    saved = boat.wait_snapshot(name)
-    if saved.status != "ready":
-        print(f"{name} failed: {saved.error}", file=io.err)
-        return 1
-    print(f"{name} is ready. New agents start from it.", file=io.out)
-    return 0
-
-
 def confirmed(question: str, io) -> bool:
     print(f"{question} [y/N] ", end="", file=io.err, flush=True)
     return io.stdin.readline().strip().lower() in ("y", "yes")
@@ -135,8 +122,6 @@ COMMANDS = {"agents": agents, "prompt": prompt, "steer": steer, "interrupt": int
 def dispatch(args, boat, settings, io) -> int:
     """Run one command. Bad input exits 2; a failure from Boat exits 1."""
     try:
-        if args.command == "snapshot":
-            return snapshot(boat, args, io, settings)
         return COMMANDS[args.command](boat, args, io)
     except ValueError as error:
         print(f"harbor: {error}", file=io.err)

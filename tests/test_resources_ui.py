@@ -1,34 +1,11 @@
-"""Saved snapshots and webhooks: the screens for Boat's resources."""
+"""Webhooks and the OTel export: the screen for Boat's account resources."""
 
 from app_helpers import (
-    OFF,
     acted,
-    into_sleeper,
     rows,
     run,
     screen_name,
 )
-
-
-async def test_b_saves_the_agents_sandbox_as_the_new_base_after_confirming():
-    async def save(app, pilot):
-        await pilot.press("b")
-        await pilot.pause()
-        app.seen = str(app.screen.query_one("Label").render())
-        await pilot.press("y")
-    boat, question = await run([into_sleeper, save], inspect=lambda app: app.seen)
-    assert "new base" in question and "replaced" in question
-    assert boat.calls == [("save_snapshot", OFF, "base"), ("wait_snapshot", "base")]
-
-
-async def test_S_on_home_lists_the_saved_snapshots():
-    _, listed = await run(["S"], inspect=lambda app: rows(app, "#snapshot-list"))
-    assert [row.split("  ")[1] for row in listed] == ["base", "tools", "half"]
-
-
-async def test_x_deletes_a_snapshot_after_confirming():
-    boat, _ = await run(["S", "x", "escape", "x", "y"])
-    assert acted(boat) == [("delete_snapshot", "base")]
 
 
 async def test_W_lists_webhooks_and_the_otel_export():

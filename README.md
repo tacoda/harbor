@@ -37,7 +37,8 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
-# snapshot = "base"             # the saved snapshot new agents start from
+# env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox
+# setup = '''...'''               # builds every new sandbox (see "Sandbox setup")
 # live_events = true            # receive Boat's webhooks and OTel (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
 
@@ -94,8 +95,7 @@ which agents need you:
 | `, stopped` | Its sandbox is stopped; Harbor resumes it when you need it |
 | `■ no agent` | The sandbox has no agent yet |
 
-`n` starts an agent, `S` lists snapshots, `W` lists
-webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
+`n` starts an agent, `W` lists webhooks, `C` copies what's highlighted, and `q` quits. Everything refreshes
 every 5 seconds, and at once when a live event arrives.
 
 `/` (or `ctrl+p`) opens the command palette. It finds agents and consoles, and it
@@ -122,7 +122,6 @@ it's doing:
 | `c` | Open a console on its sandbox | always |
 | `w` / `v` | Show the Transcript or Artifacts | always |
 | `o` | Open its sandbox's desktop in your browser | always |
-| `b` | Save its sandbox as the new `base` | always |
 | `u` | Serve its repo for UAT and show the URL | always |
 | `x` | Delete its sandbox | always |
 | `C` | Copy the highlighted reply, artifact, or logs | always |
@@ -183,33 +182,31 @@ serve = "make serve"
 port = 8000
 ```
 
-## Saved snapshots
+## Sandbox setup
 
-Every new agent starts from the latest `base`: a saved snapshot of a sandbox
-with your tools, MCP servers, and plugins already on it. Until you save a
-`base`, new agents start empty.
+Every new agent gets a fresh sandbox, and `setup` builds it from nothing. The
+script runs before the git identity, the clone, and the repo's own `setup`, so
+put your tools, plugins, and MCP servers there:
 
-`b` saves the highlighted agent's sandbox as the new `base`, after you
-confirm. Boat builds the new snapshot first, which can take minutes for a
-running sandbox, and deletes the old `base` once the new one is ready, so you
-always keep exactly one. Harbor checks every 10 seconds and tells you when it's
-ready or failed.
+```toml
+env = ["CS_ACCESS_TOKEN"]
 
-`S` on Home lists every saved snapshot with its status, size, source, and age,
-and `x` deletes one after you confirm.
+setup = '''
+export PATH="$HOME/.local/bin:$PATH"
+command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+npm install -g @codescene/codehealth-mcp
+claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp
+'''
+```
 
-A snapshot keeps everything on the sandbox's disk, cloned repos included, and
-a sandbox started from it inherits the env of the sandbox it was saved from.
-Keep API keys in your Boat environment, not in files on the image.
+`env` lists names, never values. When an agent starts, Harbor reads each one
+from your shell and sends it to Boat as the sandbox's env, so the setup script,
+the agent, and its MCP servers all see it. If one is unset, nothing starts and
+Harbor names the missing variable. The values never touch the config file.
 
-### Build a base image
-
-1. Press `n`, leave the repo on none, and give the agent a task like "install
-   rtk, graphify, and the CodeScene MCP server, then check each one runs".
-   Or open its console with `c` and install things yourself.
-2. When it's done, highlight it and press `b`. That's your `base`.
-3. To change it later (a new MCP server, a plugin), start an agent (it starts
-   from `base`), make the change, and press `b` on it again.
+Setup costs time on every start, because nothing is cached between sandboxes.
+Boat gives one command 600 seconds, and a failed script stops the start with
+the end of its stderr.
 
 ## Live events
 
@@ -260,7 +257,7 @@ harbor agent --orders sprint.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
-flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`). Flags act as
+flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`). Flags act as
 defaults. Harbor checks every order before it starts anything, starts up to 8
 at once, prints one line per order, and exits with 1 if any failed.
 
@@ -276,7 +273,6 @@ gh pr view 7 --comments | harbor prompt agent-bump -
 harbor steer agent-fix "use the v2 API instead"
 harbor interrupt agent-fix
 harbor results agent-bump              # the newest reply; --all for every one
-harbor snapshot agent-tools            # save its sandbox as the new base
 harbor delete agent-bump               # asks first; --yes skips that
 ```
 

@@ -14,7 +14,6 @@ from harbor.core import (
     Line,
     OtelExport,
     Result,
-    Snapshot,
     Webhook,
 )
 
@@ -90,10 +89,6 @@ class FakeBoat:
     def commands(self, box_id):
         return "12:00:00  exit 0  git status"
 
-    def snapshots(self):
-        return [Snapshot("base", "ready", BOX), Snapshot("tools", "ready", BOX),
-                Snapshot("half", "saving", BOX)]
-
 
     def webhooks(self):
         return [Webhook("wh_1", "ci", "https://ci.example.com/boat", 6),
@@ -117,10 +112,6 @@ class FakeBoat:
     def serve(self, sandbox_id, folder, command, port):
         self.calls.append(("serve", sandbox_id, folder, command, port))
         return f"https://{sandbox_id}-{port}.on.boat.dev/?_token=t"
-
-    def wait_snapshot(self, name):
-        self.calls.append(("wait_snapshot", name))
-        return Snapshot(name, "ready", BOX)
 
 
 def make_app(boat, repos=None, settings=None):

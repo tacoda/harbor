@@ -46,22 +46,6 @@ def test_result_rows_are_newest_first():
     assert rows[0][0].plain == "12:01  second"
 
 
-def test_an_agents_info_line_names_its_snapshot():
-    from harbor.agent_view import info
-    box = Box("b1", "agent-fix", "ready", live=True, labels={"harbor/snapshot": "base"})
-    assert "from saved snapshot base" in info(Pick(box, agent(True))).plain
-
-
-def test_a_snapshot_row_shows_status_name_size_source_and_age():
-    from harbor.core import Snapshot
-    from harbor.snapshots_view import snapshot_row
-    names = {"b1": "agent-tools"}
-    ready = Snapshot("base", "ready", "b1", 1_300_000_000, None, NOW - timedelta(hours=2))
-    failed = Snapshot("old", "failed", "gone", None, "disk full", NOW - timedelta(days=3))
-    assert snapshot_row(ready, names, NOW).plain == "● ready  base  1.3 GB  from agent-tools  2h ago"
-    assert snapshot_row(failed, names, NOW).plain == "▲ failed: disk full  old  from gone  3d ago"
-
-
 def test_an_event_row_shows_time_kind_sandbox_and_reason():
     from harbor.dashboard import event_row
     from harbor.live import LiveEvent
