@@ -20,7 +20,7 @@ MAX_PARALLEL = 8
 EXAMPLES = """examples:
   harbor agent --repo tacoda/harbor --provider codex --model gpt-5 "fix the test"
   gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
-  harbor agent --orders sprint.toml --provider codex
+  harbor agent --orders orders.toml --provider codex
 """
 
 

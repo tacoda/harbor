@@ -1,8 +1,9 @@
 import io
+import threading
 
 import pytest
 
-from harbor.cli import Streams, parser, start_agents
+from harbor.cli import MAX_PARALLEL, Streams, parser, start_agents
 from harbor.core import Order
 
 
@@ -50,7 +51,7 @@ def test_prompt_from_stdin_and_from_a_file(tmp_path):
 
 def test_orders_file_fans_out_with_flags_as_defaults(tmp_path):
     (tmp_path / "issue.md").write_text("issue body")
-    (tmp_path / "sprint.toml").write_text('''
+    (tmp_path / "orders.toml").write_text('''
 [[order]]
 repo = "tacoda/harbor"
 prompt = "first"
@@ -59,7 +60,7 @@ prompt = "first"
 provider = "codex"
 prompt_file = "issue.md"
 ''')
-    code, orders, _ = run(["--orders", str(tmp_path / "sprint.toml"), "--provider", "claude",
+    code, orders, _ = run(["--orders", str(tmp_path / "orders.toml"), "--provider", "claude",
                            "--model", "m1"])
     assert code == 0
     first, second = sorted(orders, key=lambda o: o.prompt)
@@ -149,3 +150,20 @@ def test_a_missing_env_var_fails_before_any_agent(monkeypatch):
     code = start_agents(args, lambda: boat, Streams(err=err, stdin=io.StringIO()),
                         Settings(env=("CS_ACCESS_TOKEN",)))
     assert code == 2 and boat.orders == [] and "CS_ACCESS_TOKEN" in err.getvalue()
+
+
+def test_up_to_eight_orders_start_at_once(tmp_path):
+    count = MAX_PARALLEL
+    barrier = threading.Barrier(count, timeout=2)
+
+    class BarrierBoat(FakeBoat):
+        def start_agent(self, order, **kwargs):
+            barrier.wait()  # breaks unless all orders are in flight together
+            return super().start_agent(order, **kwargs)
+
+    (tmp_path / "orders.toml").write_text(
+        "".join(f'[[order]]\nprompt = "task {n}"\n' for n in range(count)))
+    code, orders, out = run(["--orders", str(tmp_path / "orders.toml"), "--provider", "pi"],
+                            boat=BarrierBoat())
+    assert code == 0, out
+    assert len(orders) == count

@@ -1,0 +1,20 @@
+# Fake order file for `harbor agent --orders orders.example.toml --provider claude`.
+# Each [[order]] starts one agent on its own new sandbox. Flags act as defaults;
+# keys here override them. Keys: prompt or prompt_file, repo, provider, model.
+
+[[order]]
+repo = "tacoda/harbor"
+prompt = "Fix the flaky test in tests/test_live.py and explain the cause."
+
+[[order]]
+repo = "tacoda/harbor"
+provider = "codex"
+model = "gpt-5"
+prompt = "Add a --dry-run flag to `harbor agent` that prints the orders and starts nothing."
+
+[[order]]
+repo = "tacoda/keystone"
+prompt = """
+Bump every dependency to its newest patch release.
+Run the tests. Open a PR if they pass.
+"""

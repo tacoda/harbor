@@ -253,7 +253,7 @@ Every order needs a provider:
 ```bash
 harbor agent --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
 gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
-harbor agent --orders sprint.toml --provider claude
+harbor agent --orders orders.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
