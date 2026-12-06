@@ -55,9 +55,9 @@ footer a{border:0}
 
 <h2>Install</h2>
 <pre>uv tool install harbor-tui
-harbor init
+export BOAT_API_KEY=...    # https://boat.dev/dashboard?tab=api-keys
 harbor</pre>
-<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. <code>harbor init</code> writes it to <code>~/.config/harbor/config.toml</code>, which only you can read. Every other config key is optional, and <code>BOAT_API_KEY</code> wins over the file when it is set.</p>
+<p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. Harbor reads the key only from <code>BOAT_API_KEY</code>, so put the export in your shell profile. The config file at <code>~/.config/harbor/config.toml</code> is optional and never holds a secret.</p>
 
 <h2>One agent, one sandbox</h2>
 <figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
@@ -93,9 +93,6 @@ harbor prompt agent-bump "yes, push it and open a PR"
 harbor steer agent-fix "use the v2 API instead"
 harbor results agent-bump
 harbor delete agent-bump</pre>
-
-<h2>What it doesn't do</h2>
-<p>It doesn't manage local terminal panes, and it doesn't edit Boat environments or secrets: every sandbox uses your default environment. The console pins each sandbox's host key and runs ssh with <code>StrictHostKeyChecking=yes</code>. Your private key never leaves your machine.</p>
 
 <p>Try it on one repo with one small task, then highlight the agent and read its diff.</p>
 
