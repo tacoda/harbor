@@ -105,11 +105,13 @@ def issue(s: Sandbox) -> str | None:
         (s.state in ("error", "cancelled"), f"{s.state}: {s.error}"),
         (s.health == "degraded", f"degraded: {s.health_reason}"),
         (s.setup_status == "failed", f"setup failed: {s.setup_error}"),
+        (ERROR_LABEL in (s.labels or {}), (s.labels or {}).get(ERROR_LABEL)),
     ]
     return next((text for found, text in problems if found), None)
 
 
 AGENT_LABEL = "harbor/agent"  # the agent's conversation id, once it has started
+ERROR_LABEL = "harbor/error"  # why the start failed, so the sandbox never looks like it's setting up
 
 
 def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
@@ -381,12 +383,17 @@ class Boat:
         request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
                                        ttl_seconds=auto_stop_seconds, env=env or None)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
-        self._wait_live(sandbox_id)
-        if setup:
-            self._run_setup(sandbox_id, setup)  # its own command, so its own 600 s ceiling
-        if script := order.prepare_command(self.identity):
-            self._run_setup(sandbox_id, script)
-        agent_id = self.new_agent(sandbox_id, order)
+        try:
+            self._wait_live(sandbox_id)
+            if setup:
+                self._run_setup(sandbox_id, setup)  # its own command, so its own 600 s ceiling
+            if script := order.prepare_command(self.identity):
+                self._run_setup(sandbox_id, script)
+            agent_id = self.new_agent(sandbox_id, order)
+        except Exception as error:
+            labels = {**agent_labels(order), ERROR_LABEL: str(error)[:200]}
+            self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
+            raise
         labels = agent_labels(order, agent_id)
         self.api.update(sandbox_id, UpdateSandboxRequest(labels=labels))
         return sandbox_id, agent_id

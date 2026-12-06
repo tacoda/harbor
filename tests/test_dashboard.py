@@ -33,6 +33,12 @@ def test_status_makes_done_and_needs_you_obvious():
     assert status(Pick(ASLEEP), NOW).plain == "■ no agent"
 
 
+def test_a_live_sandbox_with_a_task_and_no_agent_yet_is_setting_up():
+    starting = Box("b1", "agent-fix", "ready", live=True, labels={"harbor/task": "Fix it"})
+    assert status(Pick(starting), NOW).plain == "◌ setting up"
+    assert status(Pick(UP), NOW).plain == "■ no agent"  # no task: not one Harbor is starting
+
+
 def test_an_agent_row_shows_status_harness_task_and_repo():
     assert agent_row(Pick(UP, agent(True)), NOW).plain == (
         "● working  codex\nFix the test  tacoda/harbor")

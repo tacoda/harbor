@@ -6,7 +6,7 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, LiveLink, to_line
+from harbor.boat import Boat, LiveLink, issue, to_line
 from harbor.core import (
     Agent,
     Box,
@@ -271,6 +271,18 @@ def test_an_agent_gets_env_and_runs_setup_before_the_clone():
     assert (request.env, request.var_from) == ({"CS_ACCESS_TOKEN": "t"}, None)
     scripts = [c.args[1].command.removeprefix("# harbor\n") for c in api.command.call_args_list]
     assert scripts[0] == "make tools" and "git clone" in scripts[1]
+
+
+def test_a_failed_setup_is_recorded_on_the_sandbox_so_it_shows_as_an_issue():
+    api = stub_api()
+    api.command.return_value.actual_instance = SimpleNamespace(success=False, stderr="no uv")
+    with pytest.raises(RuntimeError, match="Setup failed: no uv"):
+        Boat(api).start_agent(Order(prompt="Fix it", provider="claude", repo="a/b"), setup="x")
+    labels = api.update.call_args.args[1].labels
+    assert labels["harbor/error"] == "Setup failed: no uv" and labels["harbor/task"] == "Fix it"
+    sandbox = SimpleNamespace(state="ready", error=None, health="ok", health_reason=None,
+                              setup_status=None, setup_error=None, labels=labels)
+    assert issue(sandbox) == "Setup failed: no uv"
 
 
 def test_an_agent_without_env_or_setup_sends_neither():

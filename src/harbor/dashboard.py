@@ -34,13 +34,20 @@ def stops_soon(box: Box, now: datetime) -> bool:
     return box.stops_at is not None and box.stops_at - now < STOP_WARNING
 
 
+def without_agent(box: Box) -> Text:
+    """A live sandbox with a task is still setting up: Harbor labels the agent once it starts."""
+    if box.live and "harbor/task" in box.labels:
+        return Text("◌ setting up", "cyan")
+    return Text("■ no agent", "dim")
+
+
 def status(pick: Pick, now: datetime) -> Text:
     """What one agent is doing, most urgent first."""
     box, agent = pick.box, pick.agent
     if box.issue:
         return Text(f"✗ {box.issue}", "bold red")
     if not agent:
-        return Text("■ no agent", "dim")
+        return without_agent(box)
     if agent.running:
         return Text("● working", "cyan")
     when = "  ◷ auto-stop soon" if stops_soon(box, now) else ""
