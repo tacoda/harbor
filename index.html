@@ -85,7 +85,7 @@ harbor</pre>
 <h2>Work from the command line</h2>
 <pre>harbor agent --repo tacoda/harbor --provider codex "fix the flaky test"
 gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
-harbor agent --orders sprint.toml --provider claude</pre>
+harbor agent --orders orders.toml --provider claude</pre>
 <p>An order file lists many tasks as <code>[[order]]</code> tables. Harbor checks every order before it starts any. It runs up to 8 at once and exits with 1 if one failed.</p>
 <p>The same commands manage agents after they start. Quitting the TUI leaves agents running in the cloud, and the command line sees exactly what the TUI sees:</p>
 <pre>harbor agents
