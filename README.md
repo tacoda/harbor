@@ -201,6 +201,10 @@ base = "~/base.sh"       # the script that builds it; `harbor base` runs it
 env = ["CS_ACCESS_TOKEN"]
 ```
 
+`harbor base` always saves the image as the snapshot named `base`, so the name
+lines up with the script and every new sandbox can re-use it. `snapshot = "base"`
+in the config is what points new agents at it.
+
 ```bash
 # ~/base.sh: runs as the sandbox user on a fresh, empty sandbox
 command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh

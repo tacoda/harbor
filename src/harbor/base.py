@@ -17,6 +17,9 @@ from harbor.core import Snapshot
 SETUP_WAIT_SECONDS = 1800  # the script installs everything; Boat runs it in the background
 
 
+BASE = "base"  # the one snapshot every agent can start from; `harbor base` rebuilds it
+
+
 class BaseBuild:
     """One rebuild, step by step, so the CLI can stream it and the TUI can notify."""
 
@@ -24,11 +27,6 @@ class BaseBuild:
         self.boat = boat
         self.settings = settings
         self.sandbox_id = ""
-
-    @property
-    def name(self) -> str:
-        """The snapshot this build replaces: the config's `snapshot`, or "base"."""
-        return self.settings.snapshot or "base"
 
     def script(self) -> str:
         """The config's base script, read now. Missing file or key is an error."""
@@ -41,7 +39,7 @@ class BaseBuild:
 
     def run(self, say=lambda text: None) -> Snapshot:
         """Build the image: sandbox, script, snapshot. `say` reports each step."""
-        name, script = self.name, self.script()
+        name, script = BASE, self.script()
         say(f"Creating a sandbox to build {name}…")
         self.sandbox_id = self.boat.build_box(script, self.settings.auto_stop_seconds)
         say("Sandbox is up. The script is running; this is the slow part.")

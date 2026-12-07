@@ -325,8 +325,9 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     palette's "rebuild base image") builds it: a fresh agentless sandbox runs
     the script through Boat's own background `setupScript` (no 600 s ceiling),
     then the snapshot replaces the old one once ready, and the sandbox is
-    deleted. There is no save-a-running-sandbox flow (`b` is gone): update the
-    script, build again. `S` lists, deletes, and starts agents from snapshots;
+    deleted. The image is always saved as the snapshot named `base`, whatever
+    `snapshot` in the config points agents at. There is no
+    save-a-running-sandbox flow (`b` is gone): update the script, build again. `S` lists, deletes, and starts agents from snapshots;
     the form and `--snapshot` choose one or none. PATH: every create sends the
     sandbox a full PATH (Boat's default plus `/home/user/.local/bin`,
     `~/.cargo/bin`, `~/go/bin`), so tools need no symlink; the README's example

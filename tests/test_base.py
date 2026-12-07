@@ -73,9 +73,9 @@ def test_credential_files_on_the_disk_stop_the_save(tmp_path):
     assert [c[0] for c in boat.calls] == ["build_box"]
 
 
-def test_the_snapshot_name_comes_from_the_config(tmp_path):
+def test_the_image_is_always_saved_as_base_even_when_agents_point_elsewhere(tmp_path):
     boat = FakeBoat()
     path = tmp_path / "base.sh"
     path.write_text("make tools\n")
     BaseBuild(boat, Settings(base=str(path), snapshot="tools")).run()
-    assert boat.calls[1] == ("save_snapshot", "bx_build", "tools")
+    assert boat.calls[1] == ("save_snapshot", "bx_build", "base")

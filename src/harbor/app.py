@@ -252,8 +252,7 @@ class Harbor(App):
             self.notify('Add base = "path/to/base.sh" to the config to build a base image.',
                         severity="warning")
             return
-        name = self.settings.snapshot or "base"
-        question = (f"Build {name} again? A new sandbox runs the base script, then replaces "
+        question = ("Build base again? A new sandbox runs the base script, then replaces "
                     "the saved snapshot once it's ready. This can take minutes.")
         dialog = Confirm(question, "Build")
         self.push_screen(dialog, lambda yes: yes and self._rebuild_base())
