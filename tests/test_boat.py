@@ -6,7 +6,16 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import TOOL_PATH, TOOL_PATH_EXTRA, Boat, LiveLink, issue, to_line
+from harbor.boat import (
+    HARBOR_MARK,
+    TOOL_PATH,
+    TOOL_PATH_EXTRA,
+    Boat,
+    LiveLink,
+    credential_check_command,
+    issue,
+    to_line,
+)
 from harbor.core import (
     Agent,
     Box,
@@ -407,6 +416,19 @@ def test_setup_state_reports_status_and_error():
 def test_credential_files_list_what_the_disk_holds():
     api = build_api()
     api.command.return_value.actual_instance.stdout = ".aws/credentials\n"
-    Boat(api).credential_files(ID)
+    assert Boat(api).credential_files(ID) == [".aws/credentials"]
     script = api.command.call_args.args[1].command
     assert ".aws/credentials" in script and ".claude/.credentials.json" in script
+
+
+def test_the_credential_check_exits_clean_when_nothing_is_found(tmp_path):
+    """The loop must not fail on a miss: that aborted a whole base build once."""
+    import subprocess
+    command = credential_check_command().replace(HARBOR_MARK + "\n", "")
+    clean = subprocess.run(["bash", "-c", command], capture_output=True, text=True,
+                           check=False, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert clean.returncode == 0 and clean.stdout == ""
+    (tmp_path / ".npmrc").write_text("token")
+    hit = subprocess.run(["bash", "-c", command], capture_output=True, text=True,
+                         check=False, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+    assert hit.returncode == 0 and hit.stdout == ".npmrc\n"

@@ -169,6 +169,12 @@ CREDENTIAL_FILES = ('.aws/credentials .netrc .npmrc .docker/config.json '
                     '.config/gcloud/application_default_credentials.json')
 
 
+def credential_check_command() -> str:
+    """List the CREDENTIAL_FILES that exist under $HOME. Never fails on a miss."""
+    tests = "; ".join(f'[ -f "$HOME/{f}" ] && echo "{f}"' for f in CREDENTIAL_FILES.split())
+    return f"{HARBOR_MARK}\n{tests}; true"
+
+
 def to_box(s: Sandbox) -> Box:
     details = (("sandbox", s.name), ("id", s.id), ("state", s.state), ("type", s.type),
                ("environment", s.environment), ("auto-stop", s.archive_after),
@@ -527,9 +533,7 @@ class Boat:
 
     def credential_files(self, sandbox_id: str) -> list[str]:
         """The well-known credential files sitting on the sandbox's disk, if any."""
-        script = (f"{HARBOR_MARK}\nfor f in {CREDENTIAL_FILES}; do "
-                  '[ -f "$HOME/$f" ] && echo "$f"; done')
-        result = self._run(sandbox_id, script, "Check")
+        result = self._run(sandbox_id, credential_check_command(), "Check")
         return result.stdout.split()
 
     def diff(self, sandbox_id: str, repo: str | None = None) -> str:
