@@ -71,8 +71,9 @@ def one_line(command: str) -> str:
     return lines[0] + (" …" if len(lines) > 1 else "")
 
 
-# The bases for a diff: upstream, else origin/HEAD, else HEAD.
-BASE = """for base in '@{u}' origin/HEAD HEAD; do git -C "$d" rev-parse -q --verify "$base" >/dev/null && break; done"""
+# The diff bases for a repo: upstream, else origin/HEAD, else HEAD. Not the base image:
+# that constant is BASE in harbor.base, which is why this one is spelled out.
+DIFF_BASE = """for base in '@{u}' origin/HEAD HEAD; do git -C "$d" rev-parse -q --verify "$base" >/dev/null && break; done"""
 # Every repo in REPOS that has changes: commits not upstream, status, and the full diff.
 # Read-only: it never touches the index.
 DIFF_SCRIPT = r"""for d in REPOS; do
@@ -85,7 +86,7 @@ DIFF_SCRIPT = r"""for d in REPOS; do
   [ -n "$ahead" ] && echo "$ahead"
   [ -n "$status" ] && echo "$status"
   git -C "$d" --no-pager diff "$base"
-done""".replace("BASE", BASE)
+done""".replace("BASE", DIFF_BASE)
 # Tab-separated `kind<TAB>path` lines: changed repos and their changed files, then
 # images from the last day under ~ and /tmp.
 LIST_SCRIPT = r"""for d in ~/*/; do
@@ -101,7 +102,7 @@ done
 find ~ /tmp -maxdepth 4 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' \
   -o -iname '*.webp' \) -mmin -1440 -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null |
   head -50 | while read -r f; do printf 'image	%s
-' "$f"; done""".replace("BASE", BASE)
+' "$f"; done""".replace("BASE", DIFF_BASE)
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -168,8 +169,9 @@ def to_snapshot(s: SavedSnapshot) -> Snapshot:
 SECRET_FILES = '.aws/credentials .netrc .claude/.credentials.json ' \
                 '.config/gcloud/application_default_credentials.json'
 SECRET_PATTERN_FILES = {'.npmrc': '_authToken|_password',
-                        '.config/gh/hosts.yml': 'oauth_token',
                         '.docker/config.json': '"auth":'}
+# gh's hosts.yml is not on the list: Boat's account environment writes it onto every
+# sandbox, so it is environment state, not something the script baked in.
 
 
 def credential_check_command() -> str:

@@ -435,10 +435,9 @@ def test_the_credential_check_reports_only_secret_bearing_files(tmp_path):
     (tmp_path / ".npmrc").write_text("prefix=~/.local")
     (tmp_path / ".config" / "gh").mkdir(parents=True)
     (tmp_path / ".config" / "gh" / "hosts.yml").write_text("github.com:\n  user: tacoda")
-    assert check().stdout == ""  # configs without tokens pass
+    assert check().stdout == ""  # configs without tokens pass, gh's hosts.yml included
     (tmp_path / ".npmrc").write_text("//registry.npmjs.org/:_authToken=tok")
-    (tmp_path / ".config" / "gh" / "hosts.yml").write_text("github.com:\n  oauth_token: gho_x")
-    assert check().stdout == ".npmrc\n.config/gh/hosts.yml\n"
+    assert check().stdout == ".npmrc\n"
     (tmp_path / ".aws").mkdir()
     (tmp_path / ".aws" / "credentials").write_text("[default]")
-    assert check().stdout == (".aws/credentials\n.npmrc\n.config/gh/hosts.yml\n")
+    assert check().stdout == (".aws/credentials\n.npmrc\n")
