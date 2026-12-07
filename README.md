@@ -231,10 +231,12 @@ confirm, and `Enter` starts a new agent from a ready one.
 from your shell and sends it to Boat as the sandbox's env, so the agent and
 its MCP servers see them. If one is unset, nothing starts and Harbor names
 the missing variable. The values never touch the config file. Keep it that
-way on the image too: Harbor checks the disk for credential files (`~/.npmrc`,
-`~/.aws/credentials`, and friends) before it saves the snapshot, and refuses
-if it finds any — a snapshot copies the whole disk, so a token file saved
-during the build would ride along into every agent's sandbox.
+way on the image too: Harbor checks the builder's disk for credentials before
+it saves the snapshot, and refuses when it finds them — credential stores
+(`~/.aws/credentials` and friends) fail on existence, and config files
+(`~/.npmrc`, gh's `hosts.yml`, docker's `config.json`) fail only when they
+hold a token. A snapshot copies the whole disk, so a token saved during the
+build would ride along into every agent's sandbox.
 
 Every sandbox's PATH carries the usual tool dirs (`~/.local/bin`,
 `~/.cargo/bin`, `~/go/bin`) without a symlink, so anything installed there
