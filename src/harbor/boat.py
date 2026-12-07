@@ -498,7 +498,7 @@ class Boat:
         return [to_snapshot(s) for s in self.api.list_saved_snapshots().snapshots]
 
     def snapshot(self, name: str) -> Snapshot:
-        return to_snapshot(self.api.get_saved_snapshot(name))
+        return to_snapshot(self.api.get_saved_snapshot(name).snapshot)
 
     def save_snapshot(self, sandbox_id: str, name: str) -> None:
         """Freeze the sandbox under this name. Boat answers at once and finishes later.
