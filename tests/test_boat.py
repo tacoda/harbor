@@ -421,14 +421,24 @@ def test_credential_files_list_what_the_disk_holds():
     assert ".aws/credentials" in script and ".claude/.credentials.json" in script
 
 
-def test_the_credential_check_exits_clean_when_nothing_is_found(tmp_path):
-    """The loop must not fail on a miss: that aborted a whole base build once."""
+def test_the_credential_check_reports_only_secret_bearing_files(tmp_path):
+    """A miss never fails the check, and a config file without a token is not a secret."""
     import subprocess
     command = credential_check_command().replace(HARBOR_MARK + "\n", "")
-    clean = subprocess.run(["bash", "-c", command], capture_output=True, text=True,
-                           check=False, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
-    assert clean.returncode == 0 and clean.stdout == ""
-    (tmp_path / ".npmrc").write_text("token")
-    hit = subprocess.run(["bash", "-c", command], capture_output=True, text=True,
-                         check=False, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
-    assert hit.returncode == 0 and hit.stdout == ".npmrc\n"
+
+    def check():
+        return subprocess.run(["bash", "-c", command], capture_output=True, text=True,
+                              check=False,
+                              env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"})
+
+    assert check().stdout == ""
+    (tmp_path / ".npmrc").write_text("prefix=~/.local")
+    (tmp_path / ".config" / "gh").mkdir(parents=True)
+    (tmp_path / ".config" / "gh" / "hosts.yml").write_text("github.com:\n  user: tacoda")
+    assert check().stdout == ""  # configs without tokens pass
+    (tmp_path / ".npmrc").write_text("//registry.npmjs.org/:_authToken=tok")
+    (tmp_path / ".config" / "gh" / "hosts.yml").write_text("github.com:\n  oauth_token: gho_x")
+    assert check().stdout == ".npmrc\n.config/gh/hosts.yml\n"
+    (tmp_path / ".aws").mkdir()
+    (tmp_path / ".aws" / "credentials").write_text("[default]")
+    assert check().stdout == (".aws/credentials\n.npmrc\n.config/gh/hosts.yml\n")

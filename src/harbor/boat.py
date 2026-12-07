@@ -162,17 +162,22 @@ def to_snapshot(s: SavedSnapshot) -> Snapshot:
     return Snapshot(s.name, s.status, s.source_sandbox_id or "", s.size_bytes, s.error, s.created_at)
 
 
-# Credential files that must never ride inside a snapshot. Credentials travel as
+# Credential material that must never ride inside a snapshot. Credentials travel as
 # environment variables (Harbor forwards them at create); the image stays clean.
-CREDENTIAL_FILES = ('.aws/credentials .netrc .npmrc .docker/config.json '
-                    '.config/gh/hosts.yml .claude/.credentials.json '
-                    '.config/gcloud/application_default_credentials.json')
+# SECRET_FILES fail when they exist; SECRET_PATTERN_FILES fail only with a token in them.
+SECRET_FILES = '.aws/credentials .netrc .claude/.credentials.json ' \
+                '.config/gcloud/application_default_credentials.json'
+SECRET_PATTERN_FILES = {'.npmrc': '_authToken|_password',
+                        '.config/gh/hosts.yml': 'oauth_token',
+                        '.docker/config.json': '"auth":'}
 
 
 def credential_check_command() -> str:
-    """List the CREDENTIAL_FILES that exist under $HOME. Never fails on a miss."""
-    tests = "; ".join(f'[ -f "$HOME/{f}" ] && echo "{f}"' for f in CREDENTIAL_FILES.split())
-    return f"{HARBOR_MARK}\n{tests}; true"
+    """Echo the credential files under $HOME that hold secrets. Never fails on a miss."""
+    presence = "; ".join(f'[ -f "$HOME/{f}" ] && echo "{f}"' for f in SECRET_FILES.split())
+    greps = "; ".join(f'grep -qsE "{pattern}" "$HOME/{f}" && echo "{f}"'
+                      for f, pattern in SECRET_PATTERN_FILES.items())
+    return f"{HARBOR_MARK}\n{presence}; {greps}; true"
 
 
 def to_box(s: Sandbox) -> Box:
