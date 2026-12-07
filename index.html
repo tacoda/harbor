@@ -49,7 +49,7 @@ footer a{border:0}
 <p class="tagline">a terminal UI for coding agents on Boat</p>
 </header>
 
-<p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox, your git identity, and a clone of the repo. Delete the sandbox and the agent goes with it, so an agent's work and its machine never drift apart. The agent list sits on the left of one screen, and the highlighted agent fills the right.</p>
+<p class="lede">Harbor runs coding agents on <a href="https://boat.dev">Boat</a>, one sandbox each. Press <code>n</code>, pick a repo, a provider, and a model, then write the task. The agent gets its own sandbox — built from your base image — your git identity, and a clone of the repo. Delete the sandbox and the agent goes with it, so an agent's work and its machine never drift apart. The agent list sits on the left of one screen, and the highlighted agent fills the right.</p>
 
 <figure><img src="img/03-transcript-working.png" width="1520" height="953" alt="Harbor with one working agent: the agent list on the left, the agent's transcript on the right"><figcaption>A working agent. The transcript streams each tool call as the agent makes it.</figcaption></figure>
 
@@ -60,15 +60,19 @@ harbor</pre>
 <p>You need Python 3.12 or later, a <a href="https://boat.dev/dashboard?tab=api-keys">Boat API key</a>, and <code>gh</code> for the repo list. Harbor reads the key only from the environment (<code>BOAT_API_KEY</code>, or the variable <code>token_env</code> names), so put the export in your shell profile. The config file at <code>~/.config/harbor/config.toml</code> is optional and never holds a secret.</p>
 
 <h2>One agent, one sandbox</h2>
-<figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the provider's default.</figcaption></figure>
+<figure><img src="img/02-new-agent.png" width="1520" height="953" alt="The new agent form: a repo, a provider, a model, and the task" loading="lazy"><figcaption><code>n</code> opens the form. Leave the model blank for the harness default; the snapshot field picks the image to start from.</figcaption></figure>
 <p>Each sandbox has an auto-stop timer, 30 minutes by default. Boat resets it while the agent works, so the sandbox stops only after the agent goes idle. Its changes stay on disk while it's stopped. When you prompt the agent, open a console, or look at its artifacts, Harbor resumes that sandbox first. Results and the transcript read fine without it.</p>
 <p>Deleting a sandbox asks first. If its repo has changes that aren't upstream yet, the dialog names them. Tell the agent to push first, then delete it. Harbor saves its logs to <code>~/.local/state/harbor/logs/</code> after each turn, and again before the sandbox goes.</p>
-<p>Every new agent gets a fresh sandbox, and the <code>setup</code> script in your config builds it from nothing, so put your tools, MCP servers, and plugins there. <code>env</code> names the variables Harbor copies from your shell onto the sandbox, like an MCP server's token, so their values never sit in the config file.</p>
-<pre>env = ["CS_ACCESS_TOKEN"]
-setup = '''
-npm install -g @codescene/codehealth-mcp
-'''</pre>
-<p>Setup runs on every start, because nothing is cached between sandboxes. If the script fails, or a variable in <code>env</code> is unset, the agent doesn't start and Harbor tells you why.</p>
+<h2>The base image</h2>
+<figure><img src="img/05-snapshots.png" width="1520" height="953" alt="The saved snapshots screen: one ready snapshot named base, with its size, source, and age" loading="lazy"><figcaption><code>S</code> lists every saved snapshot. <code>x</code> deletes one after you confirm, and <code>Enter</code> starts a new agent from a ready one.</figcaption></figure>
+<p>Every new agent starts from the same saved snapshot, so its sandbox is ready in seconds: your tools, plugins, and MCP servers are already on it. The image keeps a definition, a shell script you version in a repo:</p>
+<pre>snapshot = "base"        # every new agent starts from this snapshot
+base = "~/base.sh"       # the script that builds it
+env = ["CS_ACCESS_TOKEN"]</pre>
+<p>Run <code>harbor base</code> (or the palette's "rebuild base image") after changing the script: a fresh sandbox runs it, and when it's done, the snapshot named <code>base</code> replaces the old one. If the save fails, the name keeps the last good image. A rebuild takes minutes; an agent start takes seconds.</p>
+<p>Credentials travel as environment variables, never as files: <code>env</code> names the variables Harbor copies from your shell onto the sandbox, like an MCP server's token, so their values never sit in the config file and never bake into the image. Before Harbor saves the image, it checks the disk for credential files and refuses when it finds tokens there.</p>
+<p>Every sandbox's PATH carries <code>~/.local/bin</code>, <code>~/.cargo/bin</code>, and <code>~/go/bin</code>, so tools installed there need no symlink. If a variable in <code>env</code> is unset, the agent doesn't start and Harbor names it.</p>
+
 <p>Each repo can also carry its own commands in the config, under a <code>[repo."owner/name"]</code> table: its <code>setup</code> runs in the clone before the agent starts, and its <code>serve</code> command and <code>port</code> power <code>u</code>.</p>
 
 <h2>Keys that show up when they apply</h2>
@@ -82,6 +86,7 @@ npm install -g @codescene/codehealth-mcp
 <li><b>u</b>  serve its repo for UAT on a token-gated URL</li>
 <li><b>C</b>  copy the reply, artifact, or URL you're looking at</li>
 <li><b>x</b>  delete its sandbox</li>
+<li><b>S</b>  saved snapshots: list, delete, and start agents from one</li>
 <li><b>/</b>  the command palette: agents, consoles, and every command above</li>
 </ul>
 <figure><img src="img/09-artifacts.png" width="1520" height="953" alt="The Artifacts tab: changed files on the left, the diff on the right" loading="lazy"><figcaption>Artifacts lists the diff and each changed file.</figcaption></figure>
@@ -94,6 +99,7 @@ gh issue view 42 | harbor agent --repo tacoda/harbor --provider claude -
 harbor agent --orders orders.toml --provider claude</pre>
 <p>An order file lists many tasks as <code>[[order]]</code> tables. Harbor checks every order before it starts any. It runs up to 8 at once and exits with 1 if one failed.</p>
 <p>The same commands manage agents after they start. Quitting the TUI leaves agents running in the cloud, and the command line sees exactly what the TUI sees:</p>
+<p><code>harbor base</code> rebuilds the base image from the config's script (a fresh sandbox runs it, then the snapshot named <code>base</code> replaces the old one).</p>
 <pre>harbor agents
 harbor prompt agent-bump "yes, push it and open a PR"
 harbor steer agent-fix "use the v2 API instead"
