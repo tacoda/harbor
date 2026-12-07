@@ -21,6 +21,8 @@ from boat_sdk.models.host_port_request import HostPortRequest
 from boat_sdk.models.prompt_request import PromptRequest
 from boat_sdk.models.sandbox import Sandbox
 from boat_sdk.models.sandbox_event import SandboxEvent
+from boat_sdk.models.saved_snapshot import SavedSnapshot
+from boat_sdk.models.saved_snapshot_save_request import SavedSnapshotSaveRequest
 from boat_sdk.models.ssh_key_request import SshKeyRequest
 from boat_sdk.models.steer_request import SteerRequest
 from boat_sdk.models.update_sandbox_request import UpdateSandboxRequest
@@ -35,6 +37,7 @@ from harbor.core import (
     Line,
     Order,
     Result,
+    Snapshot,
     SshTarget,
 )
 
@@ -46,6 +49,9 @@ RESULT_WIDTH = 300  # characters per output line
 READY_TIMEOUT_SECONDS = 600
 CLONE_TIMEOUT_SECONDS = 600  # Boat's ceiling for one command
 POLL_SECONDS = 2
+SNAPSHOT_POLL_SECONDS = 10
+SNAPSHOT_TIMEOUT_SECONDS = 1200  # a running sandbox takes a fresh capture first
+SETUP_TIMEOUT_SECONDS = 1800  # the base script installs everything; Boat runs it in the background
 # Boat answers conversation and command calls only for a sandbox that is up.
 LIVE = {"ready", "idle", "running"}
 HARBOR_MARK = "# harbor"  # first line of every command Harbor runs on a sandbox
@@ -111,13 +117,14 @@ def issue(s: Sandbox) -> str | None:
 
 
 AGENT_LABEL = "harbor/agent"  # the agent's conversation id, once it has started
-ERROR_LABEL = "harbor/error"  # why the start failed, so the sandbox never looks like it's setting up
+ERROR_LABEL = "harbor/error"  # why the start failed, so the row shows why instead of "no agent"
 
 
 def agent_labels(order: Order, agent_id: str | None = None) -> dict[str, str]:
     """What a sandbox remembers about its agent, so a stopped one still shows its task."""
     labels = {"harbor/harness": order.provider, "harbor/model": order.model,
-              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200]}
+              "harbor/repo": order.repo, "harbor/task": order.prompt.splitlines()[0][:200],
+              "harbor/snapshot": order.snapshot}
     if agent_id:
         labels[AGENT_LABEL] = agent_id
     return {key: value for key, value in labels.items() if value}
@@ -135,6 +142,31 @@ def sandbox_name(prompt: str) -> str:
     """`agent-fix-the-flaky-test`: the first words of the task."""
     words = re.findall(r"[a-z0-9]+", prompt.lower())[:6]
     return "-".join(["agent", *words])[:60]
+
+
+# The PATH an agent's turn runs with, plus the dirs tools install into. Sent as the
+# sandbox's PATH on every create, so a tool installed in ~/.local/bin needs no symlink.
+TOOL_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin"
+TOOL_PATH_EXTRA = "/home/user/.local/bin:/home/user/.cargo/bin:/home/user/go/bin"
+
+
+def sandbox_env(env: dict[str, str] | None) -> dict[str, str]:
+    """The sandbox's env: the config's forwarded variables, then the tool PATH.
+
+    Harbor always sends PATH itself, so a forwarded variable can never shadow it (and a
+    local PATH from your own machine can never leak onto the sandbox)."""
+    return {**(env or {}), "PATH": f"{TOOL_PATH}:{TOOL_PATH_EXTRA}"}
+
+
+def to_snapshot(s: SavedSnapshot) -> Snapshot:
+    return Snapshot(s.name, s.status, s.source_sandbox_id or "", s.size_bytes, s.error, s.created_at)
+
+
+# Credential files that must never ride inside a snapshot. Credentials travel as
+# environment variables (Harbor forwards them at create); the image stays clean.
+CREDENTIAL_FILES = ('.aws/credentials .netrc .npmrc .docker/config.json '
+                    '.config/gh/hosts.yml .claude/.credentials.json '
+                    '.config/gcloud/application_default_credentials.json')
 
 
 def to_box(s: Sandbox) -> Box:
@@ -372,23 +404,23 @@ class Boat:
         return self.api.prompt(sandbox_id, request).prompt_run.conversation_id
 
     def start_agent(self, order: Order, auto_stop_seconds: int | None = None,
-                    env: dict[str, str] | None = None, setup: str = "") -> tuple[str, str]:
+                    env: dict[str, str] | None = None) -> tuple[str, str]:
         """A new agent with its own new sandbox: this task, repo, provider, and model.
 
-        Creates the sandbox from nothing (with `env` and the auto-stop timer, which Boat
-        resets while the agent works), runs `setup`, sets the git identity, clones the repo,
-        starts the agent, and records the agent's details in the sandbox's labels. Returns
-        the sandbox id and the agent id.
+        Creates the sandbox (from a saved snapshot when the order names one; `env` carries
+        the tool PATH and the config's forwarded variables; the auto-stop timer is reset by
+        Boat while the agent works), sets the git identity, clones the repo, runs the repo's
+        own setup command, starts the agent, and records the agent's details in the labels.
+        Returns the sandbox id and the agent id.
         """
         request = CreateSandboxRequest(name=sandbox_name(order.prompt), labels=agent_labels(order),
-                                       ttl_seconds=auto_stop_seconds, env=env or None)
+                                       ttl_seconds=auto_stop_seconds,
+                                       env=sandbox_env(env), var_from=order.snapshot or None)
         sandbox_id = self.api.create(create_sandbox_request=request).sandbox.id
         try:
             self._wait_live(sandbox_id)
-            if setup:
-                self._run_setup(sandbox_id, setup)  # its own command, so its own 600 s ceiling
             if script := order.prepare_command(self.identity):
-                self._run_setup(sandbox_id, script)
+                self._run(sandbox_id, script, "Setup")
             agent_id = self.new_agent(sandbox_id, order)
         except Exception as error:
             labels = {**agent_labels(order), ERROR_LABEL: str(error)[:200]}
@@ -447,8 +479,58 @@ class Boat:
             raise RuntimeError(f"{what} failed: {getattr(result, 'stderr', '')[-300:]}")
         return result
 
-    def _run_setup(self, sandbox_id: str, script: str) -> None:
-        self._run(sandbox_id, script, "Setup")
+    # Snapshots
+
+    def snapshots(self) -> list[Snapshot]:
+        return [to_snapshot(s) for s in self.api.list_saved_snapshots().snapshots]
+
+    def snapshot(self, name: str) -> Snapshot:
+        return to_snapshot(self.api.get_saved_snapshot(name))
+
+    def save_snapshot(self, sandbox_id: str, name: str) -> None:
+        """Freeze the sandbox under this name. Boat answers at once and finishes later.
+
+        A name that is already taken is replaced once the new save is ready, so the base
+        image stays one snapshot."""
+        request = SavedSnapshotSaveRequest(sandbox_id=sandbox_id, name=name)
+        self.api.save_saved_snapshot(saved_snapshot_save_request=request)
+
+    def wait_snapshot(self, name: str, poll: float = SNAPSHOT_POLL_SECONDS,
+                      timeout: float = SNAPSHOT_TIMEOUT_SECONDS) -> Snapshot:
+        """Check a save until Boat says ready or failed."""
+        deadline = time.monotonic() + timeout
+        while (snapshot := self.snapshot(name)).status == "saving":
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"Snapshot {name} still saving after {timeout:.0f}s")
+            time.sleep(poll)
+        return snapshot
+
+    def delete_snapshot(self, name: str) -> None:
+        self.api.delete_saved_snapshot(name)
+
+    # The base image
+
+    def build_box(self, script: str, auto_stop_seconds: int | None) -> str:
+        """A fresh sandbox from nothing whose only job is to become the base image.
+
+        Boat runs the script itself in the background (`setup_script`), so there is no
+        command-length ceiling, and the sandbox never carries an agent."""
+        request = CreateSandboxRequest(name="base-build", ttl_seconds=auto_stop_seconds,
+                                       labels={"harbor/base": "building"},
+                                       env=sandbox_env(None), setup_script=script)
+        return self.api.create(create_sandbox_request=request).sandbox.id
+
+    def setup_state(self, sandbox_id: str) -> tuple[str, str]:
+        """The builder sandbox's setup as (status, error): pending, running, done, or failed."""
+        sandbox = self.api.get(sandbox_id).sandbox
+        return sandbox.setup_status or "pending", sandbox.setup_error or ""
+
+    def credential_files(self, sandbox_id: str) -> list[str]:
+        """The well-known credential files sitting on the sandbox's disk, if any."""
+        script = (f"{HARBOR_MARK}\nfor f in {CREDENTIAL_FILES}; do "
+                  '[ -f "$HOME/$f" ] && echo "$f"; done')
+        result = self._run(sandbox_id, script, "Check")
+        return result.stdout.split()
 
     def diff(self, sandbox_id: str, repo: str | None = None) -> str:
         """What the agents changed in one repo (or every repo under ~), as git shows it."""

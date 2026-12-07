@@ -35,9 +35,9 @@ def stops_soon(box: Box, now: datetime) -> bool:
 
 
 def without_agent(box: Box) -> Text:
-    """A live sandbox with a task is still setting up: Harbor labels the agent once it starts."""
-    if box.live and "harbor/task" in box.labels:
-        return Text("◌ setting up", "cyan")
+    """A sandbox with no agent yet: the base builder is the only one that sets up for long."""
+    if box.live and box.labels.get("harbor/base") == "building":
+        return Text("◌ building base", "cyan")
     return Text("■ no agent", "dim")
 
 

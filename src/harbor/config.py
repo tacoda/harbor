@@ -2,8 +2,10 @@
 
 The file never holds a secret: `token_env` names the env var with the Boat API
 key. `git` names a gitconfig profile file: its user.name and user.email go onto
-every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox. `setup`
-builds every new sandbox from nothing, and `env` names local env vars to copy onto it.
+every sandbox, and its `-i` SSH key is the key for `ssh` into a sandbox. `env`
+names local env vars to copy onto every sandbox. `snapshot` names the saved
+snapshot new agents start from, and `base` is the shell script that builds it
+(with `harbor base`), so a new agent starts with your tools already installed.
 """
 
 import os
@@ -17,7 +19,7 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "env", "setup", "live_events", "repo"}
+        "env", "snapshot", "base", "live_events", "repo"}
 REPO_KEYS = {"setup", "serve", "port"}
 
 
@@ -44,7 +46,8 @@ class Settings:
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
     env: tuple[str, ...] = ()  # local env var names, copied onto every sandbox (MCP credentials)
-    setup: str = ""  # shell script that builds every new sandbox, before the repo clone
+    snapshot: str = ""  # the saved snapshot new agents start from, e.g. "base"; empty starts from nothing
+    base: str = ""  # shell script that builds the base image, run by `harbor base`
     live_events: bool = False  # refresh at once on Boat's webhooks, through a cloudflared tunnel
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 

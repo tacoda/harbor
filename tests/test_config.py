@@ -28,10 +28,10 @@ def test_a_missing_token_names_the_env_var(monkeypatch):
 
 def test_env_names_are_read_from_the_environment(tmp_path, monkeypatch):
     path = tmp_path / "config.toml"
-    path.write_text('env = ["CS_ACCESS_TOKEN"]\nsetup = "make tools"\n')
+    path.write_text('env = ["CS_ACCESS_TOKEN"]\nsnapshot = "base"\n')
     monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
     settings = load(path)
-    assert settings.env_values() == {"CS_ACCESS_TOKEN": "t"} and settings.setup == "make tools"
+    assert settings.env_values() == {"CS_ACCESS_TOKEN": "t"} and settings.snapshot == "base"
     monkeypatch.delenv("CS_ACCESS_TOKEN")
     with pytest.raises(ValueError, match="CS_ACCESS_TOKEN"):
         settings.env_values()

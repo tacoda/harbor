@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TextIO
 
+from harbor.base import BaseBuild
 from harbor.commands import dispatch
 from harbor.config import Settings, load
 from harbor.core import Order, error_text
@@ -37,8 +38,13 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--repo", help="owner/name or GitHub URL, cloned to ~/name")
     a.add_argument("--provider", help="required harness: claude, codex, pi, opencode, ...")
     a.add_argument("--model", help="model id (default: the harness default)")
+    a.add_argument("--snapshot", metavar="NAME",
+                   help="start each sandbox from this saved snapshot (default: snapshot in the "
+                        "config)")
     a.add_argument("--orders", metavar="FILE.toml",
                    help="start an agent for every [[order]] in the file; flags become defaults")
+    sub.add_parser("base", help="build the base image: a fresh sandbox runs the config's base "
+                                "script, then the snapshot replaces the old one")
     manage(sub)
     return root
 
@@ -88,7 +94,12 @@ def start_agents(args, connect, io: Streams | None = None, settings: Settings | 
     """Read every order, let Boat check each one, then run them in parallel."""
     io, settings = io or Streams(), settings or Settings()
     try:
-        orders = prepare(from_args(args, io.stdin), settings)
+        orders = from_args(args, io.stdin)
+        # A flag sets the snapshot for every order; an order's own key wins; the config
+        # names the default when neither says one.
+        orders = [replace(order, snapshot=order.snapshot or settings.snapshot)
+                  for order in orders]
+        orders = prepare(orders, settings)
         env = settings.env_values()
         boat = connect()
         for order in orders:
@@ -98,12 +109,29 @@ def start_agents(args, connect, io: Streams | None = None, settings: Settings | 
         return 2
     print(f"Starting {len(orders)} agent(s)…", file=io.err)
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, len(orders))) as pool:
-        start = partial(boat.start_agent, auto_stop_seconds=settings.auto_stop_seconds, env=env,
-                        setup=settings.setup)
+        start = partial(boat.start_agent, auto_stop_seconds=settings.auto_stop_seconds, env=env)
         results = list(pool.map(lambda order: attempt(start, order), orders))
     for _, line in results:
         print(line, file=io.out)
     return 0 if all(ok for ok, _ in results) else 1
+
+
+def build_base(connect, settings: Settings, io: Streams | None = None) -> int:
+    """`harbor base`: a fresh sandbox runs the base script, then the snapshot is replaced."""
+    io = io or Streams()
+    build = None
+    try:
+        boat = connect()
+        build = BaseBuild(boat, settings)
+        snapshot = build.run(lambda text: print(f"harbor: {text}", file=io.err, flush=True))
+    except (ValueError, OSError, RuntimeError, TimeoutError) as error:
+        print(f"harbor: {error}", file=io.err)
+        if build and build.sandbox_id:
+            print("harbor: the builder sandbox is still up; delete it from the TUI",
+                  file=io.err)
+        return 1
+    print(f"{snapshot.name} is ready. New agents start from it.", file=io.out)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -114,6 +142,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(f"harbor: {error}")
     if args.command == "agent":
         sys.exit(start_agents(args, settings.connect, settings=settings))
+    if args.command == "base":
+        sys.exit(build_base(settings.connect, settings))
     try:
         boat = settings.connect()
     except ValueError as error:

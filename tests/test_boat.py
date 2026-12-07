@@ -6,7 +6,7 @@ import pytest
 from boat_sdk.api.boat_api import BoatApi
 from boat_sdk.models.sandbox_event import SandboxEvent
 
-from harbor.boat import Boat, LiveLink, issue, to_line
+from harbor.boat import TOOL_PATH, TOOL_PATH_EXTRA, Boat, LiveLink, issue, to_line
 from harbor.core import (
     Agent,
     Box,
@@ -261,35 +261,38 @@ def test_results_are_every_reply_with_text_newest_first():
     assert api.events.call_args.kwargs["type"] == "response"
 
 
-# Building a sandbox from nothing
+# Building a sandbox from a snapshot, with the tool PATH and forwarded env
 
-def test_an_agent_gets_env_and_runs_setup_before_the_clone():
+def test_the_create_carries_the_tool_path_the_env_and_the_order_snapshot():
     api = stub_api()
-    order = Order(prompt="Fix it", provider="claude", repo="a/b")
-    Boat(api).start_agent(order, env={"CS_ACCESS_TOKEN": "t"}, setup="make tools")
+    order = Order(prompt="Fix it", provider="claude", repo="a/b", snapshot="base")
+    Boat(api).start_agent(order, env={"CS_ACCESS_TOKEN": "t"})
     request = api.create.call_args.kwargs["create_sandbox_request"]
-    assert (request.env, request.var_from) == ({"CS_ACCESS_TOKEN": "t"}, None)
+    assert request.var_from == "base"
+    assert request.env["PATH"] == f"{TOOL_PATH}:{TOOL_PATH_EXTRA}"
+    assert request.env["CS_ACCESS_TOKEN"] == "t"
     scripts = [c.args[1].command.removeprefix("# harbor\n") for c in api.command.call_args_list]
-    assert scripts[0] == "make tools" and "git clone" in scripts[1]
+    assert "git clone" in scripts[0]  # the repo's clone is the only script Harbor runs
 
 
-def test_a_failed_setup_is_recorded_on_the_sandbox_so_it_shows_as_an_issue():
+def test_a_failed_prepare_is_recorded_on_the_sandbox_so_it_shows_as_an_issue():
     api = stub_api()
-    api.command.return_value.actual_instance = SimpleNamespace(success=False, stderr="no uv")
-    with pytest.raises(RuntimeError, match="Setup failed: no uv"):
-        Boat(api).start_agent(Order(prompt="Fix it", provider="claude", repo="a/b"), setup="x")
+    api.command.return_value.actual_instance = SimpleNamespace(success=False, stderr="no gh")
+    with pytest.raises(RuntimeError, match="Setup failed: no gh"):
+        Boat(api).start_agent(Order(prompt="Fix it", provider="claude", repo="a/b"))
     labels = api.update.call_args.args[1].labels
-    assert labels["harbor/error"] == "Setup failed: no uv" and labels["harbor/task"] == "Fix it"
+    assert labels["harbor/error"] == "Setup failed: no gh" and labels["harbor/task"] == "Fix it"
     sandbox = SimpleNamespace(state="ready", error=None, health="ok", health_reason=None,
                               setup_status=None, setup_error=None, labels=labels)
-    assert issue(sandbox) == "Setup failed: no uv"
+    assert issue(sandbox) == "Setup failed: no gh"
 
 
-def test_an_agent_without_env_or_setup_sends_neither():
+def test_an_agent_with_no_env_config_sends_just_the_tool_path():
     api = stub_api()
-    Boat(api).start_agent(Order(prompt="Fix it", provider="claude", repo="a/b"))
-    assert api.create.call_args.kwargs["create_sandbox_request"].env is None
-    assert api.command.call_count == 1
+    Boat(api).start_agent(Order(prompt="Fix it", provider="claude"))
+    request = api.create.call_args.kwargs["create_sandbox_request"]
+    assert request.env == {"PATH": f"{TOOL_PATH}:{TOOL_PATH_EXTRA}"}
+    assert api.command.call_count == 0  # no repo, no repo setup: nothing to run
 
 
 # Live events: one webhook, pointed at Harbor's tunnel
@@ -370,3 +373,40 @@ def test_skill_and_subagent_calls_show_what_they_run():
                                                 "description": "Implement step 2"}}}]
     assert to_line(event("response", content="", tools=tools)).text == (
         "⚙ Skill · nw-deliver\n⚙ Task · nw-software-crafter · Implement step 2")
+
+
+# The base image
+
+def build_api(state="ready", setup_status="done", setup_error=""):
+    api = stub_api(state)
+    api.get.return_value.sandbox = SimpleNamespace(
+        id=ID, state=state, error=None, setup_status=setup_status, setup_error=setup_error)
+    api.list_saved_snapshots.return_value.snapshots = []
+    api.get_saved_snapshot.return_value = SimpleNamespace(
+        name="base", status="ready", source_sandbox_id=ID, size_bytes=1400000000,
+        error=None, created_at=None)
+    return api
+
+
+def test_build_box_makes_an_agentless_sandbox_with_the_script_and_the_tool_path():
+    api = build_api()
+    Boat(api).build_box("make tools", 1800)
+    request = api.create.call_args.kwargs["create_sandbox_request"]
+    assert (request.name, request.labels) == ("base-build", {"harbor/base": "building"})
+    assert request.setup_script == "make tools"
+    assert request.env["PATH"] == f"{TOOL_PATH}:{TOOL_PATH_EXTRA}"
+    assert request.ttl_seconds == 1800
+
+
+def test_setup_state_reports_status_and_error():
+    assert Boat(build_api(setup_status="running")).setup_state(ID) == ("running", "")
+    assert Boat(build_api(setup_status="failed", setup_error="no gh")).setup_state(ID) == (
+        "failed", "no gh")
+
+
+def test_credential_files_list_what_the_disk_holds():
+    api = build_api()
+    api.command.return_value.actual_instance.stdout = ".aws/credentials\n"
+    Boat(api).credential_files(ID)
+    script = api.command.call_args.args[1].command
+    assert ".aws/credentials" in script and ".claude/.credentials.json" in script

@@ -43,15 +43,22 @@ async def test_n_starts_an_agent_with_its_own_sandbox_and_auto_stop():
     boat, _ = await run(["n", choose("provider", "codex"), tuple("tacoda/harbor"), "tab", "tab",
                          tuple("gpt-5"), "tab", tuple("go"), "enter"])
     assert acted(boat) == [("start_agent", Order(prompt="go", provider="codex", model="gpt-5",
-                                                 repo="tacoda/harbor"), 1800, {}, "")]
+                                                 repo="tacoda/harbor"), 1800, {})]
 
 
-async def test_a_new_agent_gets_the_configs_setup_and_env(monkeypatch):
+async def test_a_new_agent_gets_its_env_and_the_configs_snapshot(monkeypatch):
     monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
-    settings = Settings(auto_stop_minutes=30, setup="make tools", env=("CS_ACCESS_TOKEN",))
+    settings = Settings(auto_stop_minutes=30, env=("CS_ACCESS_TOKEN",), snapshot="base")
     steps = ["n", choose("provider", "pi"), "tab", "tab", "tab", tuple("go"), "enter"]
     boat, _ = await run(steps, settings=settings)
-    assert acted(boat)[0][2:] == (1800, {"CS_ACCESS_TOKEN": "t"}, "make tools")
+    assert acted(boat)[0][2:] == (1800, {"CS_ACCESS_TOKEN": "t"})
+    assert acted(boat)[0][1].snapshot == "base"
+
+
+async def test_the_form_offers_the_ready_snapshots_and_the_order_carries_the_choice():
+    boat, _ = await run(["n", choose("provider", "pi"), choose("snapshot", "base"),
+                         "tab", "tab", "tab", tuple("go"), "enter"])
+    assert acted(boat)[0][1].snapshot == "base"
 
 
 async def test_a_new_agent_gets_its_repos_setup_command_from_the_config():
@@ -381,3 +388,42 @@ async def test_logs_are_saved_before_a_sandbox_is_deleted(tmp_path):
 async def test_the_default_theme_is_gruvbox():
     _, theme = await run([], inspect=lambda app: app.theme)
     assert theme == "gruvbox"
+
+
+# Snapshots and the base image
+
+async def test_S_lists_saved_snapshots_and_escape_returns():
+    async def look(app, pilot):
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        app.seen = [str(row.prompt) for row in app.screen.query_one("#snapshot-list").options]
+    _, seen = await run(["S", look, "escape"],
+                        inspect=lambda app: app.seen + [screen_name(app)])
+    assert "base" in seen[0] and seen[-1] == "Screen"
+
+
+async def test_x_on_a_snapshot_deletes_it_after_confirming():
+    boat, _ = await run(["S", "x", "y"])
+    assert ("delete_snapshot", "base") in boat.calls
+
+
+async def test_rebuild_base_asks_first_then_builds_and_reloads(tmp_path):
+    from pathlib import Path
+    script = Path(tmp_path) / "base.sh"
+    script.write_text("make tools\n")
+    settings = Settings(base=str(script), snapshot="base")
+
+    async def answer(app, pilot):
+        await pilot.press("y")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+
+    def look(app):
+        app.seen = [call[0] for call in app.boat.calls]
+
+    boat, _ = await run([lambda app: app.action_rebuild_base(), answer, look],
+                        settings=settings)
+    assert [c[0] for c in boat.calls] == ["build_box", "save_snapshot", "delete"]
+
+

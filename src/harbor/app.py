@@ -22,6 +22,7 @@ from textual.widgets import Footer, Header, OptionList
 
 from harbor.agent_form import AgentForm, Choices
 from harbor.agent_view import AgentDetails
+from harbor.base import BaseBuild
 from harbor.boat import Boat
 from harbor.config import Settings
 from harbor.console import Console
@@ -32,6 +33,7 @@ from harbor.find import Navigate
 from harbor.live_feed import LiveFeed
 from harbor.local import pin, public_key, ssh_command
 from harbor.logs import LOGS, save_logs
+from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
 
 # The highlighted agent's keys. Those that fit only one state hide in the other.
@@ -93,6 +95,7 @@ class Harbor(App):
         Binding("n", "new_agent", "New agent"),
         Binding("C", "copy", "Copy"),
         Binding("slash", "command_palette", "Find"),
+        Binding("S", "snapshots", "Saved snapshots"),
         Binding("q", "quit", "Quit"),
         *AGENT_KEYS,
     ]
@@ -102,8 +105,9 @@ class Harbor(App):
         self.boat = boat
         self.settings = settings
         self.poll_seconds = poll_seconds
-        # The form remembers your provider and model.
-        self.last = Order(prompt="", provider="")
+        # The form remembers your provider, model, and snapshot.
+        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "")
+        self.snapshots: list[str] = []  # names of ready snapshots
         self.repos: list[str] | None = []  # owner/name from gh; None when gh failed
         self.live: LiveFeed | None = None
         self.fleet: list[Pick] = []  # one per sandbox, from the last refresh
@@ -124,6 +128,7 @@ class Harbor(App):
         self.theme = "gruvbox"
         self.reload()
         self.load_repos()
+        self.load_snapshots()
         if self.settings.live_events:
             self.start_live()
         self.set_interval(self.poll_seconds, self.reload)
@@ -152,6 +157,12 @@ class Harbor(App):
         self.repos = repos
         if isinstance(self.screen, AgentForm) and repos:
             self.screen.set_repos(repos)
+
+    @work(thread=True, group="snapshots-list")
+    def load_snapshots(self) -> None:
+        ok, found = self._call(self.boat.snapshots)
+        self.call_from_thread(setattr, self, "snapshots",
+                              [s.name for s in found if s.status == "ready"] if ok else [])
 
     def _pick_for(self, box: Box) -> Pick:
         """The sandbox with its agent, and every reply that agent wrote."""
@@ -232,6 +243,29 @@ class Harbor(App):
         """From the details back to the agent list."""
         self.query_one("#agents", OptionList).focus()
 
+    def action_snapshots(self) -> None:
+        self.push_screen(SnapshotsScreen({p.box.id: p.box.name for p in self.fleet}))
+
+    def action_rebuild_base(self) -> None:
+        """Build the base image again: fresh sandbox, the config's script, a new snapshot."""
+        if not self.settings.base:
+            self.notify('Add base = "path/to/base.sh" to the config to build a base image.',
+                        severity="warning")
+            return
+        name = self.settings.snapshot or "base"
+        question = (f"Build {name} again? A new sandbox runs the base script, then replaces "
+                    "the saved snapshot once it's ready. This can take minutes.")
+        dialog = Confirm(question, "Build")
+        self.push_screen(dialog, lambda yes: yes and self._rebuild_base())
+
+    @work(thread=True, group="base-build")
+    def _rebuild_base(self) -> None:
+        say = lambda text: self.call_from_thread(self.notify, text)
+        ok, _ = self._call(BaseBuild(self.boat, self.settings).run, say)
+        if ok:
+            self.call_from_thread(self.load_snapshots)
+            self.call_from_thread(self.reload)
+
     def action_tab(self, tab: str) -> None:
         self.details.action_tab(tab)
 
@@ -267,6 +301,10 @@ class Harbor(App):
         every agent, and a console for every agent whose sandbox is up."""
         found = self.agent_commands()
         found += [("new agent", "start an agent with its own sandbox (n)", self.action_new_agent)]
+        found += [("saved snapshots", "list, delete, and start agents from saved snapshots (S)",
+                   self.action_snapshots)]
+        found += [("rebuild base image", "a fresh sandbox, the base script, then a new snapshot",
+                   self.action_rebuild_base)]
         for pick in self.fleet:
             text = search_text(pick) if pick.agent else f"sandbox {pick.box.name}"
             found.append((text, "open", partial(self.open_agent, pick.box.id)))
@@ -316,20 +354,23 @@ class Harbor(App):
             self.call_from_thread(self.notify, done)
             self.call_from_thread(self.reload)
 
-    def action_new_agent(self) -> None:
-        """A new agent, with its own new sandbox, built by the config's setup."""
+    def action_new_agent(self, snapshot: str | None = None) -> None:
+        """A new agent, with its own new sandbox: repo, provider, model, prompt."""
         def start(order: Order | None) -> None:
             if order:
                 order = replace(order, setup=self.settings.commands_for(order.repo).setup)
-                self.last = replace(self.last, provider=order.provider, model=order.model)
+                self.last = replace(self.last, provider=order.provider, model=order.model,
+                                    snapshot=order.snapshot)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self._start_agent, order)
-        form = AgentForm("New agent", self.last, Choices(self.boat.providers, self.repos))
+        choices = Choices(self.boat.providers, self.repos, self.snapshots)
+        last = replace(self.last, snapshot=snapshot) if snapshot else self.last
+        form = AgentForm("New agent", last, choices)
         self.push_screen(form, start)
 
     def _start_agent(self, order: Order) -> tuple[str, str]:
         s = self.settings
-        return self.boat.start_agent(order, s.auto_stop_seconds, s.env_values(), s.setup)
+        return self.boat.start_agent(order, s.auto_stop_seconds, s.env_values())
 
     def action_stop_agent(self) -> None:
         if p := self._agent():

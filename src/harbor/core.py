@@ -102,6 +102,28 @@ class Line:
 
 
 @dataclass(frozen=True)
+class Snapshot:
+    """A sandbox frozen under a name. New agents can start from it."""
+
+    name: str
+    status: str  # saving, ready, or failed
+    source: str = ""  # the sandbox it was saved from
+    size_bytes: int | None = None
+    error: str | None = None
+    created: datetime | None = None
+
+
+SNAPSHOT_NAME = re.compile(r"[a-z0-9-]{1,63}")
+
+
+def snapshot_name_problem(name: str) -> str | None:
+    """Why Boat would refuse this snapshot name, or None when it's fine."""
+    if SNAPSHOT_NAME.fullmatch(name):
+        return None
+    return "A saved snapshot's name is 1-63 lowercase letters, digits, or dashes."
+
+
+@dataclass(frozen=True)
 class Artifact:
     """Something an agent made on a sandbox: a repo diff, a file, an image, or a log."""
 
@@ -118,6 +140,7 @@ class Order:
     provider: str
     model: str = ""
     repo: str = ""
+    snapshot: str = ""  # a saved snapshot to start the sandbox from; empty starts from nothing
     setup: str = ""  # the repo's own setup command, run in the clone before the agent starts
 
     @property

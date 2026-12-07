@@ -16,9 +16,9 @@ class FakeBoat:
         if order.provider not in ("claude", "codex", "pi"):
             raise ValueError(f"unknown provider {order.provider}")
 
-    def start_agent(self, order: Order, auto_stop_seconds=None, env=None, setup=""):
+    def start_agent(self, order: Order, auto_stop_seconds=None, env=None):
         self.orders.append(order)
-        self.started = auto_stop_seconds, env, setup
+        self.started = auto_stop_seconds, env
         if order.prompt == self.fail_on:
             raise RuntimeError("Setup failed: auth")
         return "bx_23456789", "c1"
@@ -132,14 +132,15 @@ def test_each_order_gets_its_repos_setup_command(monkeypatch):
     assert boat.orders[0].setup == "make setup"
 
 
-def test_every_agent_gets_the_configs_setup_and_env(monkeypatch):
+def test_every_agent_gets_the_configs_env_and_snapshot(monkeypatch):
     from harbor.config import Settings
     monkeypatch.setenv("CS_ACCESS_TOKEN", "t")
     boat, err = FakeBoat(), io.StringIO()
     args = parser().parse_args(["agent", "--provider", "pi", "go"])
-    settings = Settings(setup="make tools", env=("CS_ACCESS_TOKEN",))
+    settings = Settings(snapshot="base", env=("CS_ACCESS_TOKEN",))
     start_agents(args, lambda: boat, Streams(err=err, stdin=io.StringIO()), settings)
-    assert boat.started == (1800, {"CS_ACCESS_TOKEN": "t"}, "make tools")
+    assert boat.started == (1800, {"CS_ACCESS_TOKEN": "t"})
+    assert boat.orders[0].snapshot == "base"
 
 
 def test_a_missing_env_var_fails_before_any_agent(monkeypatch):
@@ -167,3 +168,44 @@ def test_up_to_eight_orders_start_at_once(tmp_path):
                             boat=BarrierBoat())
     assert code == 0, out
     assert len(orders) == count
+
+
+def test_harbor_base_builds_the_image_and_says_so(tmp_path):
+    from harbor.cli import build_base
+    from harbor.config import Settings
+
+    script = tmp_path / "base.sh"
+    script.write_text("make tools\n")
+
+    class BaseBoat:
+        def __init__(self):
+            self.calls = []
+
+        def build_box(self, script, ttl):
+            self.calls.append(("build_box", script))
+            return "bx_build"
+
+        def setup_state(self, sandbox_id):
+            return "done", ""
+
+        def credential_files(self, sandbox_id):
+            return []
+
+        def save_snapshot(self, sandbox_id, name):
+            self.calls.append(("save_snapshot", sandbox_id, name))
+
+        def wait_snapshot(self, name):
+            from harbor.core import Snapshot
+            return Snapshot(name, "ready")
+
+        def delete(self, sandbox_id):
+            self.calls.append(("delete", sandbox_id))
+
+    boat = BaseBoat()
+    out, err = io.StringIO(), io.StringIO()
+    code = build_base(lambda: boat, Settings(base=str(script), snapshot="base"),
+                      Streams(out=out, err=err))
+    assert code == 0
+    assert "base is ready" in out.getvalue()
+    assert ("delete", "bx_build") in boat.calls
+    assert "base-build" not in out.getvalue()

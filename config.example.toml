@@ -11,10 +11,11 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox (MCP credentials)
 
-# Builds every new sandbox from nothing, before the git identity and the repo clone:
-# setup = '''
-# npm install -g @codescene/codehealth-mcp
-# '''
+# The base image: `snapshot` names the saved snapshot every new agent starts from,
+# and `base` is the script that builds it. Run `harbor base` after changing the script:
+# the script runs on a fresh sandbox, then the snapshot replaces the old one once ready.
+# snapshot = "base"
+# base = "~/base.sh"
 # live_events = true            # refresh at once on Boat's webhooks (needs cloudflared)
 
 # Each repo's own commands, from its codebase (usually make targets or scripts):

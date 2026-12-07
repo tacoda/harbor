@@ -38,7 +38,8 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox
-# setup = '''...'''               # builds every new sandbox (see "Sandbox setup")
+# snapshot = "base"             # the saved snapshot new agents start from (see "The base image")
+# base = "~/base.sh"            # the script that builds it, run by `harbor base`
 # live_events = true            # refresh at once on Boat's webhooks (needs cloudflared)
 # base_url = "https://boat.dev/api/v1"
 
@@ -62,9 +63,11 @@ none; if you open it before `gh` answers, the list fills in when it does.
 ## How an agent and its sandbox fit together
 
 `n` starts an agent: pick a repo, a provider, and a model, and write the task.
-Harbor then creates a sandbox just for it, sets your git identity there, clones
-the repo, and starts the agent. The sandbox's labels remember the agent, its
-task, and its repo, so Harbor knows them even while it's stopped.
+Harbor then creates a sandbox just for it — from the snapshot named in the
+config, when there is one — sets your git identity there, clones the repo,
+runs the repo's own setup command, and starts the agent. The sandbox's labels
+remember the agent, its task, and its repo, so Harbor knows them even while
+it's stopped.
 
 The sandbox has an auto-stop timer (`auto_stop_minutes`, 30 by default). Boat
 resets it while the agent works, so the sandbox stops only once the agent has
@@ -93,6 +96,7 @@ which agents need you:
 | `✓ done` | Its turn is over: read the result, then prompt it again or delete it |
 | `◷ auto-stop soon` | Its sandbox's auto-stop is less than 15 minutes away |
 | `, stopped` | Its sandbox is stopped; Harbor resumes it when you need it |
+| `◌ building base` | A builder sandbox is running the base script (see "The base image") |
 | `■ no agent` | The sandbox has no agent yet |
 
 `n` starts an agent, `C` copies what's highlighted, and `q` quits. Everything refreshes
@@ -182,31 +186,55 @@ serve = "make serve"
 port = 8000
 ```
 
-## Sandbox setup
+## The base image
 
-Every new agent gets a fresh sandbox, and `setup` builds it from nothing. The
-script runs before the git identity, the clone, and the repo's own `setup`, so
-put your tools, plugins, and MCP servers there:
+Every new agent gets its own sandbox, and without a snapshot that sandbox
+starts empty. A base image changes that: one saved snapshot with your tools,
+plugins, and MCP servers already installed, so every new agent starts with
+them and its sandbox is ready in seconds.
+
+The image has a definition, a shell script you keep in a repo:
 
 ```toml
+snapshot = "base"        # every new agent starts from this snapshot
+base = "~/base.sh"       # the script that builds it; `harbor base` runs it
 env = ["CS_ACCESS_TOKEN"]
-
-setup = '''
-export PATH="$HOME/.local/bin:$PATH"
-command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
-npm install -g @codescene/codehealth-mcp
-claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp
-'''
 ```
 
-`env` lists names, never values. When an agent starts, Harbor reads each one
-from your shell and sends it to Boat as the sandbox's env, so the setup script,
-the agent, and its MCP servers all see it. If one is unset, nothing starts and
-Harbor names the missing variable. The values never touch the config file.
+```bash
+# ~/base.sh: runs as the sandbox user on a fresh, empty sandbox
+command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+uv tool install graphifyy nwave-ai
+npm config set prefix ~/.local   # npm's global bin lands on the PATH too
+npm install -g @codescene/codehealth-mcp oh-my-mermaid@0.2.0
+claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp
+```
 
-Setup costs time on every start, because nothing is cached between sandboxes.
-Boat gives one command 600 seconds, and a failed script stops the start with
-the end of its stderr.
+Run `harbor base` (or the palette's "rebuild base image") to build it: a fresh
+sandbox runs the script, and when it's done Harbor saves the sandbox as
+`base`. Saving under a taken name replaces the snapshot once the new one is
+ready, so you keep exactly one. The build takes minutes — Boat runs the script
+in the background, so the 600-second command ceiling doesn't apply. When the
+script fails, the builder sandbox stays up so you can open its console and see
+why; delete it and try again after fixing the script.
+
+To change the image, edit the script and build again. Pin the versions you
+care about, so a rebuild reproduces the image you tested. `S` lists every
+saved snapshot with its status, size, and age; `x` deletes one after you
+confirm, and `Enter` starts a new agent from a ready one.
+
+`env` lists names, never values. When an agent starts, Harbor reads each one
+from your shell and sends it to Boat as the sandbox's env, so the agent and
+its MCP servers see them. If one is unset, nothing starts and Harbor names
+the missing variable. The values never touch the config file. Keep it that
+way on the image too: Harbor checks the disk for credential files (`~/.npmrc`,
+`~/.aws/credentials`, and friends) before it saves the snapshot, and refuses
+if it finds any — a snapshot copies the whole disk, so a token file saved
+during the build would ride along into every agent's sandbox.
+
+Every sandbox's PATH carries the usual tool dirs (`~/.local/bin`,
+`~/.cargo/bin`, `~/go/bin`) without a symlink, so anything installed there
+just runs.
 
 ## Live events
 
@@ -234,9 +262,13 @@ harbor agent --orders orders.toml --provider claude
 ```
 
 An order file lists many tasks as `[[order]]` tables with the same keys as the
-flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`). Flags act as
-defaults. Harbor checks every order before it starts anything, starts up to 8
-at once, prints one line per order, and exits with 1 if any failed.
+flags (`prompt` or `prompt_file`, `repo`, `provider`, `model`, `snapshot`).
+Flags act as defaults. Harbor checks every order before it starts anything,
+starts up to 8 at once, prints one line per order, and exits with 1 if any
+failed.
+
+`harbor base` builds the base image from the config's script (see "The base
+image").
 
 The same commands manage agents after they start, so you can work without the
 TUI at all. Quitting the TUI leaves agents running in the cloud, and the

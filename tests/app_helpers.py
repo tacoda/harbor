@@ -13,6 +13,7 @@ from harbor.core import (
     Box,
     Line,
     Result,
+    Snapshot,
 )
 
 BOX = "bx_23456789"
@@ -43,6 +44,35 @@ class FakeBoat:
         return [Box(BOX, "agent-fix-tests", "ready", live=True, labels=LABELS),
                 Box(OFF, "agent-docs", "archived", live=False,
                     labels={**LABELS, "harbor/agent": "c2", "harbor/task": "write docs"})]
+
+    def snapshots(self):
+        return [Snapshot("base", "ready")]
+
+    def snapshot(self, name):
+        raise KeyError(name)
+
+    def save_snapshot(self, sandbox_id, name):
+        self.calls.append(("save_snapshot", sandbox_id, name))
+        return Snapshot(name, "saving", sandbox_id)
+
+    def wait_snapshot(self, name, poll=0, timeout=0):
+        return Snapshot(name, "ready")
+
+    def build_box(self, script, auto_stop_seconds):
+        self.calls.append(("build_box", script))
+        return "bx_build"
+
+    def setup_state(self, sandbox_id):
+        return "done", ""
+
+    def credential_files(self, sandbox_id):
+        return []
+
+    def delete(self, sandbox_id):
+        self.calls.append(("delete", sandbox_id))
+
+    def delete_snapshot(self, name):
+        self.calls.append(("delete_snapshot", name))
 
     def agent_of(self, box):
         if box.live:

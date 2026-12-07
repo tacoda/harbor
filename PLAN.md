@@ -318,6 +318,24 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     `repo`, not `repos`, because `Settings.repos()` is the gh repo list.)
     Status: setup done; serve and port wait for phase 24.
 
+26. **The base image, again.** Decided 2026-12-07: the per-start `setup` script
+    is gone; saved snapshots come back as the way every new agent starts with
+    its tools. The image keeps a definition, not in the config but in a repo:
+    `base = "~/base.sh"` names a shell script, and `harbor base` (or the
+    palette's "rebuild base image") builds it: a fresh agentless sandbox runs
+    the script through Boat's own background `setupScript` (no 600 s ceiling),
+    then the snapshot replaces the old one once ready, and the sandbox is
+    deleted. There is no save-a-running-sandbox flow (`b` is gone): update the
+    script, build again. `S` lists, deletes, and starts agents from snapshots;
+    the form and `--snapshot` choose one or none. PATH: every create sends the
+    sandbox a full PATH (Boat's default plus `/home/user/.local/bin`,
+    `~/.cargo/bin`, `~/go/bin`), so tools need no symlink; the README's example
+    script sets `npm config set prefix ~/.local` for npm's global bin.
+    Credentials travel as env variables only: the forwarded `env` vars ride at
+    create, and the build refuses to save a snapshot whose disk holds
+    well-known credential files. Verify: unit and pilot tests; live check of
+    the PATH override and one real build still open.
+
 ## Remaining
 
 - Live check of `codex` agents (only `claude` has run live).
