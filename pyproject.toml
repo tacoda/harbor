@@ -1,6 +1,6 @@
 [project]
 name = "harbor-tui"
-version = "0.4.0"
+version = "0.5.0"
 description = "One-key terminal UI for Boat sandboxes and their agents"
 readme = "README.md"
 license = "MIT"
@@ -11,9 +11,13 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "boat-sdk>=1.15.0",
+    "pygments>=2.15",
     "pyte>=0.8.2",
     "textual>=8.2.8",
 ]
+
+[project.optional-dependencies]
+gui = ["pyside6-essentials>=6.9"]
 
 [project.urls]
 Homepage = "https://github.com/tacoda/harbor"
@@ -21,6 +25,7 @@ Repository = "https://github.com/tacoda/harbor"
 
 [project.scripts]
 harbor = "harbor:main"
+harbor-gui = "harbor.gui:main"
 
 [build-system]
 requires = ["uv_build>=0.11.8,<0.12.0"]
@@ -31,6 +36,7 @@ module-name = "harbor"
 
 [dependency-groups]
 dev = [
+    "pyside6-essentials>=6.9",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",

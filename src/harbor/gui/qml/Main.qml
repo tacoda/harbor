@@ -1,0 +1,202 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import "components"
+import "sheets"
+
+ApplicationWindow {
+    id: window
+    width: 1240
+    height: 820
+    minimumWidth: 1040
+    minimumHeight: 640
+    visible: true
+    title: "Harbor"
+    color: theme.bg
+
+    function anySheetOpen() {
+        return newSheet.opened || promptSheet.opened || confirmSheet.opened
+            || snapshotsSheet.opened || urlSheet.opened || aboutSheet.opened
+            || palette.opened
+    }
+
+    function openPrompt(mode) {
+        if (!bridge.hasSelection || (bridge.selected.agentId || "") === "") {
+            bridge.toast("Select an agent with a conversation first.", "warning")
+            return
+        }
+        promptSheet.mode = mode
+        promptSheet.open()
+    }
+
+    function askDelete() {
+        if (bridge.hasSelection) bridge.prepareDelete()
+    }
+
+    function askRebuild() {
+        confirmSheet.title = "Rebuild base image"
+        confirmSheet.message = "A fresh sandbox runs the base script, then replaces the saved snapshot once it is ready. This can take minutes."
+        confirmSheet.confirmText = "Build"
+        confirmSheet.destructive = false
+        confirmSheet.action = function() { bridge.rebuildBase() }
+        confirmSheet.open()
+    }
+
+    function askDeleteSnapshot(name) {
+        confirmSheet.title = "Delete snapshot"
+        confirmSheet.message = "Delete the saved snapshot " + name + " for good? New agents can no longer start from it."
+        confirmSheet.confirmText = "Delete snapshot"
+        confirmSheet.destructive = true
+        confirmSheet.action = function() { bridge.deleteSnapshot(name) }
+        confirmSheet.open()
+    }
+
+    // The native menu bar is built in Python (menu.py) and sends commands here.
+
+    function menuAction(kind, arg) {
+        if (anySheetOpen() && kind !== "about") return
+        switch (kind) {
+        case "new":      bridge.beginNewAgent(""); break
+        case "snapshots": snapshotsSheet.open(); break
+        case "rebuild":  window.askRebuild(); break
+        case "prompt":   window.openPrompt(arg || "prompt"); break
+        case "steer":    window.openPrompt("steer"); break
+        case "delete":   window.askDelete(); break
+        case "palette":  palette.open(); break
+        case "search":   sidebar.focusSearch(); break
+        case "tab":      detail.showTab(arg || "results"); break
+        case "console":  detail.openConsole(); break
+        case "about":    aboutSheet.open(); break
+        }
+    }
+
+    onClosing: detail.shutdownConsole()
+
+    Row {
+        anchors.fill: parent
+
+        Sidebar {
+            id: sidebar
+            width: theme.sidebarWidth
+            height: parent.height
+            onNewAgentRequested: bridge.beginNewAgent("")
+        }
+
+        Rectangle {
+            width: 1
+            height: parent.height
+            color: theme.border
+        }
+
+        DetailPane {
+            id: detail
+            width: parent.width - sidebar.width - 1
+            height: parent.height
+            onPromptRequested: function(mode) { window.openPrompt(mode) }
+            onDeleteRequested: window.askDelete()
+            onNewAgentRequested: bridge.beginNewAgent("")
+        }
+    }
+
+    ToastLayer {}
+    // The native menu bar is macOS-only; these keep the shortcuts on other platforms.
+
+    Shortcut { sequence: "Ctrl+N"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("new") }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("snapshots") }
+    Shortcut { sequence: "Ctrl+R"; enabled: Qt.platform.os !== "osx"; onActivated: bridge.refresh() }
+    Shortcut { sequence: "Ctrl+Return"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("prompt") }
+    Shortcut { sequence: "Ctrl+Alt+Return"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("steer") }
+    Shortcut { sequence: "Ctrl+."; enabled: Qt.platform.os !== "osx"; onActivated: bridge.interruptSelected() }
+    Shortcut { sequence: "Ctrl+T"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("console") }
+    Shortcut { sequence: "Ctrl+Backspace"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("delete") }
+    Shortcut { sequence: "Ctrl+1"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "results") }
+    Shortcut { sequence: "Ctrl+2"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "transcript") }
+    Shortcut { sequence: "Ctrl+3"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "artifacts") }
+    Shortcut { sequence: "Ctrl+4"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "console") }
+    Shortcut { sequence: "Ctrl+F"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("search") }
+    Shortcut { sequence: "Ctrl+K"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("palette") }
+
+
+    NewAgentSheet { id: newSheet }
+    PromptSheet { id: promptSheet }
+    ConfirmSheet { id: confirmSheet }
+    UrlSheet { id: urlSheet }
+    SnapshotsSheet {
+        id: snapshotsSheet
+        onDeleteRequested: function(name) { window.askDeleteSnapshot(name) }
+        onNewAgentRequested: function(name) { bridge.beginNewAgent(name) }
+        onRebuildRequested: window.askRebuild()
+    }
+    Sheet {
+        id: aboutSheet
+        objectName: "aboutSheet"
+        title: "Harbor"
+        message: "A desktop window over Boat sandboxes and the agents that run in them. Each agent gets exactly one sandbox, made when it starts and deleted when you close it."
+        confirmText: "Done"
+        cancelText: ""
+        onConfirmed: aboutSheet.close()
+
+        Column {
+            width: parent.width
+            spacing: 10
+            Text {
+                text: "Version " + bridge.version
+                color: theme.dim
+                font.family: theme.mono
+                font.pixelSize: 11
+            }
+            Text {
+                width: parent.width
+                text: "Config: " + bridge.configPath + "\nLogs:   " + bridge.logsPath
+                color: theme.muted
+                font.family: theme.mono
+                font.pixelSize: 10
+                wrapMode: Text.Wrap
+            }
+            Row {
+                spacing: 10
+                HarborButton { text: "Open config"; onClicked: bridge.openConfig() }
+                HarborButton { text: "Open logs"; onClicked: bridge.openLogs() }
+            }
+        }
+    }
+    PaletteSheet {
+        id: palette
+        onPromptRequested: function(mode) { window.openPrompt(mode) }
+        onDeleteRequested: window.askDelete()
+        onSnapshotsRequested: snapshotsSheet.open()
+        onRebuildRequested: window.askRebuild()
+        onTabRequested: function(tab) { detail.showTab(tab) }
+        onAgentRequested: function(boxId) {
+            bridge.selectAgent(boxId)
+            detail.showTab("results")
+        }
+    }
+
+    Connections {
+        target: bridge
+        function onNewAgentRequested(snapshot) {
+            newSheet.snapshotOverride = snapshot
+            newSheet.open()
+        }
+        function onDeleteReady(question) {
+            confirmSheet.title = "Delete agent"
+            confirmSheet.message = question
+            confirmSheet.confirmText = "Delete sandbox"
+            confirmSheet.destructive = true
+            confirmSheet.action = function() { bridge.deleteSelected() }
+            confirmSheet.open()
+        }
+        function onUatReady(title, url) {
+            urlSheet.title = title
+            urlSheet.url = url
+            urlSheet.open()
+        }
+        function onAgentStarted() {
+            detail.showTab("results")
+        }
+        function onMenuCommand(kind, arg) {
+            window.menuAction(kind, arg)
+        }
+    }
+}

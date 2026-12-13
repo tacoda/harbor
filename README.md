@@ -26,6 +26,63 @@ harbor
 
 To run from a clone instead, use `uv run harbor`.
 
+## The desktop app
+
+Harbor also has a desktop window. It shows the same agents, the same status
+words, and the same four tabs as the TUI, over the same Boat seam.
+
+```bash
+uv tool install 'harbor-tui[gui]'
+harbor gui
+```
+
+The window is PySide6 (Qt 6) with a Qt Quick shell. It runs in the same Python
+process as the rest of Harbor, so there is no second service or language. Qt
+Quick paints on the GPU, the window uses the system font and the native macOS
+menu bar, and the Console tab is a real pty-backed terminal inside the app. The
+palette is PLEXUS's dark slate moved to blues and purples, with white type, a
+near-black shell, and a small warm yellow for what needs you.
+
+The left side lists every agent. `needs you` is yellow, `working` is blue,
+`done` is quiet white, an error is red, and a stopped sandbox says so. The
+right side follows the cursor and opens on Results.
+
+| Shortcut | Action |
+| --- | --- |
+| `⌘N` | new agent |
+| `⌘K` | find an agent or run a command |
+| `⌘F` | search the agent list |
+| `⌘↩` | prompt the highlighted agent |
+| `⌥⌘↩` | steer its running turn |
+| `⌘.` | interrupt it |
+| `⌘T` | open its console |
+| `⌘1` … `⌘4` | Results, Transcript, Artifacts, Console |
+| `⌘R` | refresh |
+| `⇧⌘S` | saved snapshots |
+| `⌘⌫` | delete the agent's sandbox |
+
+The menu bar carries the same commands. On other platforms the same shortcuts
+work without the native menu bar. In the console, `⌘V` pastes and `Ctrl+]`
+leaves the terminal running while you go back to the rest of the window.
+
+Config, agents, and logs are shared with the TUI: `harbor gui` reads
+`~/.config/harbor/config.toml` and writes logs to the same folder. Quitting the
+window leaves agents running in the cloud. The `harbor-gui` command opens the
+same window directly, for a launcher or an app bundle.
+
+### A macOS app bundle
+
+For a real Dock entry, app name, and icon:
+
+```bash
+scripts/install-macos-app.sh
+open ~/Applications/Harbor.app
+```
+
+The bundle wraps this checkout with `uv run --project`, so it is a developer
+convenience, not a signed distributable. `HARBOR_APP=/path/to/Harbor.app` puts
+it somewhere else.
+
 ## Config
 
 Every key is optional, and the file never holds a secret:

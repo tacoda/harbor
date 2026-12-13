@@ -1,0 +1,296 @@
+import QtQuick
+import QtQuick.Controls
+import "../components"
+
+Sheet {
+    id: sheet
+    objectName: "newAgentSheet"
+    title: "New agent"
+    message: "It gets its own sandbox: the repo is cloned at ~/name, the repo's setup runs, then the agent starts."
+    confirmText: "Start agent"
+    width: 620
+    confirmEnabled: taskField.text.trim() !== "" && providerBox.currentIndex >= 0
+
+    property string snapshotOverride: ""
+    property var snapshotNames: ["None"]
+
+    function refreshSnapshots() {
+        var names = ["None"]
+        for (var i = 0; i < bridge.snapshots.length; i++) names.push(bridge.snapshots[i].name)
+        snapshotNames = names
+        var want = sheet.snapshotOverride || bridge.lastSnapshot
+        var at = names.indexOf(want)
+        snapshotBox.currentIndex = at >= 0 ? at : 0
+    }
+
+    function reset() {
+        repoBox.editText = ""
+        providerBox.currentIndex = bridge.providers.indexOf(bridge.lastProvider)
+        modelField.text = bridge.lastModel
+        taskField.text = ""
+        sheet.error = ""
+        refreshSnapshots()
+    }
+
+    onOpened: {
+        bridge.loadSnapshots()
+        reset()
+        repoBox.forceActiveFocus()
+    }
+
+    onConfirmed: {
+        var repo = repoBox.editText !== "" ? repoBox.editText : (repoBox.currentIndex >= 0 ? repoBox.textAt(repoBox.currentIndex) : "")
+        var provider = providerBox.currentIndex >= 0 ? providerBox.textAt(providerBox.currentIndex) : ""
+        var snapshot = snapshotBox.currentIndex > 0 ? snapshotNames[snapshotBox.currentIndex] : ""
+        var problem = bridge.startAgent(repo, provider, modelField.text, taskField.text, snapshot)
+        if (problem !== "") {
+            sheet.error = problem
+        } else {
+            sheet.snapshotOverride = ""
+            sheet.close()
+        }
+    }
+
+    Connections {
+        target: bridge
+        function onSnapshotsChanged() { if (sheet.opened) sheet.refreshSnapshots() }
+        function onNewAgentFailed(message) { if (sheet.opened) sheet.error = message }
+    }
+
+    Column {
+        width: parent.width
+        spacing: 6
+        Text { text: "REPOSITORY"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        ComboBox {
+            id: repoBox
+            objectName: "repoBox"
+            width: parent.width
+            height: 34
+            editable: true
+            currentIndex: -1
+            model: bridge.repos
+            font.pixelSize: 12
+            palette.text: theme.text
+            palette.buttonText: theme.text
+            palette.base: theme.surface2
+            palette.window: theme.surface2
+            palette.highlight: theme.accent
+            palette.highlightedText: theme.white
+            background: Rectangle {
+                radius: 7
+                color: theme.surface2
+                border.width: 1
+                border.color: repoBox.activeFocus ? theme.accent : theme.border
+            }
+            indicator: Text {
+                x: parent.width - width - 12
+                y: (parent.height - height) / 2
+                text: "⌄"
+                color: theme.muted
+                font.pixelSize: 12
+            }
+            contentItem: TextField {
+                leftPadding: 10
+                rightPadding: 28
+                text: repoBox.editable ? repoBox.editText : ""
+                color: theme.text
+                font.pixelSize: 12
+                selectByMouse: true
+                placeholderText: bridge.reposLoading ? "Loading repos…" : "owner/name, or a GitHub URL (optional)"
+                palette.placeholderText: theme.muted
+                palette.highlight: theme.accent
+                palette.highlightedText: theme.white
+                background: null
+                onTextEdited: repoBox.editText = text
+            }
+            popup: Popup {
+                y: repoBox.height + 4
+                width: repoBox.width
+                implicitHeight: Math.min(contentItem.implicitHeight + 8, 260)
+                palette.window: theme.surface2
+                palette.windowText: theme.text
+                palette.highlight: theme.selection
+                palette.highlightedText: theme.white
+                background: Rectangle { color: theme.surface2; radius: 8; border.width: 1; border.color: theme.borderBright }
+                contentItem: ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: repoBox.delegateModel
+                    currentIndex: repoBox.highlightedIndex
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                }
+            }
+        }
+    }
+
+    Column {
+        width: parent.width
+        spacing: 6
+        Text { text: "PROVIDER"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        ComboBox {
+            id: providerBox
+            objectName: "providerBox"
+            width: parent.width
+            height: 34
+            currentIndex: -1
+            model: bridge.providers
+            font.pixelSize: 12
+            palette.text: theme.text
+            palette.buttonText: theme.text
+            palette.base: theme.surface2
+            palette.window: theme.surface2
+            palette.highlight: theme.accent
+            palette.highlightedText: theme.white
+            background: Rectangle {
+                radius: 7
+                color: theme.surface2
+                border.width: 1
+                border.color: providerBox.activeFocus ? theme.accent : theme.border
+            }
+            contentItem: Text {
+                leftPadding: 10
+                text: providerBox.currentIndex >= 0 ? providerBox.displayText : "provider (required)"
+                color: providerBox.currentIndex >= 0 ? theme.text : theme.muted
+                font.pixelSize: 12
+                verticalAlignment: Text.AlignVCenter
+            }
+            indicator: Text {
+                x: parent.width - width - 12
+                y: (parent.height - height) / 2
+                text: "⌄"
+                color: theme.muted
+                font.pixelSize: 12
+            }
+            popup: Popup {
+                y: providerBox.height + 4
+                width: providerBox.width
+                implicitHeight: Math.min(contentItem.implicitHeight + 8, 240)
+                palette.window: theme.surface2
+                palette.windowText: theme.text
+                palette.highlight: theme.selection
+                palette.highlightedText: theme.white
+                background: Rectangle { color: theme.surface2; radius: 8; border.width: 1; border.color: theme.borderBright }
+                contentItem: ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: providerBox.delegateModel
+                    currentIndex: providerBox.highlightedIndex
+                }
+            }
+        }
+    }
+
+    Column {
+        width: parent.width
+        spacing: 6
+        Text { text: "MODEL"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        TextField {
+            id: modelField
+            objectName: "modelField"
+            width: parent.width
+            height: 34
+            placeholderText: "blank: the harness default"
+            color: theme.text
+            font.pixelSize: 12
+            leftPadding: 10
+            palette.placeholderText: theme.muted
+            palette.highlight: theme.accent
+            palette.highlightedText: theme.white
+            background: Rectangle {
+                radius: 7
+                color: theme.surface2
+                border.width: 1
+                border.color: modelField.activeFocus ? theme.accent : theme.border
+            }
+        }
+    }
+
+    Column {
+        width: parent.width
+        spacing: 6
+        Text { text: "SNAPSHOT"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        ComboBox {
+            id: snapshotBox
+            objectName: "snapshotBox"
+            width: parent.width
+            height: 34
+            model: sheet.snapshotNames
+            font.pixelSize: 12
+            palette.text: theme.text
+            palette.buttonText: theme.text
+            palette.base: theme.surface2
+            palette.window: theme.surface2
+            palette.highlight: theme.accent
+            palette.highlightedText: theme.white
+            background: Rectangle {
+                radius: 7
+                color: theme.surface2
+                border.width: 1
+                border.color: snapshotBox.activeFocus ? theme.accent : theme.border
+            }
+            contentItem: Text {
+                leftPadding: 10
+                text: snapshotBox.displayText
+                color: theme.text
+                font.pixelSize: 12
+                verticalAlignment: Text.AlignVCenter
+            }
+            indicator: Text {
+                x: parent.width - width - 12
+                y: (parent.height - height) / 2
+                text: "⌄"
+                color: theme.muted
+                font.pixelSize: 12
+            }
+            popup: Popup {
+                y: snapshotBox.height + 4
+                width: snapshotBox.width
+                implicitHeight: Math.min(contentItem.implicitHeight + 8, 240)
+                palette.window: theme.surface2
+                palette.windowText: theme.text
+                palette.highlight: theme.selection
+                palette.highlightedText: theme.white
+                background: Rectangle { color: theme.surface2; radius: 8; border.width: 1; border.color: theme.borderBright }
+                contentItem: ListView {
+                    clip: true
+                    implicitHeight: contentHeight
+                    model: snapshotBox.delegateModel
+                    currentIndex: snapshotBox.highlightedIndex
+                }
+            }
+        }
+    }
+
+    Column {
+        width: parent.width
+        spacing: 6
+        Text { text: "TASK"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        TextArea {
+            id: taskField
+            objectName: "taskField"
+            width: parent.width
+            height: 104
+            placeholderText: "What should the agent do?"
+            color: theme.text
+            font.pixelSize: 13
+            wrapMode: TextArea.Wrap
+            leftPadding: 10
+            topPadding: 9
+            palette.placeholderText: theme.muted
+            palette.highlight: theme.accent
+            palette.highlightedText: theme.white
+            background: Rectangle {
+                radius: 7
+                color: theme.surface2
+                border.width: 1
+                border.color: taskField.activeFocus ? theme.accent : theme.border
+            }
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Return && (event.modifiers & Qt.ControlModifier)) {
+                    sheet.confirmed()
+                    event.accepted = true
+                }
+            }
+        }
+    }
+}

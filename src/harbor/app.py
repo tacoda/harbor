@@ -20,6 +20,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import Footer, Header, OptionList
 
+from harbor import remote
 from harbor.agent_form import AgentForm, Choices
 from harbor.agent_view import AgentDetails
 from harbor.base import BaseBuild
@@ -31,7 +32,6 @@ from harbor.dashboard import Dashboard
 from harbor.dialogs import Ask, Confirm, ResultScreen
 from harbor.find import Navigate
 from harbor.live_feed import LiveFeed
-from harbor.local import pin, public_key, ssh_command
 from harbor.logs import LOGS, save_logs
 from harbor.snapshots_view import SnapshotsScreen
 from harbor.view import Pick, search_text
@@ -429,10 +429,7 @@ class Harbor(App):
             self.call_from_thread(view.attach, pick.box.id, Console(argv, f"console {pick.box.name}"))
 
     def _ssh_argv(self, pick: Pick) -> list[str]:
-        self.boat.wake(pick.box.id)
-        key = self.settings.key
-        target = self.boat.ssh(pick.box.id, public_key(key))
-        return ssh_command(target, key, pinned=pin(target))
+        return remote.console_argv(self.boat, self.settings, pick.box.id)
 
     @work(thread=True)
     def action_desktop(self) -> None:
@@ -459,24 +456,21 @@ class Harbor(App):
                         severity="warning")
             return
         self.notify("Serving for UAT…")
-        self._serve(pick, Order(prompt="", provider="", repo=repo).folder, commands)
+        self._serve(pick, repo, commands)
 
     @work(thread=True, group="uat")
-    def _serve(self, pick: Pick, folder: str, commands) -> None:
-        ok, url = self._call(self._wake_and_serve, pick.box.id, folder, commands)
+    def _serve(self, pick: Pick, repo: str, commands) -> None:
+        ok, url = self._call(self._wake_and_serve, pick.box.id, repo, commands)
         if ok:
             text = (f"{url}\n\nThe URL carries a token: anyone holding all of it can open the "
                     "app, so share it only with your testers. Press C to copy it.")
             self.call_from_thread(self.push_screen, ResultScreen(f"UAT: {pick.box.name}", text))
 
-    def _wake_and_serve(self, box_id: str, folder: str, commands) -> str:
-        self.boat.wake(box_id)
-        return self.boat.serve(box_id, folder, commands.serve, commands.port)
+    def _wake_and_serve(self, box_id: str, repo: str, commands) -> str:
+        return remote.serve_for_uat(self.boat, box_id, repo, commands)
 
     def _resume_and_prompt(self, pick: Pick, text: str) -> None:
-        self.boat.wake(pick.box.id)
-        self.boat.prompt(pick.box.id, pick.agent, text)
+        remote.prompt(self.boat, pick.box.id, pick.agent, text)
 
     def _desktop_url(self, pick: Pick) -> str | None:
-        self.boat.wake(pick.box.id)
-        return self.boat.desktop_url(pick.box.id)
+        return remote.desktop_url(self.boat, pick.box.id)

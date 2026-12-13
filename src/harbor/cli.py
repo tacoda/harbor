@@ -45,6 +45,7 @@ def parser() -> argparse.ArgumentParser:
                    help="start an agent for every [[order]] in the file; flags become defaults")
     sub.add_parser("base", help="build the base image: a fresh sandbox runs the config's base "
                                 "script, then the snapshot replaces the old one")
+    sub.add_parser("gui", help="open the desktop app (needs the gui extra)")
     manage(sub)
     return root
 
@@ -148,6 +149,13 @@ def main(argv: list[str] | None = None) -> None:
         boat = settings.connect()
     except ValueError as error:
         sys.exit(f"harbor: {error}")
+    if args.command == "gui":
+        try:
+            from harbor.gui.main import run_gui
+        except ImportError:
+            sys.exit("harbor: the desktop app needs PySide6. "
+                     "Install it with: uv tool install 'harbor-tui[gui]'")
+        sys.exit(run_gui(settings, boat, exit_process=True))
     if args.command:
         sys.exit(dispatch(args, boat, settings, Streams()))
 

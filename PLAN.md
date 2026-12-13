@@ -337,6 +337,24 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     well-known credential files. Verify: unit and pilot tests; live check of
     the PATH override and one real build still open.
 
+27. **The desktop app.** Decided 2026-12-13: Harbor gets a GUI for the same
+    agents, not a second product. The stack is PySide6 (Qt 6) with a Qt Quick
+    shell, because it runs in Harbor's own Python process (no bridge service,
+    no second language), paints on the GPU, and gives the window a native menu
+    bar, system font, and title bar. One seam stays: QML talks to a `Bridge`
+    object, which calls the existing `harbor.boat.Boat` class. The screen
+    follows the TUI: every agent on the left with the same status words (error,
+    working, needs you, done, stopped), and Results, Transcript, Artifacts, and
+    Console on the right. Artifacts load only when their tab opens; the console
+    is a pty plus pyte painted into the window, so it is the same `ssh` session
+    the TUI runs. Menus are built in Python because QML `MenuBar` gets its own
+    context; the window palette is PLEXUS's dark slate moved to blues and
+    purples, with white, near-black, and a small warm yellow. On macOS the
+    menu bar is native; `scripts/install-macos-app.sh` wraps the checkout in
+    `~/Applications/Harbor.app` for a real Dock name and icon.
+    Verify: bridge and support unit tests, a QML smoke test with no warnings, a
+    real pty test, and screenshots of each screen and sheet.
+
 ## Remaining
 
 - Live check of `codex` agents (only `claude` has run live).

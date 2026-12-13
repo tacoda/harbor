@@ -270,8 +270,8 @@ async def test_the_shell_tab_survives_going_home_and_back(monkeypatch):
 
 
 async def test_the_shell_wakes_the_sandbox_and_pins_the_host(monkeypatch):
-    monkeypatch.setattr("harbor.app.public_key", lambda key: "ssh-ed25519 AAAA me")
-    monkeypatch.setattr("harbor.app.pin", lambda target: True)
+    monkeypatch.setattr("harbor.remote.public_key", lambda key: "ssh-ed25519 AAAA me")
+    monkeypatch.setattr("harbor.remote.pin", lambda target: True)
     monkeypatch.setattr("harbor.agent_view.AgentDetails.attach",
                         lambda self, box_id, console: setattr(self.app, "argv", console.argv))
     boat = FakeBoat()
