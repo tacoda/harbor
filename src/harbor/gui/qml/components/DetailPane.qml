@@ -48,11 +48,11 @@ Item {
         anchors.bottom: footer.top
         visible: !bridge.hasSelection
         glyph: "⚓"
-        title: bridge.agentCount === 0 ? "No agents yet" : "Select an agent"
-        body: bridge.agentCount === 0
-              ? "Start an agent and it gets its own sandbox: the repo is cloned, the setup runs, and the agent starts."
-              : "Pick an agent on the left to read its results, watch its transcript, or open a console."
-        actionText: bridge.agentCount === 0 ? "Start an agent" : ""
+        title: bridge.fleetLoaded ? "Select an agent" : "Loading agents"
+        body: bridge.fleetLoaded
+              ? "Pick an agent on the left to read its results, watch its transcript, or open a console."
+              : "Harbor is checking the fleet."
+        actionText: ""
         onAction: root.newAgentRequested()
     }
 

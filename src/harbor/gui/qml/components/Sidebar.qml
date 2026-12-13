@@ -10,6 +10,7 @@ Rectangle {
     signal newAgentRequested()
     signal settingsRequested()
     signal ordersRequested()
+    signal harborRequested()
 
     function focusSearch() {
         search.forceActiveFocus()
@@ -48,23 +49,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 9
 
-            Rectangle {
+            BrandMark {
+                markSize: 34
                 Layout.preferredWidth: 34
                 Layout.preferredHeight: 34
-                radius: 10
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#1c2238" }
-                    GradientStop { position: 1.0; color: "#0b0e18" }
-                }
-                border.width: 1
-                border.color: theme.borderBright
-
-                Image {
-                    anchors.centerIn: parent
-                    source: "../../assets/anchor.svg"
-                    sourceSize.width: 22
-                    sourceSize.height: 22
-                }
             }
 
             Text {
@@ -224,7 +212,8 @@ Rectangle {
                 width: parent.width - 30
                 horizontalAlignment: Text.AlignHCenter
                 visible: list.count === 0
-                text: bridge.search !== "" ? "No agents match." : "No agents yet.\nStart one with ⌘N."
+                text: !bridge.fleetLoaded ? "Loading…"
+                      : bridge.search !== "" ? "No agents match." : "No agents yet."
                 color: theme.muted
                 font.pixelSize: 11
                 lineHeight: 1.4
@@ -279,6 +268,25 @@ Rectangle {
                 font.family: theme.mono
             }
             Item { Layout.fillWidth: true }
+            Row {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 4
+                Icon { name: "ship"; size: 11; color: harborMouse.containsMouse ? theme.text : theme.muted }
+                Text {
+                    text: "Harbor"
+                    color: harborMouse.containsMouse ? theme.text : theme.muted
+                    font.pixelSize: 9
+                    font.family: theme.mono
+                    MouseArea {
+                        id: harborMouse
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.harborRequested()
+                    }
+                }
+            }
             Row {
                 Layout.alignment: Qt.AlignVCenter
                 spacing: 4

@@ -112,6 +112,36 @@ def selected_detail(pick: Pick, now: datetime | None = None) -> dict:
     return row
 
 
+def harbor_zone(row: dict) -> str:
+    """Where this agent's boat sits in the control plane."""
+    status, live = row["status"], row["live"]
+    if status == "error":
+        return "drydock"
+    if status in ("building", "empty"):
+        return "shipyard"
+    if not live:
+        return "anchorage"
+    if status == "working":
+        return "water"
+    if status == "needs-you":
+        return "quay"
+    return "slips"
+
+
+def harbor_rows(fleet: list[Pick], now: datetime | None = None) -> list[dict]:
+    """Every agent as a boat, with its zone and its slot within that zone."""
+    now = now or datetime.now(UTC)
+    rows = [agent_row(pick, now) for pick in fleet]
+    counts: dict[str, int] = {}
+    for row in rows:
+        row["zone"] = harbor_zone(row)
+        row["slot"] = counts.get(row["zone"], 0)
+        counts[row["zone"]] = row["slot"] + 1
+    for row in rows:
+        row["count"] = counts[row["zone"]]
+    return rows
+
+
 def result_rows(pick: Pick) -> list[dict]:
     """Every reply with text, newest first. Tool-only turns have no reply."""
     results = sorted(pick.agent.results if pick.agent else (),

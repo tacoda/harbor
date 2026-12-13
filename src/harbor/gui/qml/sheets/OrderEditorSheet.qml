@@ -24,7 +24,7 @@ Sheet {
     function load() {
         nameField.text = orderData.name || ""
         promptField.text = orderData.prompt || ""
-        providerField.text = orderData.provider || ""
+        providerBox.editText = orderData.provider || ""
         repoField.text = orderData.repo || ""
         modelField.text = orderData.model || ""
         snapshotField.text = orderData.snapshot || ""
@@ -51,7 +51,7 @@ Sheet {
         var problem = bridge.saveOrder({
             "name": nameField.text,
             "prompt": promptField.text,
-            "provider": providerField.text,
+            "provider": providerBox.editText,
             "repo": repoField.text,
             "model": modelField.text,
             "snapshot": snapshotField.text,
@@ -146,11 +146,76 @@ Sheet {
             RowLayout {
                 width: parent.width
                 spacing: 12
-                SettingsField {
-                    id: providerField
+                Column {
                     Layout.fillWidth: true
-                    label: "Provider"
-                    placeholder: "prime-agent"
+                    Layout.preferredWidth: 220
+                    spacing: 4
+                    Text {
+                        text: "PROVIDER"
+                        color: theme.muted
+                        font.pixelSize: 9
+                        font.family: theme.mono
+                        font.letterSpacing: 1.1
+                    }
+                    ComboBox {
+                        id: providerBox
+                        objectName: "orderProviderBox"
+                        width: parent.width
+                        height: 32
+                        editable: true
+                        currentIndex: -1
+                        model: bridge.providerChoices
+                        font.pixelSize: 12
+                        palette.text: theme.text
+                        palette.buttonText: theme.text
+                        palette.base: theme.surface2
+                        palette.window: theme.surface2
+                        palette.highlight: theme.accent
+                        palette.highlightedText: theme.white
+                        background: Rectangle {
+                            radius: 7
+                            color: theme.surface2
+                            border.width: 1
+                            border.color: providerBox.activeFocus ? theme.accent : theme.border
+                        }
+                        contentItem: TextField {
+                            leftPadding: 10
+                            rightPadding: 28
+                            text: providerBox.editText
+                            color: theme.text
+                            font.pixelSize: 12
+                            selectByMouse: true
+                            placeholderText: "prime-agent"
+                            palette.placeholderText: theme.muted
+                            palette.highlight: theme.accent
+                            palette.highlightedText: theme.white
+                            background: null
+                            onTextEdited: providerBox.editText = text
+                        }
+                        indicator: Text {
+                            x: parent.width - width - 12
+                            y: (parent.height - height) / 2
+                            text: "⌄"
+                            color: theme.muted
+                            font.pixelSize: 12
+                        }
+                        popup: Popup {
+                            y: providerBox.height + 4
+                            width: providerBox.width
+                            implicitHeight: Math.min(contentItem.implicitHeight + 8, 220)
+                            palette.window: theme.surface2
+                            palette.windowText: theme.text
+                            palette.highlight: theme.selection
+                            palette.highlightedText: theme.white
+                            background: Rectangle { color: theme.surface2; radius: 8; border.width: 1; border.color: theme.borderBright }
+                            contentItem: ListView {
+                                clip: true
+                                implicitHeight: contentHeight
+                                model: providerBox.delegateModel
+                                currentIndex: providerBox.highlightedIndex
+                            }
+                        }
+                    }
                 }
                 SettingsField {
                     id: repoField

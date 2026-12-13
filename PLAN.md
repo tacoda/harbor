@@ -367,10 +367,28 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     while open; `harbor orders daemon` runs them unattended. One machine keeps
     one scheduler through a lock file. The CLI can list, run one, run all, and
     daemonize the same list. Settings and defaults have a GUI: `Settings…` edits
-    the config, including `default_provider`/`default_model`, and the new-agent
-    and new-order forms prefill them. Icons are Lucide-style line SVGs tinted
+    the config, including `default_provider`, `default_model`, and
+    `provider_choices`; the new-agent and new-order forms prefill the defaults
+    and offer those choices. A separate `gh_config` keeps Harbor's GitHub
+    account out of the main gh login, and a missing token names the exact
+    profile login command. Icons are Lucide-style line SVGs tinted
     through one QML image provider. Verify: schedule/orderlist/config/CLI/bridge
     tests; focus and cancel QML tests; screenshots of every view.
+
+29. **The harbor control plane.** Decided 2026-12-13: the desktop app gets a
+    whole-fleet control plane styled as a night harbor map. The map has an open
+    sea, a basin enclosed by land and a breakwater, a quay, docks, an anchorage,
+    a dry dock, a shipyard, and a lighthouse. It is animated: water shimmer,
+    bobbing wakes, pulsing mast lights, and a sweeping light. Every agent is the
+    same boat silhouette; its berth and mast light carry the state, a harness
+    monogram sits on the sail, a stable repo pennant at the bow, and a clock
+    appears when the sandbox will auto-stop soon. Hovering gives a compact card;
+    clicking opens a right-hand inspector with the full state, latest reply, and
+    actions, while the map narrows. The standard agents view remains one button,
+    menu item, or shortcut away. An empty fleet is just an empty harbor with a
+    Start an agent button, not a separate no-agents page. Verify: harbor-zone
+    support tests, bridge harborBoats/fleetLoaded tests, QML smoke tests, and
+    screenshots of the populated, inspected, hovered, and empty harbor.
 
 ## Remaining
 

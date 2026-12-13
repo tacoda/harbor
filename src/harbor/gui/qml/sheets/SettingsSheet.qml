@@ -21,12 +21,14 @@ Sheet {
         sshField.text = form.ssh_key || ""
         ownersField.text = (form.repo_owners || []).join(", ")
         ghUserField.text = form.gh_user || ""
+        ghConfigField.text = form.gh_config || ""
         autoStopField.text = String(form.auto_stop_minutes)
         envField.text = (form.env || []).join(", ")
         snapshotField.text = form.snapshot || ""
         baseField.text = form.base || ""
         defaultProviderField.text = form.default_provider || ""
         defaultModelField.text = form.default_model || ""
+        providerChoicesField.text = (form.provider_choices || []).join(", ")
         liveSwitch.checked = !!form.live_events
         repoModel.clear()
         var repos = form.repo || []
@@ -60,6 +62,7 @@ Sheet {
             "ssh_key": sshField.text,
             "repo_owners": ownersField.text,
             "gh_user": ghUserField.text,
+            "gh_config": ghConfigField.text,
             "auto_stop_minutes": autoStopField.text,
             "env": envField.text,
             "snapshot": snapshotField.text,
@@ -67,6 +70,7 @@ Sheet {
             "live_events": liveSwitch.checked,
             "default_provider": defaultProviderField.text,
             "default_model": defaultModelField.text,
+            "provider_choices": providerChoicesField.text,
             "repo": repos
         })
         if (problem !== "") sheet.error = problem
@@ -172,9 +176,15 @@ Sheet {
                     placeholder: "the active account"
                 }
             }
+            SettingsField {
+                id: ghConfigField
+                width: parent.width
+                label: "GitHub CLI config"
+                placeholder: "~/.config/gh-tacoda (blank: the active gh profile)"
+            }
             Text {
                 width: parent.width
-                text: "The repo list comes from gh repo list. Leave owners blank to list your own repos."
+                text: "The repo list comes from gh repo list. A separate profile keeps Harbor's GitHub account out of your main gh login: GH_CONFIG_DIR=~/.config/gh-tacoda gh auth login."
                 color: theme.muted
                 font.pixelSize: 9
                 wrapMode: Text.Wrap
@@ -206,9 +216,15 @@ Sheet {
                     placeholder: "deepseek-v4.1-flash:high"
                 }
             }
+            SettingsField {
+                id: providerChoicesField
+                width: parent.width
+                label: "Provider choices"
+                placeholder: "prime-agent, opencode, pi (blank: every provider)"
+            }
             Text {
                 width: parent.width
-                text: "A new order starts with these; change them in the form whenever you want."
+                text: "A new order starts with the default harness and model; these are the harnesses the forms offer."
                 color: theme.muted
                 font.pixelSize: 9
                 wrapMode: Text.Wrap

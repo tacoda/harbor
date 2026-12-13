@@ -57,6 +57,7 @@ def test_the_window_loads_without_qml_warnings(qapp):
     assert not warnings, [warning.toString() for warning in warnings]
     assert roots[0].findChild(QObject, "detail") is not None
     assert roots[0].findChild(QObject, "terminal") is not None
+    assert roots[0].findChild(QObject, "harborView") is not None
     del roots, engine
     bridge.shutdown()
 
@@ -68,3 +69,21 @@ def test_the_icon_provider_tints_a_lucide_svg(qapp):
     result = provider.requestImage("plus?c=ff0000&s=16", size, QSize(16, 16))
     assert not result.isNull()
     assert result.width() >= 32
+
+
+def test_an_empty_fleet_lands_on_the_empty_harbor(qapp):
+    bridge = Bridge(EmptyBoat(), Settings(), autostart=False)
+    bridge._fleet_loaded(bridge._load_fleet())
+    engine = QQmlApplicationEngine()
+    engine.addImageProvider("icon", IconProvider(
+        Path(__file__).parent.parent / "src" / "harbor" / "gui" / "assets" / "icons"))
+    engine.rootContext().setContextProperty("bridge", bridge)
+    engine.rootContext().setContextProperty("theme", THEME)
+    engine.load(QUrl.fromLocalFile(str(qml_file("Main.qml"))))
+    roots = engine.rootObjects()
+    assert roots
+    for _ in range(20):
+        qapp.processEvents()
+    assert roots[0].property("viewMode") == "harbor"
+    del roots, engine
+    bridge.shutdown()

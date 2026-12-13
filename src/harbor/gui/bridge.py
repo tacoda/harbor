@@ -60,7 +60,7 @@ def app_version() -> str:
     try:
         return version("harbor-tui")
     except PackageNotFoundError:
-        return "0.6.0"
+        return "0.7.0"
 
 
 class TranscriptWorker(QObject):
@@ -126,6 +126,7 @@ class Bridge(QObject):
     liveEvent = Signal()
     menuCommand = Signal(str, str)
     ordersChanged = Signal()
+    harborChanged = Signal()
     orderLog = Signal(str)
 
     def __init__(self, boat, settings: Settings, parent: QObject | None = None,
@@ -150,6 +151,8 @@ class Bridge(QObject):
         self._snapshots_loading = False
         self._summary = "all quiet"
         self._choices: list[dict] = []
+        self._harbor_boats: list[dict] = []
+        self._fleet_loaded_once = False
         self._search = ""
         self._busy = False
         self._refreshing = False
@@ -269,6 +272,9 @@ class Bridge(QObject):
     summary = Property(str, lambda self: self._summary, notify=agentsChanged)
     agentChoices = Property("QVariantList", lambda self: self._choices, notify=agentsChanged)
     agentCount = Property(int, lambda self: self._agents.rowCount(), notify=agentsChanged)
+    fleetLoaded = Property(bool, lambda self: self._fleet_loaded_once, notify=agentsChanged)
+    harborBoats = Property("QVariantList", lambda self: self._harbor_boats,
+                           notify=harborChanged)
     selected = Property("QVariantMap", lambda self: self._selected, notify=selectedChanged)
     selectedId = Property(str, lambda self: self._selected_id, notify=selectedChanged)
     hasSelection = Property(bool, lambda self: bool(self._selected), notify=selectedChanged)
@@ -284,6 +290,12 @@ class Bridge(QObject):
     busy = Property(bool, lambda self: self._busy, notify=busyChanged)
     search = Property(str, lambda self: self._search, notify=agentsChanged)
     providers = Property("QVariantList", lambda self: list(self.boat.providers), constant=True)
+    providerChoices = Property("QVariantList", lambda self: list(
+        self.settings.provider_choices or self.boat.providers), notify=settingsChanged)
+    defaultProvider = Property(str, lambda self: self.settings.default_provider,
+                               notify=settingsChanged)
+    defaultModel = Property(str, lambda self: self.settings.default_model,
+                            notify=settingsChanged)
     lastProvider = Property(str, lambda self: self._last["provider"], notify=defaultsChanged)
     lastModel = Property(str, lambda self: self._last["model"], notify=defaultsChanged)
     lastSnapshot = Property(str, lambda self: self._last["snapshot"], notify=defaultsChanged)
@@ -339,6 +351,7 @@ class Bridge(QObject):
         return fleet
 
     def _fleet_loaded(self, fleet: list[Pick]) -> None:
+        self._fleet_loaded_once = True
         self._refreshing = False
         self._busy = False
         self._last_error = ""
@@ -374,6 +387,14 @@ class Bridge(QObject):
         rows = [support.agent_row(pick) for pick in self._fleet if self._matches(pick)]
         self._agents.set_rows(rows)
         self._summary = support.summary(self._fleet)
+        boats = support.harbor_rows(self._fleet)
+        key = lambda boat: (boat["boxId"], boat["zone"], boat["slot"], boat["count"],
+                            boat["status"], boat["task"], boat["repo"], boat["harness"],
+                            boat["model"], boat["statusLabel"], boat["live"],
+                            boat["stopSoon"])
+        if [key(boat) for boat in boats] != [key(boat) for boat in self._harbor_boats]:
+            self._harbor_boats = boats
+            self.harborChanged.emit()
         self._choices = [{"title": row["task"], "hint": f'{row["statusLabel"]} · {row["repo"]}',
                           "boxId": row["boxId"]} for row in rows]
 

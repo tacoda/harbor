@@ -11,6 +11,7 @@ repo_owners = ["tacoda"]        # gh repo list for the repo picker
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # default_provider = "prime-agent"                 # prefilled in a new order
 # default_model = "deepseek-v4.1-flash:high"       # prefilled in a new order
+# provider_choices = ["prime-agent", "opencode", "pi"]  # harnesses the forms offer
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox (MCP credentials)
 
 # The base image: `snapshot` names the saved snapshot every new agent starts from,

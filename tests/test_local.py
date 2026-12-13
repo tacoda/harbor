@@ -1,4 +1,7 @@
+import subprocess
 from types import SimpleNamespace
+
+import pytest
 
 from harbor import local
 from harbor.core import SshTarget
@@ -45,3 +48,25 @@ def test_ssh_command_checks_the_pinned_host_key(tmp_path):
                              known_hosts=tmp_path / "kh")
     assert argv[:5] == ["ssh", "-i", "/k/id", "-p", "22"]
     assert "StrictHostKeyChecking=yes" in argv and argv[-1] == "user@1.2.3.4"
+
+
+def test_gh_uses_a_separate_config_dir_and_explains_a_missing_token(monkeypatch):
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(stdout="tok\n")
+
+    monkeypatch.setattr(local.subprocess, "run", fake_run)
+    env = local.gh_env("tacoda", "~/.config/gh-tacoda")
+    assert env["GH_CONFIG_DIR"].endswith("/.config/gh-tacoda")
+    assert env["GH_TOKEN"] == "tok"
+    assert "GITHUB_TOKEN" not in env
+    assert calls[0][1]["env"]["GH_CONFIG_DIR"] == env["GH_CONFIG_DIR"]
+
+    def failing(command, **kwargs):
+        raise subprocess.CalledProcessError(1, command, stderr="no token")
+
+    monkeypatch.setattr(local.subprocess, "run", failing)
+    with pytest.raises(ValueError, match="GH_CONFIG_DIR=.*gh auth login"):
+        local.gh_env("tacoda", "~/.config/gh-tacoda")

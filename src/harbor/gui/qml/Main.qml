@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "components"
+import "pages"
 import "sheets"
 
 ApplicationWindow {
@@ -11,15 +12,25 @@ ApplicationWindow {
     minimumWidth: 1040
     minimumHeight: 640
     visible: true
-    title: bridge.hasSelection
-           ? "Harbor — " + String(bridge.selected.task || "").slice(0, 64)
-           : "Harbor"
+    title: viewMode === "harbor"
+           ? "Harbor — Control Plane"
+           : bridge.hasSelection
+             ? "Harbor — " + String(bridge.selected.task || "").slice(0, 64)
+             : "Harbor"
     color: theme.bg
     property bool focusedOnce: false
     property real sidebarWidth: theme.sidebarWidth
+    property string viewMode: "agents"
 
     Component.onCompleted: Qt.callLater(function() {
-        if (bridge.agentCount === 0) sidebar.focusSearch()
+        if (!bridge.fleetLoaded) return
+        if (bridge.harborBoats.length === 0) {
+            window.viewMode = "harbor"
+            Qt.callLater(function() { harborView.forceActiveFocus() })
+        } else {
+            window.focusedOnce = true
+            Qt.callLater(sidebar.focusList)
+        }
     })
 
     function anySheetOpen() {
@@ -31,11 +42,16 @@ ApplicationWindow {
 
     function restoreFocus() {
         if (anySheetOpen()) return
+        if (viewMode === "harbor") {
+            harborView.forceActiveFocus()
+            return
+        }
         if (bridge.hasSelection) sidebar.focusList()
         else sidebar.focusSearch()
     }
 
     function openOrderEditor(name) {
+        bridge.reloadSettings()
         orderEditor.orderData = bridge.orderFor(name || "")
         orderEditor.editing = name !== ""
         orderEditor.open()
@@ -103,6 +119,19 @@ ApplicationWindow {
         case "about":    aboutSheet.open(); break
         case "settings": settingsSheet.open(); break
         case "orders":   ordersSheet.open(); break
+        case "harbor":
+            bridge.clearSearch()
+            window.viewMode = "harbor"
+            Qt.callLater(function() { harborView.forceActiveFocus() })
+            break
+        case "agents":
+            if (bridge.harborBoats.length > 0) {
+                window.viewMode = "agents"
+                Qt.callLater(window.restoreFocus)
+            } else {
+                window.viewMode = "harbor"
+            }
+            break
         }
     }
 
@@ -110,6 +139,7 @@ ApplicationWindow {
 
     Row {
         anchors.fill: parent
+        visible: window.viewMode === "agents"
 
         Sidebar {
             id: sidebar
@@ -118,6 +148,11 @@ ApplicationWindow {
             onNewAgentRequested: bridge.beginNewAgent("")
             onSettingsRequested: settingsSheet.open()
             onOrdersRequested: ordersSheet.open()
+            onHarborRequested: {
+                bridge.clearSearch()
+                window.viewMode = "harbor"
+                Qt.callLater(function() { harborView.forceActiveFocus() })
+            }
         }
 
         Item {
@@ -156,6 +191,33 @@ ApplicationWindow {
         }
     }
 
+    HarborView {
+        anchors.fill: parent
+        visible: window.viewMode === "harbor"
+        onAgentsRequested: {
+            if (bridge.harborBoats.length > 0) {
+                window.viewMode = "agents"
+                Qt.callLater(window.restoreFocus)
+            } else {
+                window.viewMode = "harbor"
+            }
+        }
+        onNewAgentRequested: bridge.beginNewAgent("")
+        onPromptRequested: function(mode) { window.openPrompt(mode) }
+        onDeleteRequested: function(boxId) {
+            bridge.selectAgent(boxId)
+            window.askDelete()
+        }
+        onOpenAgentRequested: function(boxId, tab) {
+            bridge.clearSearch()
+            bridge.selectAgent(boxId)
+            window.viewMode = "agents"
+            if (tab === "console") detail.openConsole()
+            else detail.showTab(tab || "conversation")
+            Qt.callLater(window.restoreFocus)
+        }
+    }
+
     ToastLayer {}
     // The native menu bar is macOS-only; these keep the shortcuts on other platforms.
 
@@ -175,6 +237,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+P"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("commands") }
     Shortcut { sequence: "Ctrl+,"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("settings") }
     Shortcut { sequence: "Ctrl+L"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("orders") }
+    Shortcut { sequence: "Ctrl+Shift+H"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("harbor") }
+    Shortcut { sequence: "Ctrl+Shift+A"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("agents") }
 
 
     NewAgentSheet { id: newSheet; onClosed: Qt.callLater(window.restoreFocus) }
@@ -243,6 +307,19 @@ ApplicationWindow {
         onRebuildRequested: window.askRebuild()
         onOrdersRequested: ordersSheet.open()
         onSettingsRequested: settingsSheet.open()
+        onHarborRequested: {
+            bridge.clearSearch()
+            window.viewMode = "harbor"
+            Qt.callLater(function() { harborView.forceActiveFocus() })
+        }
+        onAgentsRequested: {
+            if (bridge.harborBoats.length > 0) {
+                window.viewMode = "agents"
+                Qt.callLater(window.restoreFocus)
+            } else {
+                window.viewMode = "harbor"
+            }
+        }
         onTabRequested: function(tab) { detail.showTab(tab) }
         onAgentRequested: function(boxId) {
             bridge.selectAgent(boxId)
@@ -276,9 +353,17 @@ ApplicationWindow {
             window.menuAction(kind, arg)
         }
         function onAgentsChanged() {
-            if (!window.focusedOnce && bridge.agentCount > 0) {
+            if (!bridge.fleetLoaded) return
+            if (bridge.harborBoats.length === 0) {
+                if (window.viewMode !== "harbor") {
+                    window.viewMode = "harbor"
+                    Qt.callLater(function() { harborView.forceActiveFocus() })
+                }
+                return
+            }
+            if (!window.focusedOnce) {
                 window.focusedOnce = true
-                Qt.callLater(sidebar.focusList)
+                if (window.viewMode === "agents") Qt.callLater(sidebar.focusList)
             }
         }
     }

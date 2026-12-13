@@ -232,3 +232,20 @@ def test_save_settings_writes_the_config_and_updates_the_form(bridge, tmp_path, 
     assert bridge.settingsForm["default_provider"] == "prime-agent"
     assert bridge.property("lastProvider") == "prime-agent"
     assert bridge.property("lastModel") == "deepseek-v4.1-flash:high"
+
+
+def test_harbor_boats_are_grouped_by_state(bridge):
+    bridge, _ = bridge
+    bridge._fleet_loaded(bridge._load_fleet())
+    boats = bridge.harborBoats
+    assert [boat["boxId"] for boat in boats] == ["b1", "b2"]
+    assert boats[0]["zone"] == "water"
+    assert boats[1]["zone"] == "anchorage"
+    assert boats[1]["count"] == 1
+
+
+def test_fleet_loaded_turns_on_after_the_first_successful_refresh(bridge):
+    bridge, _ = bridge
+    assert bridge.property("fleetLoaded") is False
+    bridge._fleet_loaded(bridge._load_fleet())
+    assert bridge.property("fleetLoaded") is True

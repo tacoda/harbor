@@ -51,73 +51,40 @@ line icons, adapted from [Lucide](https://lucide.dev) (ISC), and tinted to the
 palette. Settings (`⌘,`) edits the config, including the default harness and
 model and each repo's commands.
 
-| Shortcut | Action |
-| --- | --- |
-| `⌘N` | new agent |
-| `⌘K` | find an agent or run a command |
-| `⌘F` | search the agent list |
-| `⌘↩` | prompt the highlighted agent |
-| `⌥⌘↩` | steer its running turn |
-| `⌘.` | interrupt it |
-| `⌘T` | open its console |
-| `⌘1` … `⌘3` | Conversation, Artifacts, Console |
-| `⌘L` | orders |
-| `⌘P` | command palette |
-| `⌘,` | settings |
-| `⌘R` | refresh |
-| `⇧⌘S` | saved snapshots |
-| `⌘⌫` | delete the agent's sandbox |
+### The harbor control plane
 
-The menu bar carries the same commands. On other platforms the same shortcuts
-work without the native menu bar. In the console, `⌘V` pastes and `Ctrl+]`
-leaves the terminal running while you go back to the rest of the window.
+`⇧⌘H` (or the **Harbor** link in the sidebar foot) opens the control plane:
+every agent is a boat in one night harbor. The map is animated — the sea
+shimmers, working boats bob and leave a wake, mast lights pulse, and the
+lighthouse sweeps its beam. The boats are the same silhouette; a small mast
+light and the boat's berth carry its state.
 
-Config, agents, and logs are shared with the TUI: `harbor gui` reads
-`~/.config/harbor/config.toml` and writes logs to the same folder. Quitting the
-window leaves agents running in the cloud. The `harbor-gui` command opens the
-same window directly, for a launcher or an app bundle.
+| Berth | State | Light |
+| --- | --- | --- |
+| open sea | working | blue |
+| quay | needs you | yellow |
+| docks | done, docked | white |
+| dry dock | error, degraded health, or failed setup | red |
+| anchorage | stopped sandbox | muted |
+| shipyard | building base or no agent | purple |
 
-### Orders and schedules
+Hover a boat for a card with its task, repo, harness and model, cost, and age.
+Click it to open the inspector on the right: the boat stays highlighted, the
+map narrows, and the panel shows the full state, the latest reply, and actions
+for Prompt, Steer, Interrupt, Console, Conversation, Artifacts, and Delete.
+The **Conversation**, **Console**, and **Artifacts** buttons open that agent in
+the full view.
 
-The Orders window (`⌘L`) manages one persistent order list at
-`~/.config/harbor/orders.toml`. Each order starts its own agent and sandbox.
-Give an order a provider, repo, model, snapshot, and prompt, then:
+Three more things are visible on the boat itself, because they help at a
+glance:
 
-- **Run one** starts that order now.
-- **Run all** starts every enabled order now.
-- **A schedule on an order** runs that order on its own recurrence.
-- **A schedule on the list** runs every enabled order on the list's recurrence.
+- a **harness monogram** on the sail (`PA` for prime-agent, `OC` for opencode,
+  `PI` for pi, and so on);
+- a small **repo pennant** at the bow, in a stable color per repo;
+- a **clock** when the sandbox will auto-stop soon.
 
-A recurrence is either `every 24h` or `at 09:00` on chosen days. Orders and the
-list both keep their last run and status.
-
-An order can **depend on** other orders. Harbor validates the dependency graph,
-refuses a cycle, starts dependencies first, and waits for a dependency's agent
-to finish its turn before it starts the order that needs it. Independent orders
-still run in list order; the whole run is sequential.
-
-The desktop window runs due orders while it is open. For unattended runs, start
-one background scheduler:
-
-```bash
-harbor orders daemon
-```
-
-Only one scheduler runs per machine. If the daemon has the lock, the desktop
-window edits orders but does not run them twice; if the window has it, the
-daemon exits with a message. The daemon logs to
-`~/.local/state/harbor/orders.log`.
-
-```bash
-harbor orders                 # every order, its schedule, and its last status
-harbor orders run docs        # one order (and needed dependencies) now
-harbor orders run --all       # every enabled order now, in dependency order
-```
-
-A new order starts with `default_provider` and `default_model` from the config,
-and you can change either in the order form. The file format is in
-`orders-list.example.toml`. `harbor agent --orders FILE` is still the one-off
-batch format; the managed list is the persistent one the desktop app edits.
+If there are no agents, the harbor is simply empty, with a **Start an agent**
+button on the water. There is no separate no-agents page.
 
 ### A macOS app bundle
 
@@ -141,10 +108,12 @@ token_env = "BOAT_API_KEY"      # the env var that holds your Boat API key
 git = "~/.gitconfig-tacoda"     # a gitconfig profile file
 repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as
+# gh_config = "~/.config/gh-tacoda"  # a separate GH_CONFIG_DIR for gh
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
 # default_provider = "prime-agent"              # prefilled in a new order
 # default_model = "deepseek-v4.1-flash:high"    # prefilled in a new order
+# provider_choices = ["prime-agent", "opencode", "pi"]  # harnesses the forms offer
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox
 # snapshot = "base"             # the saved snapshot new agents start from (see "The base image")
 # base = "~/base.sh"            # the script that builds it, run by `harbor base`
@@ -167,6 +136,21 @@ still uses Boat's GitHub access.
 The repo list comes from `gh repo list` for each of `repo_owners`, or for your
 own gh account when the list is empty. The form's repo field starts on
 none; if you open it before `gh` answers, the list fills in when it does.
+If `gh_user` names an account that `gh` is not logged in to, Harbor says so
+instead of failing silently. To keep a separate GitHub profile for Harbor:
+
+```bash
+env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=~/.config/gh-tacoda gh auth login
+```
+
+Then set `gh_config = "~/.config/gh-tacoda"` and, when you want that account
+inside the profile, `gh_user = "tacoda"`. This keeps Harbor's GitHub account
+out of your main `gh` login and works the same when the app is launched from
+Finder.
+
+`default_provider`, `default_model`, and `provider_choices` control the new
+agent and new order forms. The defaults are prefilled; the choices are the
+harnesses the form offers.
 
 ## How an agent and its sandbox fit together
 

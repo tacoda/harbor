@@ -110,3 +110,29 @@ def test_documents_preview_as_text_or_open_in_their_app():
 
     assert is_text_document("notes.md") and is_text_document("data.csv")
     assert not is_text_document("report.pdf")
+
+
+def test_harbor_zone_places_each_state():
+    working = support.agent_row(pick(Agent("a", "codex", None, True)))
+    waiting = support.agent_row(pick(Agent("a", "codex", None, False,
+                                            results=(Result("Push it?"),))))
+    done = support.agent_row(pick(Agent("a", "codex", None, False)))
+    error = support.agent_row(pick(Agent("a", "codex", None, False),
+                                   issue="degraded"))
+    stopped = support.agent_row(pick(Agent("a", "codex", None, False), live=False))
+    building = support.agent_row(Pick(box(labels={"harbor/base": "building"})))
+    assert support.harbor_zone(working) == "water"
+    assert support.harbor_zone(waiting) == "quay"
+    assert support.harbor_zone(done) == "slips"
+    assert support.harbor_zone(error) == "drydock"
+    assert support.harbor_zone(stopped) == "anchorage"
+    assert support.harbor_zone(building) == "shipyard"
+
+
+def test_harbor_rows_number_slots_within_each_zone():
+    one = pick(Agent("a", "codex", None, True))
+    two = pick(Agent("b", "codex", None, True))
+    rows = support.harbor_rows([one, two])
+    assert [row["zone"] for row in rows] == ["water", "water"]
+    assert [row["slot"] for row in rows] == [0, 1]
+    assert [row["count"] for row in rows] == [2, 2]

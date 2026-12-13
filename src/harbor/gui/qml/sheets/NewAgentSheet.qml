@@ -29,14 +29,15 @@ Sheet {
     function reset() {
         repoPicked = false
         repoBox.editText = ""
-        providerBox.editText = bridge.lastProvider
-        modelField.text = bridge.lastModel
+        providerBox.editText = bridge.defaultProvider || bridge.lastProvider
+        modelField.text = bridge.defaultModel || bridge.lastModel
         taskField.text = ""
         sheet.error = ""
         refreshSnapshots()
     }
 
     onOpened: {
+        bridge.reloadSettings()
         bridge.loadRepos()
         bridge.loadSnapshots()
         reset()
@@ -181,7 +182,7 @@ Sheet {
             height: 34
             editable: true
             currentIndex: -1
-            model: bridge.providers
+            model: bridge.providerChoices
             font.pixelSize: 12
             palette.text: theme.text
             palette.buttonText: theme.text

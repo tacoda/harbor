@@ -363,7 +363,8 @@ class Harbor(App):
                                     snapshot=order.snapshot)
                 self.notify("Starting an agent. Its sandbox is being made, which takes a moment.")
                 self._act("Agent started", self._start_agent, order)
-        choices = Choices(self.boat.providers, self.repos, self.snapshots)
+        providers = list(self.settings.provider_choices or self.boat.providers)
+        choices = Choices(providers, self.repos, self.snapshots)
         last = replace(self.last, snapshot=snapshot) if snapshot else self.last
         form = AgentForm("New agent", last, choices)
         self.push_screen(form, start)

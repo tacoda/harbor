@@ -95,6 +95,11 @@ class HarborMenu:
         self.add(view_menu, "Artifacts", self.command("tab", "artifacts"), shortcut="Ctrl+2")
         self.add(view_menu, "Console Tab", self.command("tab", "console"), shortcut="Ctrl+3")
         view_menu.addSeparator()
+        self.add(view_menu, "Harbor Control Plane", self.command("harbor"),
+                 shortcut="Ctrl+Shift+H")
+        self.add(view_menu, "Agents View", self.command("agents"), shortcut="Ctrl+Shift+A",
+                 needs=lambda: bool(bridge.property("harborBoats")))
+        view_menu.addSeparator()
         self.add(view_menu, "Search Agents", self.command("search"),
                  shortcut=QKeySequence.StandardKey.Find)
         self.add(view_menu, "Find Agent or Command…", self.command("palette"),

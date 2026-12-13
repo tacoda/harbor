@@ -21,7 +21,8 @@ from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "env", "snapshot", "base", "live_events", "repo", "default_provider", "default_model"}
+        "env", "snapshot", "base", "live_events", "repo", "default_provider", "default_model",
+        "gh_config", "provider_choices"}
 REPO_KEYS = {"setup", "serve", "port"}
 
 
@@ -45,6 +46,7 @@ class Settings:
     git: str | None = None  # gitconfig profile file, e.g. ~/.gitconfig-tacoda
     repo_owners: tuple[str, ...] = ()  # gh owners for the repo list; yours when empty
     gh_user: str | None = None  # gh account to list repos as; the active one when unset
+    gh_config: str | None = None  # a separate GH_CONFIG_DIR for gh, e.g. ~/.config/gh-tacoda
     ssh_key: str | None = None  # private key for ssh; the profile's -i key when unset
     auto_stop_minutes: int = 30  # an idle agent's sandbox stops after this; 0 means never
     env: tuple[str, ...] = ()  # local env var names, copied onto every sandbox (MCP credentials)
@@ -53,6 +55,7 @@ class Settings:
     live_events: bool = False  # refresh at once on Boat's webhooks, through a cloudflared tunnel
     default_provider: str = ""  # the harness a new order starts with, e.g. "prime-agent"
     default_model: str = ""  # the model a new order starts with, e.g. "deepseek-v4.1-flash:high"
+    provider_choices: tuple[str, ...] = ()  # harnesses offered in the forms; empty means all
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 
     def commands_for(self, repo: str) -> RepoCommands:
@@ -70,7 +73,7 @@ class Settings:
         return git_identity(self.git) if self.git else None
 
     def repos(self) -> list[str]:
-        return list_repos(self.repo_owners, self.gh_user)
+        return list_repos(self.repo_owners, self.gh_user, self.gh_config)
 
     def env_values(self) -> dict[str, str]:
         """The `env` vars, read from your environment now. A missing one is an error."""
@@ -95,6 +98,7 @@ class Settings:
             "git": self.git or "",
             "repo_owners": list(self.repo_owners),
             "gh_user": self.gh_user or "",
+            "gh_config": self.gh_config or "",
             "ssh_key": self.ssh_key or "",
             "auto_stop_minutes": self.auto_stop_minutes,
             "env": list(self.env),
@@ -103,6 +107,7 @@ class Settings:
             "live_events": self.live_events,
             "default_provider": self.default_provider,
             "default_model": self.default_model,
+            "provider_choices": list(self.provider_choices),
             "repo": [{"name": name, "setup": commands.setup, "serve": commands.serve,
                       "port": commands.port} for name, commands in sorted(self.repo.items())],
         }
@@ -120,6 +125,7 @@ def from_raw(raw: dict, path: Path = CONFIG_PATH) -> Settings:
         raise ValueError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
     return Settings(**{**raw, "repo_owners": tuple(raw.get("repo_owners", ())),
                        "env": tuple(raw.get("env", ())),
+                       "provider_choices": tuple(raw.get("provider_choices", ())),
                        "repo": repo_commands(path, raw.get("repo", {}))})
 
 
@@ -180,7 +186,7 @@ def save_form(values: dict, path: Path | None = None) -> Settings:
                         "port": commands.port}
                  for name, commands in repos.items()},
     }
-    for key in ("base_url", "git", "gh_user", "ssh_key", "default_provider",
+    for key in ("base_url", "git", "gh_user", "gh_config", "ssh_key", "default_provider",
                 "default_model"):
         if text := _optional(values.get(key)):
             raw[key] = text
@@ -191,6 +197,8 @@ def save_form(values: dict, path: Path | None = None) -> Settings:
         raw["repo_owners"] = owners
     if env := _words(values.get("env")):
         raw["env"] = env
+    if choices := _words(values.get("provider_choices")):
+        raw["provider_choices"] = choices
 
     settings = from_raw(raw, path)
     if settings.git:
@@ -213,16 +221,16 @@ def save_form(values: dict, path: Path | None = None) -> Settings:
 def to_toml(raw: dict) -> str:
     """The known settings as TOML. The desktop app writes this; comments are not kept."""
     lines = ["# Harbor settings. Written by the desktop app.", ""]
-    order = ("token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key",
-             "auto_stop_minutes", "env", "snapshot", "base", "live_events",
-             "default_provider", "default_model")
+    order = ("token_env", "base_url", "git", "repo_owners", "gh_user", "gh_config",
+             "ssh_key", "auto_stop_minutes", "env", "snapshot", "base", "live_events",
+             "default_provider", "default_model", "provider_choices")
     for key in order:
         if key not in raw:
             continue
         value = raw[key]
         if key == "token_env" or key == "auto_stop_minutes" or key == "live_events":
             lines.append(f"{key} = {_toml(value)}")
-        elif key in ("repo_owners", "env"):
+        elif key in ("repo_owners", "env", "provider_choices"):
             lines.append(f"{key} = {_toml(list(value))}")
         elif value:
             lines.append(f"{key} = {_toml(str(value))}")

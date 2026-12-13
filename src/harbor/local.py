@@ -39,25 +39,48 @@ def profile_key(profile: str | None) -> str | None:
     return words[words.index("-i") + 1] if "-i" in words[:-1] else None
 
 
-def gh_env(gh_user: str | None) -> dict[str, str]:
-    """Env for gh. With a user, run as that account instead of the active one."""
+def gh_env(gh_user: str | None, gh_config: str | None = None) -> dict[str, str]:
+    """Env for gh: an optional separate profile, and an optional account within it."""
     env = dict(os.environ)
+    profile = str(Path(gh_config).expanduser()) if gh_config else ""
+    if profile:
+        env["GH_CONFIG_DIR"] = profile
+        # An env token would shadow the profile's account.
+        env.pop("GH_TOKEN", None)
+        env.pop("GITHUB_TOKEN", None)
     if gh_user:
-        token = subprocess.run(["gh", "auth", "token", "--user", gh_user],
-                               capture_output=True, text=True, check=True, timeout=20)
+        try:
+            token = subprocess.run(["gh", "auth", "token", "--user", gh_user],
+                                   capture_output=True, text=True, check=True, timeout=20,
+                                   env=env)
+        except (subprocess.CalledProcessError, FileNotFoundError) as error:
+            hint = (f"Run `env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR={profile} "
+                    f"gh auth login` for {gh_user}, or clear gh_user and gh_config in "
+                    "Settings to use the active gh account."
+                    if profile else
+                    f"Run `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login` for {gh_user}, "
+                    "or clear gh_user in Settings to use the active gh account.")
+            shadow = [name for name in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(name)]
+            extra = (f" Your environment also sets {', '.join(shadow)}; it can shadow a "
+                     "profile, so unset it or make it belong to that account.") if shadow else ""
+            raise ValueError(f"gh has no token for {gh_user}. {hint}{extra}") from error
         env["GH_TOKEN"] = token.stdout.strip()
     return env
 
 
-def list_repos(owners: tuple[str, ...], gh_user: str | None) -> list[str]:
+def list_repos(owners: tuple[str, ...], gh_user: str | None = None,
+               gh_config: str | None = None) -> list[str]:
     """`owner/name` for every repo gh can see under each owner (yours if none)."""
-    env = gh_env(gh_user)
+    env = gh_env(gh_user, gh_config)
     found: set[str] = set()
     for owner in owners or ("",):
         command = ["gh", "repo", "list", *([owner] if owner else []), "--limit", REPO_LIMIT,
                    "--json", "nameWithOwner", "-q", ".[].nameWithOwner"]
-        result = subprocess.run(command, capture_output=True, text=True, env=env,
-                                check=True, timeout=20)
+        result = subprocess.run(command, check=False, capture_output=True, text=True,
+                                env=env, timeout=20)
+        if getattr(result, "returncode", 0) != 0:
+            detail = (result.stderr or result.stdout or "").strip()
+            raise ValueError(f"gh repo list failed: {detail or 'check `gh auth status`'}")
         found.update(result.stdout.split())
     return sorted(found)
 

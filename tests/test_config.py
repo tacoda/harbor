@@ -65,6 +65,8 @@ def test_save_form_round_trips_defaults_schedules_and_repo_commands(tmp_path):
     settings = save_form({
         "token_env": "MY_BOAT",
         "repo_owners": "tacoda, other",
+        "gh_user": "tacoda",
+        "gh_config": "~/.config/gh-tacoda",
         "auto_stop_minutes": "15",
         "env": "A_TOKEN, B_TOKEN",
         "snapshot": "base",
@@ -72,6 +74,7 @@ def test_save_form_round_trips_defaults_schedules_and_repo_commands(tmp_path):
         "live_events": True,
         "default_provider": "prime-agent",
         "default_model": "deepseek-v4.1-flash:high",
+        "provider_choices": ["prime-agent", "opencode", "pi"],
         "repo": [{"name": "tacoda/harbor", "setup": "make setup", "serve": "make serve",
                   "port": "8000"}],
     }, path)
@@ -79,10 +82,12 @@ def test_save_form_round_trips_defaults_schedules_and_repo_commands(tmp_path):
     assert loaded == settings
     assert loaded.token_env == "MY_BOAT"
     assert loaded.repo_owners == ("tacoda", "other")
+    assert loaded.gh_config == "~/.config/gh-tacoda"
     assert loaded.env == ("A_TOKEN", "B_TOKEN")
     assert loaded.auto_stop_minutes == 15
     assert loaded.live_events is True
     assert loaded.default_model == "deepseek-v4.1-flash:high"
+    assert loaded.provider_choices == ("prime-agent", "opencode", "pi")
     assert loaded.commands_for("tacoda/harbor") == RepoCommands("make setup", "make serve", 8000)
     assert 'default_provider = "prime-agent"' in path.read_text()
 

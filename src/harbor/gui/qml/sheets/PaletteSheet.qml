@@ -15,6 +15,8 @@ Popup {
     signal rebuildRequested()
     signal ordersRequested()
     signal settingsRequested()
+    signal harborRequested()
+    signal agentsRequested()
     signal tabRequested(string tab)
     signal agentRequested(string boxId)
 
@@ -52,6 +54,9 @@ Popup {
         root.all = []
         root.add("New agent", "⌘N", function() { bridge.beginNewAgent("") })
         root.add("Refresh", "⌘R", function() { bridge.refresh() })
+        root.add("Harbor control plane", "⇧⌘H", function() { root.harborRequested() })
+        if (bridge.harborBoats.length > 0)
+            root.add("Agents view", "⇧⌘A", function() { root.agentsRequested() })
         root.add("Orders…", "⌘L", function() { root.ordersRequested() })
         root.add("Settings…", "⌘,", function() { root.settingsRequested() })
         root.add("Saved snapshots", "⇧⌘S", function() { root.snapshotsRequested() })
