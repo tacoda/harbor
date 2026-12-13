@@ -1,0 +1,37 @@
+# The managed order list used by the desktop app and `harbor orders`.
+# Copy to ~/.config/harbor/orders.toml, or add orders in the Orders window.
+#
+# Each [[order]] starts its own agent and sandbox. An order may depend on other
+# orders by name; a dependent starts only after its dependency's turn finishes.
+# A schedule is either `every = "24h"` or `at = "09:00"` with optional `days`.
+
+[list]
+enabled = true
+# every = "24h"
+# at = "09:00"
+# days = ["mon", "wed"]
+
+[[order]]
+name = "docs"
+provider = "prime-agent"
+model = "deepseek-v4.1-flash:high"
+repo = "tacoda/docs"
+prompt = "Write the migration guide for the new API."
+every = "24h"
+
+[[order]]
+name = "review"
+provider = "codex"
+repo = "tacoda/harbor"
+prompt = "Review the docs PR and leave one clear set of changes."
+depends_on = ["docs"]
+
+[[order]]
+name = "release"
+provider = "prime-agent"
+model = "deepseek-v4.1-flash:high"
+repo = "tacoda/harbor"
+prompt = "Cut the release after the review is merged."
+depends_on = ["review"]
+at = "09:00"
+days = ["mon", "wed"]

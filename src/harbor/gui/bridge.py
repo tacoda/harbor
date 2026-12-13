@@ -10,17 +10,18 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import replace
+from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
-from harbor import remote
+from harbor import orderlist, remote
 from harbor.artifacts_pane import DOWNLOADS, local_name
 from harbor.base import BaseBuild
-from harbor.config import CONFIG_PATH, Settings
-from harbor.core import Order, error_text, parse_repo
+from harbor.config import CONFIG_PATH, Settings, load, save_form
+from harbor.core import Order, error_text, is_text_document, parse_repo
 from harbor.live_feed import LiveFeed
 from harbor.logs import LOGS, save_logs
 from harbor.view import Pick
@@ -35,11 +36,31 @@ AGENT_FIELDS = ("boxId", "agentId", "task", "repo", "harness", "model", "status"
 CACHE_LIMIT = 500
 
 
+def schedule_normalize(every, at, days):
+    from harbor.schedule import normalize
+    return normalize(every, at, days)
+
+
+def schedule_summary(every, at, days) -> str:
+    from harbor.schedule import summarize
+    return summarize(every, at, days)
+
+
+def when_text(moment, now) -> str:
+    if moment is None:
+        return ""
+    if moment.date() == now.date():
+        return f"today {moment:%H:%M}"
+    if (moment.date() - now.date()).days == 1:
+        return f"tomorrow {moment:%H:%M}"
+    return f"{moment:%a %d %b %H:%M}"
+
+
 def app_version() -> str:
     try:
         return version("harbor-tui")
     except PackageNotFoundError:
-        return "0.5.0"
+        return "0.6.0"
 
 
 class TranscriptWorker(QObject):
@@ -101,8 +122,11 @@ class Bridge(QObject):
     baseProgress = Signal(str)
     baseBuildingChanged = Signal()
     liveChanged = Signal()
+    settingsChanged = Signal()
     liveEvent = Signal()
     menuCommand = Signal(str, str)
+    ordersChanged = Signal()
+    orderLog = Signal(str)
 
     def __init__(self, boat, settings: Settings, parent: QObject | None = None,
                  autostart: bool = True):
@@ -122,6 +146,7 @@ class Bridge(QObject):
         self._repos: list[str] = []
         self._repos_loaded = False
         self._repos_loading = False
+        self._repos_error = ""
         self._snapshots_loading = False
         self._summary = "all quiet"
         self._choices: list[dict] = []
@@ -139,9 +164,19 @@ class Bridge(QObject):
         self._stream_worker: TranscriptWorker | None = None
         self._stream_live = False
         self._live: LiveFeed | None = None
+        self._live_starting = False
+        self._orders = orderlist.OrderList()
+        self._orders_error = ""
+        self._orders_busy = False
+        self._scheduler_lock = None
+        self._scheduler_timer = QTimer(self)
+        self._scheduler_timer.setInterval(30000)
+        self._scheduler_timer.timeout.connect(self._check_orders)
+        self._settings_form = settings.form()
         self._base_building = False
         self._closing = False
-        self._last = {"provider": "", "model": "", "snapshot": settings.snapshot or ""}
+        self._last = {"provider": settings.default_provider, "model": settings.default_model,
+                      "snapshot": settings.snapshot or ""}
         self.liveEvent.connect(self._on_live_event)
 
         self._timer = QTimer(self)
@@ -161,19 +196,70 @@ class Bridge(QObject):
         if self.settings.live_events:
             self.start_live()
 
+    @Slot(result=str)
+    def reloadSettings(self) -> str:
+        """Read the config file again. Returns a problem, or empty when it read."""
+        try:
+            settings = load()
+            if settings.git:
+                settings.identity()
+        except (ValueError, OSError) as error:
+            return error_text(error)
+        self._adopt(settings)
+        return ""
+
+    @Slot("QVariantMap", result=str)
+    def saveSettings(self, values: dict) -> str:
+        """Validate and write the config, then make the new settings live."""
+        try:
+            settings = save_form(dict(values))
+        except (ValueError, OSError) as error:
+            return error_text(error)
+        old = self.settings
+        self._adopt(settings)
+        self.load_repos(force=True)
+        if (old.token_env, old.base_url) != (settings.token_env, settings.base_url):
+            self.toast.emit("Settings saved. Restart Harbor to change the Boat connection.",
+                            "warning")
+        else:
+            self.toast.emit("Settings saved.", "success")
+        return ""
+
+    def _adopt(self, settings: Settings) -> None:
+        """Make new settings live: identity, live events, and the form."""
+        old = self.settings
+        self.settings = settings
+        self._settings_form = settings.form()
+        if settings.snapshot and not self._last["snapshot"]:
+            self._last["snapshot"] = settings.snapshot
+        if not self._last["provider"] or self._last["provider"] == old.default_provider:
+            self._last["provider"] = settings.default_provider
+        if not self._last["model"] or self._last["model"] == old.default_model:
+            self._last["model"] = settings.default_model
+        if settings.git is not None or old.git is not None:
+            try:
+                self.boat.identity = settings.identity()
+            except ValueError:
+                pass
+        if settings.live_events and not self._live and not self._live_starting:
+            self.start_live()
+        elif not settings.live_events and self._live:
+            self.stop_live()
+        self.settingsChanged.emit()
+        self.defaultsChanged.emit()
+
     @Slot()
     def shutdown(self) -> None:
         self._closing = True
         self._timer.stop()
+        self._scheduler_timer.stop()
+        if self._scheduler_lock:
+            self._scheduler_lock.release()
+            self._scheduler_lock = None
         self._stream_generation += 1
         if self._stream_worker:
             self._stream_worker.cancel()
-        if self._live:
-            try:
-                self._live.stop()
-            except Exception:  # noqa: BLE001, S110 - quitting must not hang
-                pass
-            self._live = None
+        self.stop_live()
         self._jobs.shutdown()
 
     # Properties QML reads
@@ -190,6 +276,7 @@ class Bridge(QObject):
     artifacts = Property("QVariantList", lambda self: self._artifacts, notify=artifactsChanged)
     artifact = Property("QVariantMap", lambda self: self._artifact, notify=artifactChanged)
     snapshots = Property("QVariantList", lambda self: self._snapshots, notify=snapshotsChanged)
+    reposError = Property(str, lambda self: self._repos_error, notify=reposChanged)
     repos = Property("QVariantList", lambda self: self._repos, notify=reposChanged)
     reposLoading = Property(bool, lambda self: self._repos_loading, notify=reposChanged)
     snapshotsLoading = Property(bool, lambda self: self._snapshots_loading,
@@ -200,6 +287,15 @@ class Bridge(QObject):
     lastProvider = Property(str, lambda self: self._last["provider"], notify=defaultsChanged)
     lastModel = Property(str, lambda self: self._last["model"], notify=defaultsChanged)
     lastSnapshot = Property(str, lambda self: self._last["snapshot"], notify=defaultsChanged)
+    settingsForm = Property("QVariantMap", lambda self: self._settings_form, notify=settingsChanged)
+    orders = Property("QVariantList", lambda self: self._order_rows(), notify=ordersChanged)
+    orderListForm = Property("QVariantMap", lambda self: self._order_list_form(),
+                             notify=ordersChanged)
+    ordersError = Property(str, lambda self: self._orders_error, notify=ordersChanged)
+    ordersBusy = Property(bool, lambda self: self._orders_busy, notify=ordersChanged)
+    schedulerActive = Property(bool, lambda self: bool(
+        self._scheduler_lock and self._scheduler_lock.active), notify=ordersChanged)
+    ordersPath = Property(str, lambda self: str(orderlist.ORDER_LIST_PATH), constant=True)
     baseBuilding = Property(bool, lambda self: self._base_building,
                             notify=baseBuildingChanged)
     liveOn = Property(bool, lambda self: self._live is not None, notify=liveChanged)
@@ -398,6 +494,218 @@ class Bridge(QObject):
     def _transcript_failed(self, generation: int, message: str) -> None:
         if generation == self._stream_generation:
             self._transcript.apply([("error", "error", message, ())])
+
+    # The managed order list
+
+    def _order_rows(self) -> list[dict]:
+        now = datetime.now().astimezone()
+        rows = []
+        for order in self._orders.orders:
+            moment = order.next_run(now)
+            rows.append({
+                "name": order.name, "prompt": order.prompt, "repo": order.repo,
+                "provider": order.provider, "model": order.model,
+                "snapshot": order.snapshot, "enabled": order.enabled,
+                "dependsOn": ", ".join(order.depends_on),
+                "schedule": schedule_summary(order.every, order.at, order.days),
+                "nextRun": when_text(moment, now),
+                "lastRun": when_text(order.last_run, now) if order.last_run else "",
+                "lastStatus": order.last_status, "lastMessage": order.last_message,
+                "due": order.due(now),
+            })
+        return rows
+
+    def _order_list_form(self) -> dict:
+        now = datetime.now().astimezone()
+        moment = self._orders.next_run(now)
+        return {"enabled": self._orders.enabled, "every": self._orders.every,
+                "at": self._orders.at, "days": list(self._orders.days),
+                "schedule": schedule_summary(self._orders.every, self._orders.at,
+                                             self._orders.days),
+                "nextRun": when_text(moment, now),
+                "lastRun": when_text(self._orders.last_run, now) if self._orders.last_run else "",
+                "lastStatus": self._orders.last_status}
+
+    @Slot()
+    def loadOrders(self) -> None:
+        try:
+            self._orders = orderlist.load()
+            self._orders_error = ""
+        except (OSError, ValueError) as error:
+            self._orders_error = error_text(error)
+            self.toast.emit(self._orders_error, "error")
+        self.ordersChanged.emit()
+
+    @Slot(str, result="QVariantMap")
+    def orderFor(self, name: str) -> dict:
+        for order in self._orders.orders:
+            if order.name == name:
+                form = order.form()
+                form["editing"] = True
+                return form
+        return {"name": "", "prompt": "", "provider": self.settings.default_provider,
+                "repo": "", "model": self.settings.default_model,
+                "snapshot": self.settings.snapshot, "enabled": True, "depends_on": [],
+                "every": "", "at": "", "days": [], "editing": False}
+
+    @Slot("QVariantMap", result=str)
+    def saveOrder(self, values: dict) -> str:
+        try:
+            every, at, days = schedule_normalize(values.get("every", ""), values.get("at", ""),
+                                                 values.get("days") or ())
+            name = str(values.get("name") or "").strip()
+            prompt = str(values.get("prompt") or "").strip()
+            provider = str(values.get("provider") or "").strip()
+            if not name:
+                return "Give the order a name."
+            if not prompt:
+                return "Write the order's prompt."
+            if not provider:
+                return "Choose a provider."
+            repo = str(values.get("repo") or "").strip()
+            if repo:
+                repo = parse_repo(repo)
+            old = next((order for order in self._orders.orders if order.name == name), None)
+            changed = bool(old and (old.prompt, old.provider, old.repo, old.model,
+                                    old.snapshot) != (prompt, provider, repo,
+                                                      str(values.get("model") or "").strip(),
+                                                      str(values.get("snapshot") or "").strip()))
+            order = orderlist.ManagedOrder(
+                name=name, prompt=prompt, provider=provider, repo=repo,
+                model=str(values.get("model") or "").strip(),
+                snapshot=str(values.get("snapshot") or "").strip(),
+                enabled=bool(values.get("enabled", True)),
+                depends_on=tuple(values.get("depends_on") or ()),
+                every=every, at=at, days=days,
+                last_run=None if changed or not old else old.last_run,
+                last_status="" if changed or not old else old.last_status,
+                last_message="" if changed or not old else old.last_message,
+            )
+            orders = list(self._orders.orders)
+            if old:
+                orders[orders.index(old)] = order
+            else:
+                orders.append(order)
+            updated = orderlist.OrderList(orders=tuple(orders), enabled=self._orders.enabled,
+                                          every=self._orders.every, at=self._orders.at,
+                                          days=self._orders.days, last_run=self._orders.last_run,
+                                          last_status=self._orders.last_status,
+                                          last_message=self._orders.last_message)
+            orderlist.save(updated)
+        except (OSError, ValueError) as error:
+            return error_text(error)
+        self.loadOrders()
+        self.toast.emit(f"Saved order {name}.", "success")
+        return ""
+
+    @Slot(str, result=str)
+    def deleteOrder(self, name: str) -> str:
+        dependent = next((order.name for order in self._orders.orders
+                          if name in order.depends_on), "")
+        if dependent:
+            return f"{dependent} depends on {name}; remove that dependency first."
+        orders = tuple(order for order in self._orders.orders if order.name != name)
+        try:
+            orderlist.save(replace(self._orders, orders=orders))
+        except (OSError, ValueError) as error:
+            return error_text(error)
+        self.loadOrders()
+        self.toast.emit(f"Deleted order {name}.", "success")
+        return ""
+
+    @Slot(str, bool)
+    def setOrderEnabled(self, name: str, enabled: bool) -> None:
+        orders = tuple(replace(order, enabled=enabled) if order.name == name else order
+                       for order in self._orders.orders)
+        try:
+            orderlist.save(replace(self._orders, orders=orders))
+        except (OSError, ValueError) as error:
+            self.toast.emit(error_text(error), "error")
+            return
+        self.loadOrders()
+
+    @Slot("QVariantMap", result=str)
+    def saveOrderList(self, values: dict) -> str:
+        try:
+            every, at, days = schedule_normalize(values.get("every", ""), values.get("at", ""),
+                                                 values.get("days") or ())
+            orderlist.save(replace(self._orders, enabled=bool(values.get("enabled", True)),
+                                   every=every, at=at, days=days))
+        except (OSError, ValueError) as error:
+            return error_text(error)
+        self.loadOrders()
+        self.toast.emit("Order list schedule saved.", "success")
+        return ""
+
+    @Slot(str)
+    def runOrder(self, name: str) -> None:
+        if self._orders_busy:
+            self.toast.emit("An order run is already in progress.", "warning")
+            return
+        self._orders_busy = True
+        self.ordersChanged.emit()
+        self._jobs.submit(
+            lambda: orderlist.run(self.boat, self.settings, [name], log=self.orderLog.emit),
+            lambda results: self._orders_done(results, name),
+            lambda message: self._orders_failed(message))
+
+    @Slot()
+    def runAllOrders(self) -> None:
+        if self._orders_busy:
+            self.toast.emit("An order run is already in progress.", "warning")
+            return
+        self._orders_busy = True
+        self.ordersChanged.emit()
+        self._jobs.submit(
+            lambda: orderlist.run_all(self.boat, self.settings, log=self.orderLog.emit),
+            lambda results: self._orders_done(results, "the order list"),
+            lambda message: self._orders_failed(message))
+
+    def _check_orders(self) -> None:
+        if self._orders_busy or not (self._scheduler_lock and self._scheduler_lock.active):
+            return
+        now = datetime.now().astimezone()
+        try:
+            order_list = orderlist.load()
+        except (OSError, ValueError) as error:
+            message = error_text(error)
+            if message != self._orders_error:
+                self._orders_error = message
+                self.ordersChanged.emit()
+                self.toast.emit(message, "error")
+            return
+        due = order_list.due(now) or any(order.due(now) for order in order_list.orders)
+        if not due:
+            return
+        self._orders_busy = True
+        self.ordersChanged.emit()
+        self._jobs.submit(
+            lambda: orderlist.run_due(self.boat, self.settings, now=now,
+                                      log=self.orderLog.emit),
+            lambda results: self._orders_done(results, "the schedule"),
+            lambda message: self._orders_failed(message),)
+
+    def _orders_done(self, results: list, what: str) -> None:
+        self._orders_busy = False
+        self.loadOrders()
+        if not results:
+            self.toast.emit(f"No orders were due for {what}.", "info")
+            return
+        good = sum(1 for _, status in results if status == "ok")
+        self.toast.emit(f"{what}: {good}/{len(results)} order(s) finished.", "success"
+                        if good == len(results) else "warning")
+
+    def _orders_failed(self, message: str) -> None:
+        self._orders_busy = False
+        self.loadOrders()
+        self.toast.emit(message, "error")
+
+    @Slot()
+    def openOrdersFile(self) -> None:
+        path = orderlist.ORDER_LIST_PATH
+        if not path.exists():
+            orderlist.save(orderlist.OrderList())
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     # A new agent
 
@@ -632,6 +940,10 @@ class Bridge(QObject):
             return support.artifact_preview(item, self.boat.diff(box_id, item.ref))
         if item.kind == "file":
             return support.artifact_preview(item, self.boat.read_text(box_id, item.ref))
+        if item.kind == "document":
+            if is_text_document(item.ref):
+                return support.artifact_preview(item, self.boat.read_text(box_id, item.ref))
+            return support.artifact_preview(item, "")
         return support.artifact_preview(item, "")
 
     def _artifact_loaded(self, box_id: str, preview: dict) -> None:
@@ -639,6 +951,27 @@ class Bridge(QObject):
             preview["loading"] = False
             self._artifact = preview
             self.artifactChanged.emit()
+
+    @Slot(int)
+    def openArtifact(self, index: int) -> None:
+        """Open an image or document in the app this machine uses for it."""
+        if not (0 <= index < len(self._artifact_items)):
+            return
+        item = self._artifact_items[index]
+        box_id = self._selected_id
+        self._jobs.submit(lambda: self._fetch_artifact(box_id, item),
+                          lambda local: QDesktopServices.openUrl(QUrl.fromLocalFile(str(local))),
+                          self._op_failed)
+
+    def _fetch_artifact(self, box_id: str, item) -> Path:
+        folder = Path(tempfile.gettempdir()) / "harbor-gui"
+        folder.mkdir(parents=True, exist_ok=True)
+        local = folder / local_name(item)
+        if item.kind == "diff":
+            local.write_text(self.boat.diff(box_id, item.ref))
+        else:
+            local.write_bytes(self.boat.download(box_id, item.ref))
+        return local
 
     @Slot(int)
     def saveArtifact(self, index: int) -> None:
@@ -730,30 +1063,49 @@ class Bridge(QObject):
 
     # Repos, live events, small helpers
 
-    def load_repos(self) -> None:
-        if self._repos_loading or self._repos_loaded:
+    @Slot()
+    def loadRepos(self) -> None:
+        self.load_repos(force=True)
+
+    def load_repos(self, force: bool = False) -> None:
+        if self._repos_loading or (self._repos_loaded and not force):
             return
         self._repos_loading = True
+        self._repos_loaded = False
+        self._repos_error = ""
         self.reposChanged.emit()
         self._jobs.submit(self.settings.repos, self._repos_done, self._repos_failed)
 
     def _repos_done(self, repos: list[str]) -> None:
         self._repos_loading = False
         self._repos_loaded = True
+        self._repos_error = ""
         self._repos = list(repos)
         self.reposChanged.emit()
 
     def _repos_failed(self, message: str) -> None:
         self._repos_loading = False
-        self._repos_loaded = True
-        self._repos = []
+        self._repos_loaded = False
+        self._repos_error = message
         self.reposChanged.emit()
         self.toast.emit(f"Could not list repos: {message}", "warning")
 
+    @Slot()
     def start_live(self) -> None:
-        if self._live:
+        if self._live or self._live_starting or self._closing:
             return
+        self._live_starting = True
         self._jobs.submit(self._start_live, self._live_started, self._live_failed)
+
+    @Slot()
+    def stop_live(self) -> None:
+        if self._live:
+            try:
+                self._live.stop()
+            except Exception:  # noqa: BLE001, S110 - stopping must not fail the app
+                pass
+            self._live = None
+            self.liveChanged.emit()
 
     def _start_live(self) -> LiveFeed:
         feed = LiveFeed(self.boat, lambda event: self.liveEvent.emit())
@@ -761,6 +1113,7 @@ class Bridge(QObject):
         return feed
 
     def _live_started(self, feed: LiveFeed) -> None:
+        self._live_starting = False
         if self._closing:
             feed.stop()
             return
@@ -769,6 +1122,7 @@ class Bridge(QObject):
         self.toast.emit("Live events on.", "success")
 
     def _live_failed(self, message: str) -> None:
+        self._live_starting = False
         self._live = None
         self.liveChanged.emit()
         self.toast.emit(f"Live events off: {message}", "warning")

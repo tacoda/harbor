@@ -9,10 +9,11 @@ Sheet {
     message: "It gets its own sandbox: the repo is cloned at ~/name, the repo's setup runs, then the agent starts."
     confirmText: "Start agent"
     width: 620
-    confirmEnabled: taskField.text.trim() !== "" && providerBox.currentIndex >= 0
+    confirmEnabled: taskField.text.trim() !== "" && providerBox.editText.trim() !== ""
 
     property string snapshotOverride: ""
     property var snapshotNames: ["None"]
+    property bool repoPicked: false
 
     function refreshSnapshots() {
         var names = ["None"]
@@ -23,9 +24,12 @@ Sheet {
         snapshotBox.currentIndex = at >= 0 ? at : 0
     }
 
+    function openRepoPopup() { repoBox.popup.open() }
+
     function reset() {
+        repoPicked = false
         repoBox.editText = ""
-        providerBox.currentIndex = bridge.providers.indexOf(bridge.lastProvider)
+        providerBox.editText = bridge.lastProvider
         modelField.text = bridge.lastModel
         taskField.text = ""
         sheet.error = ""
@@ -33,6 +37,7 @@ Sheet {
     }
 
     onOpened: {
+        bridge.loadRepos()
         bridge.loadSnapshots()
         reset()
         repoBox.forceActiveFocus()
@@ -40,7 +45,7 @@ Sheet {
 
     onConfirmed: {
         var repo = repoBox.editText !== "" ? repoBox.editText : (repoBox.currentIndex >= 0 ? repoBox.textAt(repoBox.currentIndex) : "")
-        var provider = providerBox.currentIndex >= 0 ? providerBox.textAt(providerBox.currentIndex) : ""
+        var provider = providerBox.editText.trim()
         var snapshot = snapshotBox.currentIndex > 0 ? snapshotNames[snapshotBox.currentIndex] : ""
         var problem = bridge.startAgent(repo, provider, modelField.text, taskField.text, snapshot)
         if (problem !== "") {
@@ -60,7 +65,34 @@ Sheet {
     Column {
         width: parent.width
         spacing: 6
-        Text { text: "REPOSITORY"; color: theme.muted; font.pixelSize: 9; font.family: theme.mono; font.letterSpacing: 1.1 }
+        Item {
+            width: parent.width
+            height: 14
+            Text {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: "REPOSITORY"
+                color: theme.muted
+                font.pixelSize: 9
+                font.family: theme.mono
+                font.letterSpacing: 1.1
+            }
+            Text {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: bridge.reposLoading ? "Loading…" : "Refresh"
+                color: refreshMouse.containsMouse ? theme.text : theme.muted
+                font.pixelSize: 9
+                MouseArea {
+                    id: refreshMouse
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: bridge.loadRepos()
+                }
+            }
+        }
         ComboBox {
             id: repoBox
             objectName: "repoBox"
@@ -69,6 +101,7 @@ Sheet {
             editable: true
             currentIndex: -1
             model: bridge.repos
+            onModelChanged: if (!sheet.repoPicked) currentIndex = -1
             font.pixelSize: 12
             palette.text: theme.text
             palette.buttonText: theme.text
@@ -82,6 +115,7 @@ Sheet {
                 border.width: 1
                 border.color: repoBox.activeFocus ? theme.accent : theme.border
             }
+            onActivated: sheet.repoPicked = true
             indicator: Text {
                 x: parent.width - width - 12
                 y: (parent.height - height) / 2
@@ -101,7 +135,10 @@ Sheet {
                 palette.highlight: theme.accent
                 palette.highlightedText: theme.white
                 background: null
-                onTextEdited: repoBox.editText = text
+                onTextEdited: {
+                    repoBox.editText = text
+                    sheet.repoPicked = true
+                }
             }
             popup: Popup {
                 y: repoBox.height + 4
@@ -121,6 +158,16 @@ Sheet {
                 }
             }
         }
+        Text {
+            visible: !bridge.reposLoading && bridge.repos.length === 0
+            width: parent.width
+            text: bridge.reposError !== ""
+                  ? "Could not list repos. Type owner/name or a GitHub URL."
+                  : "No repos found. Type owner/name or a GitHub URL."
+            color: bridge.reposError !== "" ? theme.yellow : theme.muted
+            font.pixelSize: 9
+            wrapMode: Text.Wrap
+        }
     }
 
     Column {
@@ -132,6 +179,7 @@ Sheet {
             objectName: "providerBox"
             width: parent.width
             height: 34
+            editable: true
             currentIndex: -1
             model: bridge.providers
             font.pixelSize: 12
@@ -147,12 +195,19 @@ Sheet {
                 border.width: 1
                 border.color: providerBox.activeFocus ? theme.accent : theme.border
             }
-            contentItem: Text {
+            contentItem: TextField {
                 leftPadding: 10
-                text: providerBox.currentIndex >= 0 ? providerBox.displayText : "provider (required)"
-                color: providerBox.currentIndex >= 0 ? theme.text : theme.muted
+                rightPadding: 28
+                text: providerBox.editText
+                color: theme.text
                 font.pixelSize: 12
-                verticalAlignment: Text.AlignVCenter
+                selectByMouse: true
+                placeholderText: "provider (required)"
+                palette.placeholderText: theme.muted
+                palette.highlight: theme.accent
+                palette.highlightedText: theme.white
+                background: null
+                onTextEdited: providerBox.editText = text
             }
             indicator: Text {
                 x: parent.width - width - 12
@@ -235,6 +290,7 @@ Sheet {
                 font.pixelSize: 12
                 verticalAlignment: Text.AlignVCenter
             }
+            onActivated: sheet.repoPicked = true
             indicator: Text {
                 x: parent.width - width - 12
                 y: (parent.height - height) / 2

@@ -28,8 +28,9 @@ To run from a clone instead, use `uv run harbor`.
 
 ## The desktop app
 
-Harbor also has a desktop window. It shows the same agents, the same status
-words, and the same four tabs as the TUI, over the same Boat seam.
+Harbor also has a desktop window. It shows the same agents and the same status
+words as the TUI, over the same Boat seam. The right side has three tabs:
+Conversation (Replies or the full transcript), Artifacts, and Console.
 
 ```bash
 uv tool install 'harbor-tui[gui]'
@@ -45,7 +46,10 @@ near-black shell, and a small warm yellow for what needs you.
 
 The left side lists every agent. `needs you` is yellow, `working` is blue,
 `done` is quiet white, an error is red, and a stopped sandbox says so. The
-right side follows the cursor and opens on Results.
+right side follows the cursor and opens on Conversation. Icons are Lucide-style
+line icons, adapted from [Lucide](https://lucide.dev) (ISC), and tinted to the
+palette. Settings (`⌘,`) edits the config, including the default harness and
+model and each repo's commands.
 
 | Shortcut | Action |
 | --- | --- |
@@ -56,7 +60,10 @@ right side follows the cursor and opens on Results.
 | `⌥⌘↩` | steer its running turn |
 | `⌘.` | interrupt it |
 | `⌘T` | open its console |
-| `⌘1` … `⌘4` | Results, Transcript, Artifacts, Console |
+| `⌘1` … `⌘3` | Conversation, Artifacts, Console |
+| `⌘L` | orders |
+| `⌘P` | command palette |
+| `⌘,` | settings |
 | `⌘R` | refresh |
 | `⇧⌘S` | saved snapshots |
 | `⌘⌫` | delete the agent's sandbox |
@@ -69,6 +76,48 @@ Config, agents, and logs are shared with the TUI: `harbor gui` reads
 `~/.config/harbor/config.toml` and writes logs to the same folder. Quitting the
 window leaves agents running in the cloud. The `harbor-gui` command opens the
 same window directly, for a launcher or an app bundle.
+
+### Orders and schedules
+
+The Orders window (`⌘L`) manages one persistent order list at
+`~/.config/harbor/orders.toml`. Each order starts its own agent and sandbox.
+Give an order a provider, repo, model, snapshot, and prompt, then:
+
+- **Run one** starts that order now.
+- **Run all** starts every enabled order now.
+- **A schedule on an order** runs that order on its own recurrence.
+- **A schedule on the list** runs every enabled order on the list's recurrence.
+
+A recurrence is either `every 24h` or `at 09:00` on chosen days. Orders and the
+list both keep their last run and status.
+
+An order can **depend on** other orders. Harbor validates the dependency graph,
+refuses a cycle, starts dependencies first, and waits for a dependency's agent
+to finish its turn before it starts the order that needs it. Independent orders
+still run in list order; the whole run is sequential.
+
+The desktop window runs due orders while it is open. For unattended runs, start
+one background scheduler:
+
+```bash
+harbor orders daemon
+```
+
+Only one scheduler runs per machine. If the daemon has the lock, the desktop
+window edits orders but does not run them twice; if the window has it, the
+daemon exits with a message. The daemon logs to
+`~/.local/state/harbor/orders.log`.
+
+```bash
+harbor orders                 # every order, its schedule, and its last status
+harbor orders run docs        # one order (and needed dependencies) now
+harbor orders run --all       # every enabled order now, in dependency order
+```
+
+A new order starts with `default_provider` and `default_model` from the config,
+and you can change either in the order form. The file format is in
+`orders-list.example.toml`. `harbor agent --orders FILE` is still the one-off
+batch format; the managed list is the persistent one the desktop app edits.
 
 ### A macOS app bundle
 
@@ -94,6 +143,8 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_user = "tacoda"            # gh account to list repos as
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
+# default_provider = "prime-agent"              # prefilled in a new order
+# default_model = "deepseek-v4.1-flash:high"    # prefilled in a new order
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox
 # snapshot = "base"             # the saved snapshot new agents start from (see "The base image")
 # base = "~/base.sh"            # the script that builds it, run by `harbor base`
@@ -204,6 +255,7 @@ whole.
 | diff | One per changed repo under `~`: commits not upstream yet, `git status`, and the full diff against the upstream branch |
 | file | Each changed or new file in those repos, with syntax colors |
 | image | Images from the last day under `~` and `/tmp`. `Enter` downloads one and opens it on this machine. |
+| document | PDFs, Office/OpenDocument files, and text documents from the last day under `~` and `/tmp`. Text documents show in the viewer; the rest open in their own app. |
 
 `s` saves the highlighted one to `~/Downloads/harbor/`: a diff as
 `<repo>.diff`, anything else under its own name. It only reads; it never
@@ -316,7 +368,8 @@ sends while it's closed, but it still polls everything when it starts.
 ## The command line
 
 `harbor agent` starts agents without the TUI, each with its own new sandbox.
-Every order needs a provider:
+A provider comes from the flags, the order file, or `default_provider` in the
+config:
 
 ```bash
 harbor agent --repo tacoda/harbor --provider codex --model gpt-5 "fix the flaky test"
@@ -331,7 +384,8 @@ starts up to 8 at once, prints one line per order, and exits with 1 if any
 failed.
 
 `harbor base` builds the base image from the config's script (see "The base
-image").
+image"). `harbor orders` manages the persistent order list described under
+"The desktop app".
 
 The same commands manage agents after they start, so you can work without the
 TUI at all. Quitting the TUI leaves agents running in the cloud, and the

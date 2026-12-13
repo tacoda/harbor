@@ -7,13 +7,16 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QObject, QUrl
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QSize, QUrl
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
 from harbor.config import Settings
 from harbor.gui.bridge import Bridge
+from harbor.gui.icons import IconProvider
 from harbor.gui.main import THEME, qml_file
 from harbor.gui.terminal import TerminalItem
 
@@ -43,6 +46,8 @@ def test_the_window_loads_without_qml_warnings(qapp):
     bridge = Bridge(EmptyBoat(), Settings(), autostart=False)
     qmlRegisterType(TerminalItem, "Harbor", 1, 0, "TerminalItem")
     engine = QQmlApplicationEngine()
+    engine.addImageProvider("icon", IconProvider(Path(__file__).parent.parent
+                                                 / "src" / "harbor" / "gui" / "assets" / "icons"))
     engine.rootContext().setContextProperty("bridge", bridge)
     engine.rootContext().setContextProperty("theme", THEME)
     engine.warnings.connect(warnings.extend)
@@ -54,3 +59,12 @@ def test_the_window_loads_without_qml_warnings(qapp):
     assert roots[0].findChild(QObject, "terminal") is not None
     del roots, engine
     bridge.shutdown()
+
+
+def test_the_icon_provider_tints_a_lucide_svg(qapp):
+    provider = IconProvider(Path(__file__).parent.parent / "src" / "harbor" / "gui"
+                            / "assets" / "icons")
+    size = QSize()
+    result = provider.requestImage("plus?c=ff0000&s=16", size, QSize(16, 16))
+    assert not result.isNull()
+    assert result.width() >= 32

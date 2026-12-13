@@ -3,6 +3,7 @@ import QtQuick
 Item {
     id: root
     property string text: ""
+    property string icon: ""
     property bool active: false
     property int count: -1
     property bool live: false
@@ -15,6 +16,12 @@ Item {
         id: row
         anchors.centerIn: parent
         spacing: 7
+        Icon {
+            visible: root.icon !== ""
+            name: root.icon
+            size: 14
+            color: root.active ? theme.white : theme.dim
+        }
         Text {
             text: root.text
             color: root.active ? theme.white : theme.dim

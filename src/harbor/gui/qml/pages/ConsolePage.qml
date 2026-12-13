@@ -85,6 +85,7 @@ Item {
             }
             HarborButton {
                 text: "Disconnect"
+                icon: "x"
                 small: true
                 onClicked: terminal.stop()
             }

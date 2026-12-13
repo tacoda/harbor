@@ -13,22 +13,23 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from harbor.config import load
 
 from .bridge import Bridge
+from .icons import IconProvider
 from .menu import build_menu
 from .terminal import TerminalItem
 
 # PLEXUS's dark slate shell, moved to blues and purples. The QML views read
 # these colors through the `theme` context property.
 THEME = {
-    "bg": "#0a0c15",
-    "sidebar": "#080a11",
-    "surface": "#101322",
-    "surface2": "#171b2e",
-    "surface3": "#1e233c",
-    "border": "#242a45",
-    "borderBright": "#303860",
-    "text": "#f4f6ff",         # white
-    "dim": "#aab0cc",
-    "muted": "#737a9c",
+    "bg": "#070911",
+    "sidebar": "#06080f",
+    "surface": "#0d1120",
+    "surface2": "#141a2d",
+    "surface3": "#1c2340",
+    "border": "#2a3153",
+    "borderBright": "#3b4472",
+    "text": "#f7f8ff",         # white
+    "dim": "#b4bad8",
+    "muted": "#767ea3",
     "accent": "#8b8cf9",       # periwinkle, primary
     "accentDark": "#6d6ef0",
     "blue": "#5b9dff",
@@ -39,22 +40,32 @@ THEME = {
     "amber": "#f6d365",
     "red": "#fb7185",
     "white": "#ffffff",
-    "selection": "#1b2140",
-    "hover": "#151a2e",
+    "selection": "#1a2142",
+    "hover": "#12182a",
     "mono": "Menlo",
     "radius": 8,
     "sidebarWidth": 296,
 }
 
 
+def _augment_path() -> None:
+    """GUI launches (especially a Finder bundle) get a minimal PATH: add gh's homes."""
+    path = os.environ.get("PATH", "")
+    for folder in ("/opt/homebrew/bin", "/usr/local/bin", str(Path.home() / ".local" / "bin")):
+        if folder not in path.split(os.pathsep):
+            path = f"{folder}{os.pathsep}{path}"
+    os.environ["PATH"] = path
+
+
 def application() -> QApplication:
+    _augment_path()
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
     app = QApplication.instance() or QApplication(sys.argv)
     QQuickStyle.setStyle("Basic")
     app.setApplicationName("Harbor")
     app.setApplicationDisplayName("Harbor")
     app.setOrganizationName("Tacoda")
-    app.setApplicationVersion("0.5.0")
+    app.setApplicationVersion("0.6.0")
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     icon = Path(__file__).parent / "assets" / "harbor.svg"
     if icon.exists():
@@ -77,6 +88,8 @@ def run_gui(settings, boat=None, exit_process: bool = False) -> int:
     qmlRegisterType(TerminalItem, "Harbor", 1, 0, "TerminalItem")
     bridge = Bridge(boat, settings)
     engine = QQmlApplicationEngine()
+    icon_provider = IconProvider(Path(__file__).parent / "assets" / "icons")
+    engine.addImageProvider("icon", icon_provider)
     engine.rootContext().setContextProperty("bridge", bridge)
     engine.rootContext().setContextProperty("theme", THEME)
     engine.load(QUrl.fromLocalFile(str(qml_file())))

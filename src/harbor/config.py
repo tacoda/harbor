@@ -8,18 +8,20 @@ snapshot new agents start from, and `base` is the shell script that builds it
 (with `harbor base`), so a new agent starts with your tools already installed.
 """
 
+import json
 import os
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from harbor.boat import Boat
-from harbor.core import GitIdentity
+from harbor.core import REPO, GitIdentity
 from harbor.local import DEFAULT_KEY, git_identity, list_repos, profile_key
 
 CONFIG_PATH = Path(os.getenv("HARBOR_CONFIG", "~/.config/harbor/config.toml")).expanduser()
 KEYS = {"token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key", "auto_stop_minutes",
-        "env", "snapshot", "base", "live_events", "repo"}
+        "env", "snapshot", "base", "live_events", "repo", "default_provider", "default_model"}
 REPO_KEYS = {"setup", "serve", "port"}
 
 
@@ -49,6 +51,8 @@ class Settings:
     snapshot: str = ""  # the saved snapshot new agents start from, e.g. "base"; empty starts from nothing
     base: str = ""  # shell script that builds the base image, run by `harbor base`
     live_events: bool = False  # refresh at once on Boat's webhooks, through a cloudflared tunnel
+    default_provider: str = ""  # the harness a new order starts with, e.g. "prime-agent"
+    default_model: str = ""  # the model a new order starts with, e.g. "deepseek-v4.1-flash:high"
     repo: dict[str, RepoCommands] = field(default_factory=dict)  # owner/name -> its commands
 
     def commands_for(self, repo: str) -> RepoCommands:
@@ -83,17 +87,163 @@ class Settings:
                              "https://boat.dev/dashboard?tab=api-keys")
         return Boat.connect(token, self.base_url, self.identity())
 
+    def form(self) -> dict:
+        """The settings as the desktop form edits them."""
+        return {
+            "token_env": self.token_env,
+            "base_url": self.base_url or "",
+            "git": self.git or "",
+            "repo_owners": list(self.repo_owners),
+            "gh_user": self.gh_user or "",
+            "ssh_key": self.ssh_key or "",
+            "auto_stop_minutes": self.auto_stop_minutes,
+            "env": list(self.env),
+            "snapshot": self.snapshot,
+            "base": self.base,
+            "live_events": self.live_events,
+            "default_provider": self.default_provider,
+            "default_model": self.default_model,
+            "repo": [{"name": name, "setup": commands.setup, "serve": commands.serve,
+                      "port": commands.port} for name, commands in sorted(self.repo.items())],
+        }
+
 
 def load(path: Path = CONFIG_PATH) -> Settings:
     if not path.exists():
         return Settings()
-    raw = tomllib.loads(path.read_text())
+    return from_raw(tomllib.loads(path.read_text()), path)
+
+
+def from_raw(raw: dict, path: Path = CONFIG_PATH) -> Settings:
     unknown = set(raw) - KEYS
     if unknown:
         raise ValueError(f"{path}: unknown keys {', '.join(sorted(unknown))}")
     return Settings(**{**raw, "repo_owners": tuple(raw.get("repo_owners", ())),
                        "env": tuple(raw.get("env", ())),
                        "repo": repo_commands(path, raw.get("repo", {}))})
+
+
+def _words(value) -> list[str]:
+    if isinstance(value, str):
+        return [word for word in value.replace(",", " ").split() if word]
+    return [str(word).strip() for word in value or () if str(word).strip()]
+
+
+def _optional(value) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _port(value) -> int | None:
+    if value in (None, "", 0, "0"):
+        return None
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("A repo's port must be a whole number.") from None
+    if not 1 <= port <= 65535:
+        raise ValueError("A repo's port must be between 1 and 65535.")
+    return port
+
+
+def save_form(values: dict, path: Path | None = None) -> Settings:
+    """Validate the desktop form, write the config atomically, and return the new Settings."""
+    path = path or CONFIG_PATH
+    token_env = str(values.get("token_env") or "").strip() or "BOAT_API_KEY"
+    try:
+        minutes = int(values.get("auto_stop_minutes", 30))
+    except (TypeError, ValueError):
+        raise ValueError("Auto-stop must be a whole number of minutes.") from None
+    if minutes < 0:
+        raise ValueError("Auto-stop cannot be negative.")
+
+    repos: dict[str, RepoCommands] = {}
+    for entry in values.get("repo") or []:
+        name = str(entry.get("name") or "").strip()
+        if not name:
+            continue
+        if not REPO.fullmatch(name):
+            raise ValueError(f"Repo {name!r} must look like owner/name.")
+        if name in repos:
+            raise ValueError(f"Repo {name} appears twice.")
+        repos[name] = RepoCommands(
+            setup=str(entry.get("setup") or "").strip(),
+            serve=str(entry.get("serve") or "").strip(),
+            port=_port(entry.get("port")),
+        )
+
+    raw = {
+        "token_env": token_env,
+        "auto_stop_minutes": minutes,
+        "live_events": bool(values.get("live_events")),
+        "repo": {name: {"setup": commands.setup, "serve": commands.serve,
+                        "port": commands.port}
+                 for name, commands in repos.items()},
+    }
+    for key in ("base_url", "git", "gh_user", "ssh_key", "default_provider",
+                "default_model"):
+        if text := _optional(values.get(key)):
+            raw[key] = text
+    for key in ("snapshot", "base"):
+        if text := str(values.get(key) or "").strip():
+            raw[key] = text
+    if owners := _words(values.get("repo_owners")):
+        raw["repo_owners"] = owners
+    if env := _words(values.get("env")):
+        raw["env"] = env
+
+    settings = from_raw(raw, path)
+    if settings.git:
+        settings.identity()  # a broken profile is refused before the file changes
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = to_toml(raw)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".harbor-",
+                                     suffix=".toml", delete=False) as handle:
+        temp = Path(handle.name)
+        handle.write(text)
+    try:
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return settings
+
+
+def to_toml(raw: dict) -> str:
+    """The known settings as TOML. The desktop app writes this; comments are not kept."""
+    lines = ["# Harbor settings. Written by the desktop app.", ""]
+    order = ("token_env", "base_url", "git", "repo_owners", "gh_user", "ssh_key",
+             "auto_stop_minutes", "env", "snapshot", "base", "live_events",
+             "default_provider", "default_model")
+    for key in order:
+        if key not in raw:
+            continue
+        value = raw[key]
+        if key == "token_env" or key == "auto_stop_minutes" or key == "live_events":
+            lines.append(f"{key} = {_toml(value)}")
+        elif key in ("repo_owners", "env"):
+            lines.append(f"{key} = {_toml(list(value))}")
+        elif value:
+            lines.append(f"{key} = {_toml(str(value))}")
+    for name, table in raw.get("repo", {}).items():
+        lines.append("")
+        lines.append(f"[repo.{json.dumps(name)}]")
+        for key in ("setup", "serve", "port"):
+            value = table.get(key)
+            if value not in (None, "", 0):
+                lines.append(f"{key} = {_toml(value)}")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _toml(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml(item) for item in value) + "]"
+    return json.dumps(str(value))
 
 
 def repo_commands(path: Path, tables: dict) -> dict[str, RepoCommands]:

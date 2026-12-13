@@ -8,7 +8,7 @@ with the same status words and ordering rules as the TUI.
 import html
 from datetime import UTC, datetime
 
-from harbor.core import Artifact, state_word
+from harbor.core import Artifact, is_text_document, state_word
 from harbor.view import Pick
 
 # One status key per agent, most urgent first. The QML side maps a key to a color.
@@ -185,11 +185,16 @@ def file_html(path: str, text: str) -> str:
 
 def artifact_preview(item: Artifact, text: str) -> dict:
     base = {"kind": item.kind, "title": item.title, "ref": item.ref, "text": text,
-            "html": "", "image": ""}
+            "html": "", "image": "", "note": ""}
     if item.kind == "diff":
         base["html"] = diff_html(text)
     elif item.kind == "file":
         base["html"] = file_html(item.ref or item.title, text)
+    elif item.kind == "document":
+        if is_text_document(item.ref):
+            base["html"] = file_html(item.ref or item.title, text)
+        else:
+            base["note"] = "This document opens in its default app."
     return base
 
 

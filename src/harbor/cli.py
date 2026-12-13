@@ -36,8 +36,10 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("prompt", nargs="?", help='the task, or "-" to read it from stdin')
     a.add_argument("--prompt-file", metavar="PATH", help="read the task from a file")
     a.add_argument("--repo", help="owner/name or GitHub URL, cloned to ~/name")
-    a.add_argument("--provider", help="required harness: claude, codex, pi, opencode, ...")
-    a.add_argument("--model", help="model id (default: the harness default)")
+    a.add_argument("--provider", help="harness: claude, codex, prime-agent, ... "
+                                     "(default: default_provider in the config)")
+    a.add_argument("--model", help="model id (default: default_model in the config, "
+                                   "else the harness default)")
     a.add_argument("--snapshot", metavar="NAME",
                    help="start each sandbox from this saved snapshot (default: snapshot in the "
                         "config)")
@@ -46,6 +48,13 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("base", help="build the base image: a fresh sandbox runs the config's base "
                                 "script, then the snapshot replaces the old one")
     sub.add_parser("gui", help="open the desktop app (needs the gui extra)")
+    orders = sub.add_parser("orders", help="list, run, or daemonize the managed order list")
+    orders_sub = orders.add_subparsers(dest="orders_command")
+    orders_sub.add_parser("list", help="every order, its schedule, and its last status")
+    run = orders_sub.add_parser("run", help="run an order, or the due orders when none is named")
+    run.add_argument("name", nargs="?", help="one order by name; default: every due order")
+    run.add_argument("--all", action="store_true", help="run every enabled order in dependency order")
+    orders_sub.add_parser("daemon", help="run due orders in the background (one scheduler per machine)")
     manage(sub)
     return root
 
@@ -94,6 +103,8 @@ def prepare(orders: list[Order], settings: Settings) -> list[Order]:
 def start_agents(args, connect, io: Streams | None = None, settings: Settings | None = None) -> int:
     """Read every order, let Boat check each one, then run them in parallel."""
     io, settings = io or Streams(), settings or Settings()
+    args.provider = args.provider or settings.default_provider or None
+    args.model = args.model or settings.default_model or None
     try:
         orders = from_args(args, io.stdin)
         # A flag sets the snapshot for every order; an order's own key wins; the config
@@ -145,6 +156,9 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(start_agents(args, settings.connect, settings=settings))
     if args.command == "base":
         sys.exit(build_base(settings.connect, settings))
+    if args.command == "orders":
+        from harbor.order_cli import orders_command
+        sys.exit(orders_command(args, settings, Streams()))
     try:
         boat = settings.connect()
     except ValueError as error:

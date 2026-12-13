@@ -1,6 +1,6 @@
 import pytest
 
-from harbor.config import RepoCommands, Settings, load
+from harbor.config import RepoCommands, Settings, load, save_form
 
 
 def test_no_file_means_defaults(tmp_path):
@@ -58,3 +58,37 @@ def test_unknown_repo_command_keys_are_rejected(tmp_path):
     path.write_text('[repo."tacoda/harbor"]\nbuild = "make"\n')
     with pytest.raises(ValueError, match="tacoda/harbor.*build"):
         load(path)
+
+
+def test_save_form_round_trips_defaults_schedules_and_repo_commands(tmp_path):
+    path = tmp_path / "config.toml"
+    settings = save_form({
+        "token_env": "MY_BOAT",
+        "repo_owners": "tacoda, other",
+        "auto_stop_minutes": "15",
+        "env": "A_TOKEN, B_TOKEN",
+        "snapshot": "base",
+        "base": "~/base.sh",
+        "live_events": True,
+        "default_provider": "prime-agent",
+        "default_model": "deepseek-v4.1-flash:high",
+        "repo": [{"name": "tacoda/harbor", "setup": "make setup", "serve": "make serve",
+                  "port": "8000"}],
+    }, path)
+    loaded = load(path)
+    assert loaded == settings
+    assert loaded.token_env == "MY_BOAT"
+    assert loaded.repo_owners == ("tacoda", "other")
+    assert loaded.env == ("A_TOKEN", "B_TOKEN")
+    assert loaded.auto_stop_minutes == 15
+    assert loaded.live_events is True
+    assert loaded.default_model == "deepseek-v4.1-flash:high"
+    assert loaded.commands_for("tacoda/harbor") == RepoCommands("make setup", "make serve", 8000)
+    assert 'default_provider = "prime-agent"' in path.read_text()
+
+
+def test_save_form_refuses_a_bad_port_before_writing(tmp_path):
+    path = tmp_path / "config.toml"
+    with pytest.raises(ValueError, match="port"):
+        save_form({"repo": [{"name": "tacoda/harbor", "port": "nope"}]}, path)
+    assert not path.exists()

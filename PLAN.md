@@ -344,8 +344,9 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     bar, system font, and title bar. One seam stays: QML talks to a `Bridge`
     object, which calls the existing `harbor.boat.Boat` class. The screen
     follows the TUI: every agent on the left with the same status words (error,
-    working, needs you, done, stopped), and Results, Transcript, Artifacts, and
-    Console on the right. Artifacts load only when their tab opens; the console
+    working, needs you, done, stopped), and Conversation (Replies or the full
+    transcript), Artifacts, and Console on the right. Artifacts load only when
+    their tab opens; the console
     is a pty plus pyte painted into the window, so it is the same `ssh` session
     the TUI runs. Menus are built in Python because QML `MenuBar` gets its own
     context; the window palette is PLEXUS's dark slate moved to blues and
@@ -354,6 +355,22 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     `~/Applications/Harbor.app` for a real Dock name and icon.
     Verify: bridge and support unit tests, a QML smoke test with no warnings, a
     real pty test, and screenshots of each screen and sheet.
+
+28. **Orders, schedules, settings, and icons.** Decided 2026-12-13: the desktop
+    app manages one persistent order list at `~/.config/harbor/orders.toml`.
+    Every order starts its own agent and sandbox. Any order can run now, the
+    whole enabled list can run now, and either one order or the whole list can
+    carry a recurrence (`every 24h` or `at 09:00` on chosen days). An order can
+    depend on other orders: the graph is validated as a DAG and refused on a
+    cycle, dependencies run first, and a dependent starts only after its
+    dependency's agent has finished its turn. The desktop window runs due orders
+    while open; `harbor orders daemon` runs them unattended. One machine keeps
+    one scheduler through a lock file. The CLI can list, run one, run all, and
+    daemonize the same list. Settings and defaults have a GUI: `Settings…` edits
+    the config, including `default_provider`/`default_model`, and the new-agent
+    and new-order forms prefill them. Icons are Lucide-style line SVGs tinted
+    through one QML image provider. Verify: schedule/orderlist/config/CLI/bridge
+    tests; focus and cancel QML tests; screenshots of every view.
 
 ## Remaining
 

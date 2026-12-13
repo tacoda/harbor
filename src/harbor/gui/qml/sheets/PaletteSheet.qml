@@ -7,11 +7,14 @@ Popup {
     objectName: "palette"
     property var all: []
     property var shown: []
+    property bool commandsMode: false
 
     signal promptRequested(string mode)
     signal deleteRequested()
     signal snapshotsRequested()
     signal rebuildRequested()
+    signal ordersRequested()
+    signal settingsRequested()
     signal tabRequested(string tab)
     signal agentRequested(string boxId)
 
@@ -36,12 +39,21 @@ Popup {
         opacity: 0.45
     }
 
-    function add(title, hint, run) { root.all.push({ "title": title, "hint": hint, "run": run }) }
+    function add(title, hint, run, agent) {
+        root.all.push({ "title": title, "hint": hint, "run": run, "agent": agent === true })
+    }
+
+    function openCommands() {
+        root.commandsMode = true
+        root.open()
+    }
 
     function build() {
         root.all = []
         root.add("New agent", "⌘N", function() { bridge.beginNewAgent("") })
         root.add("Refresh", "⌘R", function() { bridge.refresh() })
+        root.add("Orders…", "⌘L", function() { root.ordersRequested() })
+        root.add("Settings…", "⌘,", function() { root.settingsRequested() })
         root.add("Saved snapshots", "⇧⌘S", function() { root.snapshotsRequested() })
         root.add("Rebuild base image", "", function() { root.rebuildRequested() })
         root.add("Open config file", "", function() { bridge.openConfig() })
@@ -62,17 +74,20 @@ Popup {
             var agent = bridge.agentChoices[i]
             root.add(agent.title, agent.hint, (function(id) {
                 return function() { root.agentRequested(id) }
-            })(agent.boxId))
+            })(agent.boxId), true)
         }
         filter()
     }
 
     function filter() {
-        var query = field.text.toLowerCase().trim()
+        var text = field.text
+        var onlyCommands = text.replace(/^\s+/, "").startsWith(">")
+        var query = (onlyCommands ? text.replace(/^>\s*/, "") : text).toLowerCase().trim()
         var words = query.split(/\s+/).filter(function(w) { return w.length > 0 })
         var kept = []
         for (var i = 0; i < root.all.length; i++) {
             var entry = root.all[i]
+            if (onlyCommands && entry.agent) continue
             var hay = (entry.title + " " + entry.hint).toLowerCase()
             var ok = true
             for (var j = 0; j < words.length; j++)
@@ -93,7 +108,8 @@ Popup {
     }
 
     onOpened: {
-        field.text = ""
+        field.text = root.commandsMode ? "> " : ""
+        field.cursorPosition = field.text.length
         build()
         field.forceActiveFocus()
     }
@@ -107,13 +123,13 @@ Popup {
             height: 52
             color: "transparent"
 
-            Text {
+            Icon {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.verticalCenter: parent.verticalCenter
-                text: "⌕"
+                name: "search"
+                size: 17
                 color: theme.muted
-                font.pixelSize: 17
             }
 
             TextField {
@@ -122,7 +138,7 @@ Popup {
                 leftPadding: 44
                 rightPadding: 16
                 background: null
-                placeholderText: "Find an agent or run a command"
+                placeholderText: "Type > for commands, or search agents"
                 color: theme.text
                 font.pixelSize: 15
                 selectByMouse: true
@@ -148,7 +164,7 @@ Popup {
         ListView {
             id: list
             width: parent.width
-            height: root.height - 52
+            height: root.height - 52 - 30
             clip: true
             model: root.shown
             currentIndex: root.shown.length > 0 ? 0 : -1
@@ -215,6 +231,30 @@ Popup {
                 text: "Nothing matches."
                 color: theme.muted
                 font.pixelSize: 12
+            }
+        }
+
+        Rectangle {
+            width: parent.width
+            height: 30
+            color: theme.surface2
+
+            Rectangle {
+                anchors.top: parent.top
+                width: parent.width
+                height: 1
+                color: theme.border
+            }
+
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.commandsMode || field.text.replace(/^\s+/, "").startsWith(">")
+                      ? "↑↓ move  ·  ↩ run  ·  esc close  ·  delete > for everything"
+                      : "↑↓ move  ·  ↩ run  ·  esc close  ·  type > for commands only"
+                color: theme.muted
+                font.pixelSize: 9
             }
         }
     }

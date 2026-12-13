@@ -19,13 +19,14 @@ from textual.widgets import OptionList, RichLog
 from textual.widgets.option_list import Option
 
 from harbor.boat import Boat
-from harbor.core import Agent, Artifact, Box, error_text
+from harbor.core import Agent, Artifact, Box, error_text, is_text_document
 
 STYLES = (("###", "bold magenta"), ("diff --git", "bold"), ("+++", "bold"), ("---", "bold"),
           ("@@", "cyan"), ("+", "green"), ("-", "red"))
-KIND_STYLE = {"diff": "magenta", "file": "", "image": "yellow", "conversation": "cyan",
-              "commands": "cyan"}
+KIND_STYLE = {"diff": "magenta", "file": "", "image": "yellow", "document": "cyan",
+              "conversation": "cyan", "commands": "cyan"}
 IMAGE_NOTE = "Press Enter to open it on this machine, or s to save it to Downloads."
+DOC_NOTE = "Press Enter to open it in its own app, or s to save it to Downloads."
 
 
 def diff_line(line: str) -> Text:
@@ -116,7 +117,7 @@ class ArtifactsPane(Horizontal):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         event.stop()
         item = self.items[event.option_index]
-        if item.kind == "image":
+        if item.kind in ("image", "document"):
             self.open_image(item)
 
     @work(thread=True, exclusive=True, group="view")
@@ -129,7 +130,7 @@ class ArtifactsPane(Horizontal):
 
     def render_artifact(self, item: Artifact) -> tuple[str, list]:
         """The artifact's plain text (for copying) and what the viewer shows. In a worker."""
-        loaders = {"diff": self._diff, "file": self._file}
+        loaders = {"diff": self._diff, "file": self._file, "document": self._document}
         return loaders.get(item.kind, self._image)(item)
 
     def _diff(self, item: Artifact) -> tuple[str, list]:
@@ -142,6 +143,11 @@ class ArtifactsPane(Horizontal):
 
     def _image(self, item: Artifact) -> tuple[str, list]:
         return item.ref, [Text(IMAGE_NOTE, "yellow")]
+
+    def _document(self, item: Artifact) -> tuple[str, list]:
+        if is_text_document(item.ref):
+            return self._file(item)
+        return item.ref, [Text(DOC_NOTE, "yellow")]
 
     def show(self, lines: list) -> None:
         viewer = self.query_one(RichLog)

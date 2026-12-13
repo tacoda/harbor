@@ -38,8 +38,8 @@ Sheet {
                 font.pixelSize: 11
             }
             Item { width: parent.width - 220; height: 1 }
-            HarborButton { text: "Refresh"; small: true; onClicked: bridge.loadSnapshots() }
-            HarborButton { text: "Rebuild base image…"; small: true; onClicked: sheet.rebuildRequested() }
+            HarborButton { text: "Refresh"; icon: "refresh-cw"; small: true; onClicked: bridge.loadSnapshots() }
+            HarborButton { text: "Rebuild base image…"; icon: "refresh-cw"; small: true; onClicked: sheet.rebuildRequested() }
         }
 
         Rectangle {
@@ -113,12 +113,14 @@ Sheet {
                         spacing: 6
                         HarborButton {
                             text: "New agent"
+                            icon: "plus"
                             small: true
                             enabled: row.modelData.ready
                             onClicked: sheet.newAgentRequested(row.modelData.name)
                         }
                         HarborButton {
                             text: "Delete"
+                            icon: "trash-2"
                             small: true
                             danger: true
                             onClicked: sheet.deleteRequested(row.modelData.name)

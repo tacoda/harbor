@@ -234,6 +234,19 @@ def test_artifacts_list_changed_repos_files_and_images_once():
         ("diff", "harbor"), ("file", "harbor/a.py"), ("image", "harbor/shot.png")]
 
 
+def test_artifacts_list_documents_and_keep_changed_files_first():
+    api = fake_api()
+    api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(
+        success=True, stderr="", stdout_truncated=False,
+        stdout="diff\t/home/user/harbor\n"
+               "file\t/home/user/harbor/report.md\n"
+               "document\t/home/user/harbor/report.md\n"
+               "document\t/home/user/Downloads/report.pdf\n"))
+    assert [(a.kind, a.title) for a in Boat(api).artifacts(ID)] == [
+        ("diff", "harbor"), ("file", "harbor/report.md"),
+        ("document", "Downloads/report.pdf")]
+
+
 def test_diff_can_target_one_repo():
     api = fake_api()
     api.command.return_value = SimpleNamespace(actual_instance=SimpleNamespace(

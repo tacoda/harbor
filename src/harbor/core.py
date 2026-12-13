@@ -9,6 +9,7 @@ import re
 import shlex
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 # owner/name only: the value goes into a shell script.
 REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -127,7 +128,7 @@ def snapshot_name_problem(name: str) -> str | None:
 class Artifact:
     """Something an agent made on a sandbox: a repo diff, a file, an image, or a log."""
 
-    kind: str  # diff, file, image, conversation, or commands
+    kind: str  # diff, file, image, document, conversation, or commands
     title: str
     ref: str = ""  # a path for diff, file, and image; an agent id for conversation
 
@@ -165,6 +166,15 @@ class Order:
             return self.prompt
         # The user's words come first, so previews show the task, not this note.
         return f"{self.prompt}\n\n(The repository {self.repo} is cloned at {self.folder}.)"
+
+
+TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".yaml", ".yml",
+                 ".toml", ".log", ".html", ".htm", ".xml", ".rst"}
+
+
+def is_text_document(path: str) -> bool:
+    """A document Harbor can show as text rather than open in another app."""
+    return Path(path).suffix.lower() in TEXT_SUFFIXES
 
 
 # The words Boat's CLI and dashboard show for its API states (docs.boat.dev/concepts).

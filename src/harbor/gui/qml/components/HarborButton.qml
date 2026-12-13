@@ -5,9 +5,11 @@ Item {
     id: root
     property string text: ""
     property string glyph: ""
+    property string icon: ""
     property bool primary: false
     property bool danger: false
     property bool small: false
+    property string tooltip: ""
     signal clicked()
 
     implicitHeight: small ? 28 : 34
@@ -40,6 +42,12 @@ Item {
         id: content
         anchors.centerIn: parent
         spacing: 6
+        Icon {
+            visible: root.icon !== ""
+            name: root.icon
+            size: root.small ? 14 : 16
+            color: root.primary ? theme.white : root.danger ? theme.red : theme.text
+        }
         Text {
             visible: root.glyph !== ""
             text: root.glyph
@@ -63,4 +71,8 @@ Item {
         enabled: root.enabled
         onClicked: root.clicked()
     }
+
+    ToolTip.visible: mouse.containsMouse && root.tooltip !== ""
+    ToolTip.text: root.tooltip
+    ToolTip.delay: 500
 }

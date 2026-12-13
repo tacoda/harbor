@@ -4,13 +4,26 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
+    objectName: "sidebar"
     color: theme.sidebar
     clip: true
     signal newAgentRequested()
+    signal settingsRequested()
+    signal ordersRequested()
 
     function focusSearch() {
         search.forceActiveFocus()
         search.selectAll()
+    }
+
+    function focusList() {
+        if (list.count > 0) {
+            var i = bridge.agentIndex(bridge.selectedId)
+            list.currentIndex = i >= 0 ? i : 0
+            list.forceActiveFocus()
+        } else {
+            focusSearch()
+        }
     }
 
     Rectangle {
@@ -35,12 +48,23 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 9
 
-            Image {
-                source: "../../assets/harbor.svg"
-                sourceSize.width: 26
-                sourceSize.height: 26
-                Layout.preferredWidth: 26
-                Layout.preferredHeight: 26
+            Rectangle {
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                radius: 10
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#1c2238" }
+                    GradientStop { position: 1.0; color: "#0b0e18" }
+                }
+                border.width: 1
+                border.color: theme.borderBright
+
+                Image {
+                    anchors.centerIn: parent
+                    source: "../../assets/anchor.svg"
+                    sourceSize.width: 22
+                    sourceSize.height: 22
+                }
             }
 
             Text {
@@ -49,7 +73,7 @@ Rectangle {
                 font.family: theme.mono
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
-                font.letterSpacing: 2.2
+                font.letterSpacing: 2.4
             }
 
             Item { Layout.fillWidth: true }
@@ -88,17 +112,18 @@ Rectangle {
             border.color: search.activeFocus ? theme.accent : theme.border
             Behavior on border.color { ColorAnimation { duration: 120 } }
 
-            Text {
+            Icon {
                 anchors.left: parent.left
                 anchors.leftMargin: 11
                 anchors.verticalCenter: parent.verticalCenter
-                text: "⌕"
+                name: "search"
+                size: 14
                 color: theme.muted
-                font.pixelSize: 15
             }
 
             TextField {
                 id: search
+                objectName: "searchField"
                 anchors.fill: parent
                 leftPadding: 32
                 rightPadding: 40
@@ -112,7 +137,17 @@ Rectangle {
                 palette.highlight: theme.accent
                 palette.highlightedText: theme.white
                 onTextChanged: bridge.setSearch(text)
-                Keys.onEscapePressed: { text = ""; bridge.clearSearch() }
+                Keys.onEscapePressed: {
+                    if (text !== "") { text = ""; bridge.clearSearch() }
+                    else root.focusList()
+                }
+                Keys.onReturnPressed: {
+                    if (list.count > 0) {
+                        list.currentIndex = Math.max(0, list.currentIndex)
+                        bridge.selectAgent(list.currentItem.boxId)
+                        list.forceActiveFocus()
+                    }
+                }
                 Keys.onDownPressed: {
                     if (list.count > 0) {
                         list.forceActiveFocus()
@@ -151,6 +186,7 @@ Rectangle {
 
         ListView {
             id: list
+            objectName: "agentList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -209,11 +245,7 @@ Rectangle {
             Row {
                 anchors.centerIn: parent
                 spacing: 8
-                Text {
-                    text: "＋"
-                    color: theme.white
-                    font.pixelSize: 14
-                }
+                Icon { name: "plus"; size: 15; color: theme.white }
                 Text {
                     text: "New agent"
                     color: theme.white
@@ -247,11 +279,43 @@ Rectangle {
                 font.family: theme.mono
             }
             Item { Layout.fillWidth: true }
-            Text {
-                text: "Boat"
-                color: theme.muted
-                font.pixelSize: 9
-                font.family: theme.mono
+            Row {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 4
+                Icon { name: "calendar-clock"; size: 11; color: ordersMouse.containsMouse ? theme.text : theme.muted }
+                Text {
+                    text: "Orders"
+                    color: ordersMouse.containsMouse ? theme.text : theme.muted
+                    font.pixelSize: 9
+                    font.family: theme.mono
+                    MouseArea {
+                        id: ordersMouse
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.ordersRequested()
+                    }
+                }
+            }
+            Row {
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 4
+                Icon { name: "sliders-horizontal"; size: 11; color: settingsMouse.containsMouse ? theme.text : theme.muted }
+                Text {
+                    text: "Settings"
+                    color: settingsMouse.containsMouse ? theme.text : theme.muted
+                    font.pixelSize: 9
+                    font.family: theme.mono
+                    MouseArea {
+                        id: settingsMouse
+                        anchors.fill: parent
+                        anchors.margins: -5
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.settingsRequested()
+                    }
+                }
             }
         }
     }

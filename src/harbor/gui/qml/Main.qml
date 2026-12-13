@@ -11,13 +11,46 @@ ApplicationWindow {
     minimumWidth: 1040
     minimumHeight: 640
     visible: true
-    title: "Harbor"
+    title: bridge.hasSelection
+           ? "Harbor — " + String(bridge.selected.task || "").slice(0, 64)
+           : "Harbor"
     color: theme.bg
+    property bool focusedOnce: false
+    property real sidebarWidth: theme.sidebarWidth
+
+    Component.onCompleted: Qt.callLater(function() {
+        if (bridge.agentCount === 0) sidebar.focusSearch()
+    })
 
     function anySheetOpen() {
         return newSheet.opened || promptSheet.opened || confirmSheet.opened
             || snapshotsSheet.opened || urlSheet.opened || aboutSheet.opened
+            || settingsSheet.opened || ordersSheet.opened || orderEditor.opened
             || palette.opened
+    }
+
+    function restoreFocus() {
+        if (anySheetOpen()) return
+        if (bridge.hasSelection) sidebar.focusList()
+        else sidebar.focusSearch()
+    }
+
+    function openOrderEditor(name) {
+        orderEditor.orderData = bridge.orderFor(name || "")
+        orderEditor.editing = name !== ""
+        orderEditor.open()
+    }
+
+    function askDeleteOrder(name) {
+        confirmSheet.title = "Delete order"
+        confirmSheet.message = "Delete " + name + "? Another order that depends on it will block the delete."
+        confirmSheet.confirmText = "Delete order"
+        confirmSheet.destructive = true
+        confirmSheet.action = function() {
+            var problem = bridge.deleteOrder(name)
+            if (problem !== "") bridge.toast(problem, "error")
+        }
+        confirmSheet.open()
     }
 
     function openPrompt(mode) {
@@ -63,10 +96,13 @@ ApplicationWindow {
         case "steer":    window.openPrompt("steer"); break
         case "delete":   window.askDelete(); break
         case "palette":  palette.open(); break
+        case "commands": palette.openCommands(); break
         case "search":   sidebar.focusSearch(); break
-        case "tab":      detail.showTab(arg || "results"); break
+        case "tab":      detail.showTab(arg || "conversation"); break
         case "console":  detail.openConsole(); break
         case "about":    aboutSheet.open(); break
+        case "settings": settingsSheet.open(); break
+        case "orders":   ordersSheet.open(); break
         }
     }
 
@@ -77,20 +113,42 @@ ApplicationWindow {
 
         Sidebar {
             id: sidebar
-            width: theme.sidebarWidth
+            width: window.sidebarWidth
             height: parent.height
             onNewAgentRequested: bridge.beginNewAgent("")
+            onSettingsRequested: settingsSheet.open()
+            onOrdersRequested: ordersSheet.open()
         }
 
-        Rectangle {
-            width: 1
+        Item {
+            id: splitter
+            width: 7
             height: parent.height
-            color: theme.border
+
+            Rectangle {
+                width: 1
+                height: parent.height
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: splitMouse.containsMouse || splitMouse.pressed ? theme.accent : theme.border
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+
+            MouseArea {
+                id: splitMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SplitHCursor
+                onPositionChanged: {
+                    if (!pressed) return
+                    var at = mapToItem(window.contentItem, mouse.x, 0).x
+                    window.sidebarWidth = Math.max(250, Math.min(440, at))
+                }
+            }
         }
 
         DetailPane {
             id: detail
-            width: parent.width - sidebar.width - 1
+            width: parent.width - sidebar.width - splitter.width
             height: parent.height
             onPromptRequested: function(mode) { window.openPrompt(mode) }
             onDeleteRequested: window.askDelete()
@@ -109,27 +167,40 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+."; enabled: Qt.platform.os !== "osx"; onActivated: bridge.interruptSelected() }
     Shortcut { sequence: "Ctrl+T"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("console") }
     Shortcut { sequence: "Ctrl+Backspace"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("delete") }
-    Shortcut { sequence: "Ctrl+1"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "results") }
-    Shortcut { sequence: "Ctrl+2"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "transcript") }
-    Shortcut { sequence: "Ctrl+3"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "artifacts") }
-    Shortcut { sequence: "Ctrl+4"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "console") }
+    Shortcut { sequence: "Ctrl+1"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "conversation") }
+    Shortcut { sequence: "Ctrl+2"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "artifacts") }
+    Shortcut { sequence: "Ctrl+3"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("tab", "console") }
     Shortcut { sequence: "Ctrl+F"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("search") }
     Shortcut { sequence: "Ctrl+K"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("palette") }
+    Shortcut { sequence: "Ctrl+P"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("commands") }
+    Shortcut { sequence: "Ctrl+,"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("settings") }
+    Shortcut { sequence: "Ctrl+L"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("orders") }
 
 
-    NewAgentSheet { id: newSheet }
-    PromptSheet { id: promptSheet }
-    ConfirmSheet { id: confirmSheet }
-    UrlSheet { id: urlSheet }
+    NewAgentSheet { id: newSheet; onClosed: Qt.callLater(window.restoreFocus) }
+    PromptSheet { id: promptSheet; onClosed: Qt.callLater(window.restoreFocus) }
+    ConfirmSheet { id: confirmSheet; onClosed: Qt.callLater(window.restoreFocus) }
+    UrlSheet { id: urlSheet; onClosed: Qt.callLater(window.restoreFocus) }
+    SettingsSheet { id: settingsSheet; onClosed: Qt.callLater(window.restoreFocus) }
+    OrdersSheet {
+        id: ordersSheet
+        onClosed: Qt.callLater(window.restoreFocus)
+        onNewOrderRequested: window.openOrderEditor("")
+        onEditOrderRequested: function(name) { window.openOrderEditor(name) }
+        onDeleteOrderRequested: function(name) { window.askDeleteOrder(name) }
+    }
+    OrderEditorSheet { id: orderEditor; onClosed: Qt.callLater(window.restoreFocus) }
     SnapshotsSheet {
         id: snapshotsSheet
-        onDeleteRequested: function(name) { window.askDeleteSnapshot(name) }
-        onNewAgentRequested: function(name) { bridge.beginNewAgent(name) }
+        onClosed: Qt.callLater(window.restoreFocus)
+        onDeleteRequested: function(name) { snapshotsSheet.close(); window.askDeleteSnapshot(name) }
+        onNewAgentRequested: function(name) { snapshotsSheet.close(); bridge.beginNewAgent(name) }
         onRebuildRequested: window.askRebuild()
     }
     Sheet {
         id: aboutSheet
         objectName: "aboutSheet"
+        onClosed: Qt.callLater(window.restoreFocus)
         title: "Harbor"
         message: "A desktop window over Boat sandboxes and the agents that run in them. Each agent gets exactly one sandbox, made when it starts and deleted when you close it."
         confirmText: "Done"
@@ -162,14 +233,20 @@ ApplicationWindow {
     }
     PaletteSheet {
         id: palette
+        onClosed: {
+            palette.commandsMode = false
+            Qt.callLater(window.restoreFocus)
+        }
         onPromptRequested: function(mode) { window.openPrompt(mode) }
         onDeleteRequested: window.askDelete()
         onSnapshotsRequested: snapshotsSheet.open()
         onRebuildRequested: window.askRebuild()
+        onOrdersRequested: ordersSheet.open()
+        onSettingsRequested: settingsSheet.open()
         onTabRequested: function(tab) { detail.showTab(tab) }
         onAgentRequested: function(boxId) {
             bridge.selectAgent(boxId)
-            detail.showTab("results")
+            detail.showTab("conversation")
         }
     }
 
@@ -193,10 +270,16 @@ ApplicationWindow {
             urlSheet.open()
         }
         function onAgentStarted() {
-            detail.showTab("results")
+            detail.showTab("conversation")
         }
         function onMenuCommand(kind, arg) {
             window.menuAction(kind, arg)
+        }
+        function onAgentsChanged() {
+            if (!window.focusedOnce && bridge.agentCount > 0) {
+                window.focusedOnce = true
+                Qt.callLater(sidebar.focusList)
+            }
         }
     }
 }

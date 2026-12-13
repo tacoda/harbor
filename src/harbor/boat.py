@@ -87,8 +87,12 @@ DIFF_SCRIPT = r"""for d in REPOS; do
   [ -n "$status" ] && echo "$status"
   git -C "$d" --no-pager diff "$base"
 done""".replace("BASE", DIFF_BASE)
+DOCUMENT_EXTS = ("pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "epub",
+                 "pages", "numbers", "key", "csv", "md", "markdown", "txt", "json",
+                 "yaml", "yml", "toml", "html")
+DOCUMENT_FIND = " -o ".join(f"-iname '*.{ext}'" for ext in DOCUMENT_EXTS)
 # Tab-separated `kind<TAB>path` lines: changed repos and their changed files, then
-# images from the last day under ~ and /tmp.
+# images and documents from the last day under ~ and /tmp.
 LIST_SCRIPT = r"""for d in ~/*/; do
   [ -d "$d.git" ] || continue
   BASE
@@ -102,7 +106,11 @@ done
 find ~ /tmp -maxdepth 4 -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.gif' \
   -o -iname '*.webp' \) -mmin -1440 -not -path '*/.git/*' -not -path '*/node_modules/*' 2>/dev/null |
   head -50 | while read -r f; do printf 'image	%s
-' "$f"; done""".replace("BASE", DIFF_BASE)
+' "$f"; done
+find ~ /tmp -maxdepth 4 -type f \( DOCS \) -mmin -1440 -not -path '*/.git/*' \
+  -not -path '*/node_modules/*' -not -path '*/.*' 2>/dev/null |
+  head -50 | while read -r f; do printf 'document	%s
+' "$f"; done""".replace("BASE", DIFF_BASE).replace("DOCS", DOCUMENT_FIND)
 PROVIDERS = ["claude", "codex", "pi", "opencode", "prime-agent", "kimi", "mistral", "antigravity"]
 
 
@@ -383,13 +391,15 @@ class Boat:
                 yield event.id or "", to_line(event, outputs), streamed
 
     def artifacts(self, sandbox_id: str) -> list[Artifact]:
-        """Changed repos and files, and recent images, found by one shell call."""
+        """Changed repos and files, then recent images and documents, in one shell call."""
         listing = self._run(sandbox_id, LIST_SCRIPT, "Artifact search").stdout
         rows = [line.partition("\t")[::2] for line in listing.splitlines()]
         images = {path for kind, path in rows if kind == "image"}
+        claimed = {path for kind, path in rows if kind in ("file", "image")}
         return [Artifact(kind, path.removeprefix("/home/user/"), path) for kind, path in rows
-                if kind in ("diff", "file", "image") and path
-                and not (kind == "file" and path in images)]  # an image is listed once
+                if kind in ("diff", "file", "image", "document") and path
+                and not (kind == "file" and path in images)  # an image is listed once
+                and not (kind == "document" and path in claimed)]  # a changed file wins
 
     def read_text(self, sandbox_id: str, path: str) -> str:
         return self.api.read_file(sandbox_id, path=path).content

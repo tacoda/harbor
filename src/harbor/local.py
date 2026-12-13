@@ -44,7 +44,7 @@ def gh_env(gh_user: str | None) -> dict[str, str]:
     env = dict(os.environ)
     if gh_user:
         token = subprocess.run(["gh", "auth", "token", "--user", gh_user],
-                               capture_output=True, text=True, check=True)
+                               capture_output=True, text=True, check=True, timeout=20)
         env["GH_TOKEN"] = token.stdout.strip()
     return env
 
@@ -56,7 +56,8 @@ def list_repos(owners: tuple[str, ...], gh_user: str | None) -> list[str]:
     for owner in owners or ("",):
         command = ["gh", "repo", "list", *([owner] if owner else []), "--limit", REPO_LIMIT,
                    "--json", "nameWithOwner", "-q", ".[].nameWithOwner"]
-        result = subprocess.run(command, capture_output=True, text=True, env=env, check=True)
+        result = subprocess.run(command, capture_output=True, text=True, env=env,
+                                check=True, timeout=20)
         found.update(result.stdout.split())
     return sorted(found)
 

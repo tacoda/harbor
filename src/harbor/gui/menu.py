@@ -55,6 +55,8 @@ class HarborMenu:
         app_menu = self.bar.addMenu("Harbor")
         self.add(app_menu, "About Harbor", self.command("about"),
                  role=QAction.MenuRole.AboutRole)
+        self.add(app_menu, "Settings…", self.command("settings"), shortcut="Ctrl+,",
+                 role=QAction.MenuRole.PreferencesRole)
         app_menu.addSeparator()
         self.add(app_menu, "Open Config File…", lambda: bridge.openConfig())
         self.add(app_menu, "Open Logs Folder", lambda: bridge.openLogs())
@@ -67,6 +69,7 @@ class HarborMenu:
                  shortcut=QKeySequence.StandardKey.New)
         self.add(file_menu, "Saved Snapshots…", self.command("snapshots"),
                  shortcut="Ctrl+Shift+S")
+        self.add(file_menu, "Orders…", self.command("orders"), shortcut="Ctrl+L")
         self.add(file_menu, "Rebuild Base Image…", self.command("rebuild"))
         file_menu.addSeparator()
         self.add(file_menu, "Refresh", lambda: bridge.refresh(), shortcut="Ctrl+R")
@@ -88,15 +91,16 @@ class HarborMenu:
                  shortcut="Ctrl+Backspace", needs=has)
 
         view_menu = self.bar.addMenu("View")
-        self.add(view_menu, "Results", self.command("tab", "results"), shortcut="Ctrl+1")
-        self.add(view_menu, "Transcript", self.command("tab", "transcript"), shortcut="Ctrl+2")
-        self.add(view_menu, "Artifacts", self.command("tab", "artifacts"), shortcut="Ctrl+3")
-        self.add(view_menu, "Console Tab", self.command("tab", "console"), shortcut="Ctrl+4")
+        self.add(view_menu, "Conversation", self.command("tab", "conversation"), shortcut="Ctrl+1")
+        self.add(view_menu, "Artifacts", self.command("tab", "artifacts"), shortcut="Ctrl+2")
+        self.add(view_menu, "Console Tab", self.command("tab", "console"), shortcut="Ctrl+3")
         view_menu.addSeparator()
         self.add(view_menu, "Search Agents", self.command("search"),
                  shortcut=QKeySequence.StandardKey.Find)
         self.add(view_menu, "Find Agent or Command…", self.command("palette"),
                  shortcut="Ctrl+K")
+        self.add(view_menu, "Command Palette…", self.command("commands"),
+                 shortcut="Ctrl+P")
 
         help_menu = self.bar.addMenu("Help")
         self.add(help_menu, "Harbor on GitHub",

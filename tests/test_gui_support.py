@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from harbor.core import Agent, Artifact, Box, Result
+from harbor.core import Agent, Artifact, Box, Result, is_text_document
 from harbor.gui import support
 from harbor.view import Pick
 
@@ -95,3 +95,18 @@ def test_artifact_rows_keep_their_index():
     rows = support.artifact_rows(items)
     assert [row["index"] for row in rows] == [0, 1]
     assert rows[1]["kind"] == "image"
+
+
+def test_documents_preview_as_text_or_open_in_their_app():
+    text = Artifact("document", "report.md", "/home/user/report.md")
+    preview = support.artifact_preview(text, "# Report\nhello")
+    assert "Report" in preview["html"]
+    assert preview["note"] == ""
+
+    binary = Artifact("document", "report.pdf", "/home/user/report.pdf")
+    preview = support.artifact_preview(binary, "")
+    assert preview["html"] == ""
+    assert "default app" in preview["note"]
+
+    assert is_text_document("notes.md") and is_text_document("data.csv")
+    assert not is_text_document("report.pdf")

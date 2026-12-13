@@ -106,7 +106,8 @@ class Harbor(App):
         self.settings = settings
         self.poll_seconds = poll_seconds
         # The form remembers your provider, model, and snapshot.
-        self.last = Order(prompt="", provider="", snapshot=settings.snapshot or "")
+        self.last = Order(prompt="", provider=settings.default_provider,
+                          model=settings.default_model, snapshot=settings.snapshot or "")
         self.snapshots: list[str] = []  # names of ready snapshots
         self.repos: list[str] | None = []  # owner/name from gh; None when gh failed
         self.live: LiveFeed | None = None

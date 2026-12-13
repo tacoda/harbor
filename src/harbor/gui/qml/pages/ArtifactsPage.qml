@@ -9,10 +9,21 @@ Item {
 
     function kindTone(kind) {
         switch (kind) {
-        case "diff":   return theme.purple
-        case "file":   return theme.blue
-        case "image":  return theme.yellow
-        default:       return theme.dim
+        case "diff":     return theme.purple
+        case "file":     return theme.blue
+        case "image":    return theme.yellow
+        case "document": return theme.cyan
+        default:         return theme.dim
+        }
+    }
+
+    function kindLabel(kind) {
+        switch (kind) {
+        case "diff":     return "DIFF"
+        case "file":     return "FILE"
+        case "image":    return "IMAGE"
+        case "document": return "DOC"
+        default:         return kind.toUpperCase()
         }
     }
 
@@ -78,7 +89,7 @@ Item {
                     width: parent.width - 32
                     spacing: 3
                     Text {
-                        text: row.modelData.kind.toUpperCase()
+                        text: root.kindLabel(row.modelData.kind)
                         color: root.kindTone(row.modelData.kind)
                         font.pixelSize: 8
                         font.weight: Font.DemiBold
@@ -102,6 +113,7 @@ Item {
                         root.currentIndex = row.index
                         bridge.selectArtifact(row.index)
                     }
+                    onDoubleClicked: bridge.openArtifact(row.index)
                 }
             }
         }
@@ -119,7 +131,7 @@ Item {
             visible: list.count === 0
             width: parent.width - 40
             horizontalAlignment: Text.AlignHCenter
-            text: "No artifacts yet.\nChanged files and recent images appear here."
+            text: "No artifacts yet.\nChanged files, images, and documents appear here."
             color: theme.muted
             font.pixelSize: 11
             lineHeight: 1.4
@@ -172,12 +184,21 @@ Item {
                 spacing: 8
                 visible: bridge.artifact.title !== undefined && bridge.artifact.title !== ""
                 HarborButton {
+                    text: "Open"
+                    icon: "external-link"
+                    small: true
+                    visible: bridge.artifact.kind === "image" || bridge.artifact.kind === "document"
+                    onClicked: bridge.openArtifact(root.currentIndex)
+                }
+                HarborButton {
                     text: "Copy"
+                    icon: "copy"
                     small: true
                     onClicked: bridge.copyText(bridge.artifact.text || bridge.artifact.ref)
                 }
                 HarborButton {
                     text: "Save"
+                    icon: "download"
                     small: true
                     onClicked: bridge.saveArtifact(root.currentIndex)
                     enabled: root.currentIndex >= 0
@@ -212,9 +233,41 @@ Item {
             cache: false
         }
 
+        Column {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 80, 420)
+            spacing: 10
+            visible: bridge.artifact.kind === "document" && (bridge.artifact.note || "") !== ""
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: bridge.artifact.title || "Document"
+                color: theme.white
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: bridge.artifact.note || ""
+                color: theme.dim
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+            HarborButton {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Open document"
+                primary: true
+                onClicked: bridge.openArtifact(root.currentIndex)
+            }
+        }
+
         Flickable {
             id: flick
             visible: (bridge.artifact.title || "") !== "" && bridge.artifact.kind !== "image"
+                     && (bridge.artifact.html || bridge.artifact.kind === "file"
+                         || bridge.artifact.kind === "diff"
+                         || (bridge.artifact.kind === "document" && bridge.artifact.html))
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: viewerHeader.bottom

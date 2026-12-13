@@ -14,6 +14,11 @@ Popup {
     signal confirmed()
     signal cancelled()
 
+    function cancel() {
+        cancelled()
+        close()
+    }
+
     default property alias body: bodyColumn.data
 
     modal: true
@@ -84,10 +89,12 @@ Popup {
                 HarborButton {
                     visible: root.cancelText !== ""
                     text: root.cancelText
-                    onClicked: root.cancelled()
+                    icon: "x"
+                    onClicked: root.cancel()
                 }
                 HarborButton {
                     text: root.confirmText
+                    icon: root.destructive ? "trash-2" : "check"
                     primary: !root.destructive
                     danger: root.destructive
                     enabled: root.confirmEnabled

@@ -43,10 +43,10 @@ Sheet {
 
         Row {
             spacing: 10
-            HarborButton { text: "Copy URL"; onClicked: bridge.copyText(sheet.url) }
+            HarborButton { text: "Copy URL"; icon: "copy"; onClicked: bridge.copyText(sheet.url) }
             HarborButton {
                 text: "Open in browser"
-                glyph: "↗"
+                icon: "external-link"
                 onClicked: Qt.openUrlExternally(sheet.url)
             }
         }

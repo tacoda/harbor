@@ -8,7 +8,7 @@ Item {
     id: root
     objectName: "detail"
 
-    property string activeTab: "results"
+    property string activeTab: "conversation"
     property var sel: bridge.selected
     signal promptRequested(string mode)
     signal deleteRequested()
@@ -30,11 +30,10 @@ Item {
     }
 
     function copyCurrent() {
-        if (activeTab === "results") {
-            if (bridge.results.length > 0) bridge.copyText(bridge.results[0].text)
-            else bridge.toast("No replies to copy.", "warning")
-        } else if (activeTab === "transcript") {
-            bridge.copyText(bridge.transcriptText())
+        if (activeTab === "conversation") {
+            var text = conversationPage.copyText()
+            if (text === "") bridge.toast("No replies to copy.", "warning")
+            else bridge.copyText(text)
         } else if (activeTab === "artifacts") {
             bridge.copyText(bridge.artifact.text || bridge.artifact.ref || "")
         }
@@ -43,7 +42,10 @@ Item {
     // Empty: nothing is highlighted yet
 
     EmptyState {
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: footer.top
         visible: !bridge.hasSelection
         glyph: "⚓"
         title: bridge.agentCount === 0 ? "No agents yet" : "Select an agent"
@@ -143,33 +145,45 @@ Item {
 
             HarborButton {
                 text: "Prompt"
-                glyph: "↩"
+                icon: "message-square"
+                tooltip: "Prompt this agent (⌘↩)"
                 primary: true
                 enabled: (root.sel.agentId || "") !== ""
                 onClicked: root.promptRequested("prompt")
             }
             HarborButton {
                 text: "Steer"
+                tooltip: "Steer the running turn (⌥⌘↩)"
                 visible: root.sel.running === true
                 onClicked: root.promptRequested("steer")
             }
             HarborButton {
                 text: "Interrupt"
+                tooltip: "Stop the running turn (⌘.)"
                 visible: root.sel.running === true
                 danger: true
                 onClicked: bridge.interruptSelected()
             }
             HarborButton {
                 text: "Console"
-                glyph: "▸"
+                icon: "terminal"
+                tooltip: "Open a console (⌘T)"
                 enabled: (root.sel.agentId || "") !== ""
                 onClicked: root.openConsole()
             }
             HarborButton {
+                text: ""
+                icon: "refresh-cw"
+                small: true
+                tooltip: "Refresh now (⌘R)"
+                onClicked: bridge.refresh()
+            }
+            HarborButton {
                 id: moreButton
                 text: ""
-                glyph: "⋯"
+                icon: "more-horizontal"
                 small: true
+                tooltip: "More actions"
                 onClicked: {
                     var at = moreButton.mapToItem(root, 0, moreButton.height)
                     more.x = at.x + moreButton.width - more.width
@@ -229,25 +243,23 @@ Item {
             spacing: 2
 
             TabButton {
-                text: "Results"
-                active: root.activeTab === "results"
+                text: "Conversation"
+                icon: "messages-square"
+                active: root.activeTab === "conversation"
                 count: bridge.results.length
-                onClicked: root.showTab("results")
-            }
-            TabButton {
-                text: "Transcript"
-                active: root.activeTab === "transcript"
                 live: root.sel.running === true
-                onClicked: root.showTab("transcript")
+                onClicked: root.showTab("conversation")
             }
             TabButton {
                 text: "Artifacts"
+                icon: "folder-open"
                 active: root.activeTab === "artifacts"
                 count: bridge.artifacts.length > 0 ? bridge.artifacts.length : -1
                 onClicked: root.showTab("artifacts")
             }
             TabButton {
                 text: "Console"
+                icon: "terminal"
                 active: root.activeTab === "console"
                 live: consolePage.connectedTo !== ""
                 onClicked: root.showTab("console")
@@ -263,13 +275,14 @@ Item {
             HarborButton {
                 visible: root.activeTab === "artifacts"
                 text: "Refresh"
-                glyph: "↻"
+                icon: "refresh-cw"
                 small: true
                 onClicked: bridge.loadArtifacts(true)
             }
             HarborButton {
                 visible: root.activeTab !== "console"
                 text: "Copy"
+                icon: "copy"
                 small: true
                 onClicked: root.copyCurrent()
             }
@@ -290,18 +303,56 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: tabs.bottom
-        anchors.bottom: parent.bottom
+        anchors.bottom: footer.top
         visible: bridge.hasSelection
-        currentIndex: root.activeTab === "results" ? 0
-                    : root.activeTab === "transcript" ? 1
-                    : root.activeTab === "artifacts" ? 2 : 3
+        currentIndex: root.activeTab === "conversation" ? 0
+                    : root.activeTab === "artifacts" ? 1 : 2
 
-        ResultsPage {}
-        TranscriptPage {}
+        ConversationPage { id: conversationPage }
         ArtifactsPage {}
         ConsolePage {
             id: consolePage
-            onLeaveRequested: root.showTab("results")
+            onLeaveRequested: root.showTab("conversation")
+        }
+    }
+
+    Rectangle {
+        id: footer
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 28
+        color: theme.surface
+
+        Rectangle {
+            anchors.top: parent.top
+            width: parent.width
+            height: 1
+            color: theme.border
+        }
+
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: 18
+            anchors.verticalCenter: parent.verticalCenter
+            text: bridge.hasSelection
+                  ? "⌘K find  ·  ⌘P commands  ·  ⌘R refresh"
+                  : "⌘N new agent  ·  ⌘K find  ·  ⌘P commands"
+            color: theme.muted
+            font.pixelSize: 9
+            font.family: theme.mono
+        }
+
+        Text {
+            anchors.right: parent.right
+            anchors.rightMargin: 18
+            anchors.verticalCenter: parent.verticalCenter
+            text: bridge.hasSelection
+                  ? "⌘↩ prompt  ·  ⌘T console  ·  ⌘1–3 tabs"
+                  : "Harbor"
+            color: theme.muted
+            font.pixelSize: 9
+            font.family: theme.mono
         }
     }
 

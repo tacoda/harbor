@@ -52,14 +52,22 @@ Item {
                         font.pixelSize: 10
                     }
 
-                    Text {
+                    Row {
                         id: copy
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Copy"
-                        color: copyMouse.containsMouse ? theme.white : theme.muted
-                        font.pixelSize: 10
-                        opacity: copyMouse.containsMouse ? 1 : 0.75
+                        spacing: 4
+                        Icon {
+                            name: "copy"
+                            size: 11
+                            color: copyMouse.containsMouse ? theme.white : theme.muted
+                        }
+                        Text {
+                            text: "Copy"
+                            color: copyMouse.containsMouse ? theme.white : theme.muted
+                            font.pixelSize: 10
+                            opacity: copyMouse.containsMouse ? 1 : 0.75
+                        }
                         MouseArea {
                             id: copyMouse
                             anchors.fill: parent

@@ -2,16 +2,18 @@
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#5b9dff"/>
-      <stop offset="1" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#b18cff"/>
     </linearGradient>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#171b2e"/>
-      <stop offset="1" stop-color="#0a0c15"/>
+      <stop offset="0" stop-color="#1a2036"/>
+      <stop offset="1" stop-color="#080a12"/>
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" rx="224" fill="url(#tile)"/>
-  <rect x="24" y="24" width="976" height="976" rx="204" fill="none" stroke="#242a45" stroke-width="8"/>
-  <g fill="none" stroke="url(#g)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="26" y="26" width="972" height="972" rx="202" fill="none" stroke="#303860" stroke-width="12"/>
+  <rect x="44" y="44" width="936" height="936" rx="186" fill="none" stroke="#202740" stroke-width="3"/>
+  <g transform="translate(512 512) scale(0.80) translate(-512 -512)"
+     fill="none" stroke="url(#g)" stroke-width="54" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="512" cy="330" r="76"/>
     <path d="M512 406v368"/>
     <path d="M358 512h308"/>
