@@ -109,7 +109,7 @@ Item {
         visible: !terminal.connected
         glyph: "▸_"
         title: "No console yet"
-        body: "Open a real terminal on " + (bridge.selected.sandbox || "this agent's sandbox") +
+        body: "Open a real terminal on " + (bridge.selected.sandbox || "this boat's sandbox") +
               ". Harbor wakes the sandbox, authorizes your key, and pins its host key first."
         actionText: "Open console"
         onAction: bridge.connectConsole()

@@ -7,9 +7,9 @@ Sheet {
     objectName: "promptSheet"
     property string mode: "prompt"
     title: mode === "steer" ? "Steer the running turn"
-                                  : "Prompt " + (bridge.selected.sandbox || "agent")
+                                  : "Prompt " + (bridge.selected.sandbox || "boat")
     message: mode === "steer"
-             ? "The agent reads this while it works and adjusts course."
+             ? "The boat reads this while it works and adjusts course."
              : "A follow-up prompt. A stopped sandbox wakes first; the reply lands in Results."
     confirmText: mode === "steer" ? "Steer" : "Send"
     width: 580

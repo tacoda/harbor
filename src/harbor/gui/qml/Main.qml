@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumHeight: 640
     visible: true
     title: viewMode === "harbor"
-           ? "Harbor — Control Plane"
+           ? "Harbor"
            : bridge.hasSelection
              ? "Harbor — " + String(bridge.selected.task || "").slice(0, 64)
              : "Harbor"
@@ -71,7 +71,7 @@ ApplicationWindow {
 
     function openPrompt(mode) {
         if (!bridge.hasSelection || (bridge.selected.agentId || "") === "") {
-            bridge.toast("Select an agent with a conversation first.", "warning")
+            bridge.toast("Select a boat with a conversation first.", "warning")
             return
         }
         promptSheet.mode = mode
@@ -93,7 +93,7 @@ ApplicationWindow {
 
     function askDeleteSnapshot(name) {
         confirmSheet.title = "Delete snapshot"
-        confirmSheet.message = "Delete the saved snapshot " + name + " for good? New agents can no longer start from it."
+        confirmSheet.message = "Delete the saved snapshot " + name + " for good? New boats can no longer start from it."
         confirmSheet.confirmText = "Delete snapshot"
         confirmSheet.destructive = true
         confirmSheet.action = function() { bridge.deleteSnapshot(name) }
@@ -238,7 +238,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+,"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("settings") }
     Shortcut { sequence: "Ctrl+L"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("orders") }
     Shortcut { sequence: "Ctrl+Shift+H"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("harbor") }
-    Shortcut { sequence: "Ctrl+Shift+A"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("agents") }
+    Shortcut { sequence: "Ctrl+Shift+B"; enabled: Qt.platform.os !== "osx"; onActivated: window.menuAction("agents") }
 
 
     NewAgentSheet { id: newSheet; onClosed: Qt.callLater(window.restoreFocus) }
@@ -266,7 +266,7 @@ ApplicationWindow {
         objectName: "aboutSheet"
         onClosed: Qt.callLater(window.restoreFocus)
         title: "Harbor"
-        message: "A desktop window over Boat sandboxes and the agents that run in them. Each agent gets exactly one sandbox, made when it starts and deleted when you close it."
+        message: "A desktop window over boats. Each boat is an agent and its sandbox, made when it starts and deleted when you close it."
         confirmText: "Done"
         cancelText: ""
         onConfirmed: aboutSheet.close()
@@ -334,7 +334,7 @@ ApplicationWindow {
             newSheet.open()
         }
         function onDeleteReady(question) {
-            confirmSheet.title = "Delete agent"
+            confirmSheet.title = "Delete boat"
             confirmSheet.message = question
             confirmSheet.confirmText = "Delete sandbox"
             confirmSheet.destructive = true

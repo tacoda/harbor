@@ -52,11 +52,11 @@ Popup {
 
     function build() {
         root.all = []
-        root.add("New agent", "⌘N", function() { bridge.beginNewAgent("") })
+        root.add("New boat", "⌘N", function() { bridge.beginNewAgent("") })
         root.add("Refresh", "⌘R", function() { bridge.refresh() })
-        root.add("Harbor control plane", "⇧⌘H", function() { root.harborRequested() })
+        root.add("Harbor view", "⇧⌘H", function() { root.harborRequested() })
         if (bridge.harborBoats.length > 0)
-            root.add("Agents view", "⇧⌘A", function() { root.agentsRequested() })
+            root.add("Boats view", "⇧⌘B", function() { root.agentsRequested() })
         root.add("Orders…", "⌘L", function() { root.ordersRequested() })
         root.add("Settings…", "⌘,", function() { root.settingsRequested() })
         root.add("Saved snapshots", "⇧⌘S", function() { root.snapshotsRequested() })
@@ -64,16 +64,16 @@ Popup {
         root.add("Open config file", "", function() { bridge.openConfig() })
         root.add("Open logs folder", "", function() { bridge.openLogs() })
         if (bridge.hasSelection) {
-            root.add("Prompt the agent…", "⌘↩", function() { root.promptRequested("prompt") })
+            root.add("Prompt the boat…", "⌘↩", function() { root.promptRequested("prompt") })
             if (bridge.selected.running) {
                 root.add("Steer the running turn…", "⌥⌘↩", function() { root.promptRequested("steer") })
-                root.add("Interrupt the agent", "⌘.", function() { bridge.interruptSelected() })
+                root.add("Interrupt the boat", "⌘.", function() { bridge.interruptSelected() })
             }
             root.add("Open console", "⌘T", function() { root.tabRequested("console") })
             root.add("Open sandbox desktop", "", function() { bridge.openDesktop() })
             root.add("Serve for UAT", "", function() { bridge.openUat() })
             root.add("Copy sandbox id", "", function() { bridge.copyAgentId() })
-            root.add("Delete agent…", "⌘⌫", function() { root.deleteRequested() })
+            root.add("Delete boat…", "⌘⌫", function() { root.deleteRequested() })
         }
         for (var i = 0; i < bridge.agentChoices.length; i++) {
             var agent = bridge.agentChoices[i]
@@ -143,7 +143,7 @@ Popup {
                 leftPadding: 44
                 rightPadding: 16
                 background: null
-                placeholderText: "Type > for commands, or search agents"
+                placeholderText: "Type > for commands, or search boats"
                 color: theme.text
                 font.pixelSize: 15
                 selectByMouse: true

@@ -7,7 +7,7 @@ Sheet {
     id: sheet
     objectName: "ordersSheet"
     title: "Orders"
-    message: "Each order starts its own agent and sandbox. Run one, run the whole list, or schedule them. Dependencies wait for the order they rely on to finish."
+    message: "Each order launches its own boat: an agent and a fresh sandbox. Run one, run the whole list, or schedule them. Dependencies wait for the order they rely on to finish."
     confirmText: "Close"
     cancelText: ""
     width: 940

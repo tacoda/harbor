@@ -122,6 +122,73 @@ Item {
         return total
     }
 
+    function zoneBoats(zone) {
+        var out = []
+        var boats = bridge.harborBoats
+        for (var i = 0; i < boats.length; i++)
+            if (boats[i].zone === zone) out.push(boats[i])
+        return out
+    }
+
+    function zoneMenuBoats(zone) {
+        return zoneBoats(zone).slice(0, 6)
+    }
+
+    function zoneMore(zone) {
+        return zoneBoats(zone).length > 6
+    }
+
+    function boatCountText(n) {
+        return n + (n === 1 ? " boat" : " boats")
+    }
+
+    function zoneActionText(zone) {
+        switch (zone) {
+        case "shipyard":  return "Launch a boat"
+        case "water":     return "Launch a boat"
+        case "quay":      return "Inspect next waiting boat"
+        case "slips":     return "Inspect a docked boat"
+        case "drydock":   return "Inspect an error"
+        case "anchorage": return "Inspect a stopped boat"
+        }
+        return ""
+    }
+
+    function zoneActionIcon(zone) {
+        return zone === "shipyard" || zone === "water" ? "plus" : ""
+    }
+
+    function zoneActionPrimary(zone) {
+        return zone === "shipyard" || zone === "water"
+    }
+
+    function hasZoneAction(zone) {
+        return zone === "shipyard" || zone === "water" || zoneBoats(zone).length > 0
+    }
+
+    function openZoneMenu(zone, anchor) {
+        zoneMenu.zone = zone
+        var at = anchor.mapToItem(root, 0, anchor.height)
+        zoneMenu.x = Math.max(10, Math.min(at.x, root.width - zoneMenu.width - 10))
+        zoneMenu.y = at.y + 4
+        zoneMenu.open()
+        Qt.callLater(function() {
+            if (zoneMenu.y + zoneMenu.height > root.height - 8)
+                zoneMenu.y = Math.max(8, at.y - zoneMenu.height - 4)
+        })
+    }
+
+    function runZoneAction() {
+        var zone = zoneMenu.zone
+        zoneMenu.close()
+        if (zone === "shipyard" || zone === "water") {
+            root.newAgentRequested()
+            return
+        }
+        var boats = zoneBoats(zone)
+        if (boats.length > 0) root.inspect(boats[0].boxId)
+    }
+
     function place(zone, slot, count) {
         var r = zoneRect(zone)
         var cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(Math.max(1, count) * 1.4))))
@@ -160,29 +227,14 @@ Item {
             anchors.rightMargin: 18
             spacing: 12
 
-            BrandMark { markSize: 38; Layout.preferredWidth: 38; Layout.preferredHeight: 38 }
-
-            Column {
-                spacing: 2
-                Text {
-                    text: "HARBOR"
-                    color: theme.white
-                    font.family: theme.mono
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: 2.6
-                }
-                Row {
-                    spacing: 6
-                    Icon { name: "compass"; size: 11; color: theme.purple }
-                    Text {
-                        text: "CONTROL PLANE"
-                        color: theme.muted
-                        font.family: theme.mono
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.2
-                    }
-                }
+            Text {
+                text: "HARBOR"
+                color: theme.white
+                font.family: theme.mono
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                font.letterSpacing: 2.6
+                Layout.alignment: Qt.AlignVCenter
             }
 
             Item { Layout.fillWidth: true }
@@ -191,7 +243,7 @@ Item {
                 spacing: 2
                 Text {
                     anchors.right: parent.right
-                    text: bridge.harborBoats.length + " agents  ·  " + bridge.summary
+                    text: bridge.harborBoats.length + " boats  ·  " + bridge.summary
                     color: theme.dim
                     font.pixelSize: 11
                 }
@@ -214,7 +266,7 @@ Item {
             HarborButton { text: "Refresh"; icon: "refresh-cw"; small: true; onClicked: bridge.refresh() }
             HarborButton {
                 visible: bridge.harborBoats.length > 0
-                text: "Agents"
+                text: "Boats"
                 icon: "list"
                 primary: true
                 onClicked: root.agentsRequested()
@@ -334,6 +386,14 @@ Item {
                 ctx.lineWidth = 1.5
                 ctx.stroke()
 
+                // A thin foam line where the basin meets the land.
+                ctx.strokeStyle = "rgba(180,220,255,0.06)"
+                ctx.lineWidth = 3
+                ctx.beginPath()
+                ctx.moveTo(0, 0.985 * h)
+                ctx.lineTo(w, 0.985 * h)
+                ctx.stroke()
+
                 // The north breakwater arm narrows the harbor mouth.
                 ctx.beginPath()
                 ctx.moveTo(0.875 * w, 0.43 * h)
@@ -434,10 +494,10 @@ Item {
                 }
                 ctx.restore()
 
-                // Quay wall and its pilings.
+                // Quay wall, pilings and a few warm dock lamps.
                 var q = root.zoneRect("quay")
-                ctx.strokeStyle = "rgba(148,163,184,0.22)"
-                ctx.lineWidth = 1.6
+                ctx.strokeStyle = "rgba(148,163,184,0.28)"
+                ctx.lineWidth = 2
                 ctx.beginPath()
                 ctx.moveTo(q.x + 8, q.y + 12)
                 ctx.lineTo(q.x + 8, q.y + q.h - 10)
@@ -446,22 +506,34 @@ Item {
                     ctx.beginPath()
                     ctx.moveTo(q.x + 8, py)
                     ctx.lineTo(q.x, py)
+                    ctx.strokeStyle = "rgba(148,163,184,0.22)"
+                    ctx.lineWidth = 1.2
                     ctx.stroke()
+                    ctx.beginPath()
+                    ctx.arc(q.x + 3, py, 1.6, 0, Math.PI * 2)
+                    ctx.fillStyle = "rgba(246,211,101,0.45)"
+                    ctx.fill()
                 }
 
-                // Finger piers in the docks.
+                // Finger piers in the docks, with a warm timber edge and cleats.
                 var sl = root.zoneRect("slips")
-                ctx.strokeStyle = "rgba(226,232,240,0.10)"
-                ctx.lineWidth = 1.2
+                ctx.strokeStyle = "rgba(202,168,120,0.22)"
+                ctx.lineWidth = 2
                 ctx.beginPath()
                 ctx.moveTo(sl.x + 12, sl.y + 12)
                 ctx.lineTo(sl.x + sl.w - 12, sl.y + 12)
                 ctx.stroke()
+                ctx.strokeStyle = "rgba(226,232,240,0.11)"
+                ctx.lineWidth = 1.2
                 for (var sx = sl.x + 34; sx < sl.x + sl.w - 20; sx += 64) {
                     ctx.beginPath()
                     ctx.moveTo(sx, sl.y + 12)
                     ctx.lineTo(sx, sl.y + sl.h - 8)
                     ctx.stroke()
+                    ctx.beginPath()
+                    ctx.arc(sx + 2, sl.y + 18, 1.6, 0, Math.PI * 2)
+                    ctx.fillStyle = "rgba(202,168,120,0.35)"
+                    ctx.fill()
                 }
 
                 // Anchorage buoys.
@@ -578,13 +650,23 @@ Item {
         Repeater {
             model: root.zoneNames
             delegate: Item {
+                id: zoneHeader
                 required property string modelData
                 readonly property var r: root.zoneRect(modelData)
                 x: r.x; y: r.y; width: r.w; height: 24
+                HoverHandler { id: zoneHover }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openZoneMenu(modelData, zoneHeader)
+                }
 
                 Row {
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: actions.left
+                    anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     Rectangle {
@@ -592,23 +674,55 @@ Item {
                         color: root.zoneTone(modelData)
                     }
                     Text {
+                        width: parent.width - 12
                         text: root.zoneLabel(modelData)
                         color: root.zoneTone(modelData)
                         font.family: theme.mono
                         font.pixelSize: 8
                         font.weight: Font.DemiBold
                         font.letterSpacing: 0.8
+                        elide: Text.ElideRight
                     }
                 }
 
-                Text {
+                Row {
+                    id: actions
                     anchors.right: parent.right
-                    anchors.rightMargin: 10
+                    anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.zoneCount(modelData)
-                    color: theme.muted
-                    font.family: theme.mono
-                    font.pixelSize: 8
+                    spacing: 6
+
+                    Item {
+                        id: zoneActionItem
+                        width: 16
+                        height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "more-horizontal"
+                            size: 12
+                            color: zoneHover.hovered || zoneMenu.zone === modelData
+                                   ? root.zoneTone(modelData) : theme.dim
+                            opacity: zoneHover.hovered ? 1.0 : 0.72
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openZoneMenu(modelData, zoneActionItem)
+                        }
+                        ToolTip.visible: zoneHover.hovered
+                        ToolTip.text: "Area actions"
+                        ToolTip.delay: 500
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.zoneCount(modelData)
+                        color: theme.muted
+                        font.family: theme.mono
+                        font.pixelSize: 8
+                    }
                 }
             }
         }
@@ -683,7 +797,7 @@ Item {
                 Text {
                     width: parent.width
                     text: hoverCard.boat
-                          ? (hoverCard.boat.harness || "agent") +
+                          ? (hoverCard.boat.harness || "boat") +
                             (hoverCard.boat.model ? " / " + hoverCard.boat.model : "")
                           : ""
                     color: theme.dim
@@ -712,15 +826,10 @@ Item {
         }
 
         Column {
-            anchors.centerIn: parent
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * 0.56 - height / 2
             spacing: 8
             visible: bridge.harborBoats.length === 0
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "⚓"
-                color: theme.purple
-                font.pixelSize: 38
-            }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "The harbor is quiet"
@@ -730,19 +839,189 @@ Item {
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "The water is calm. Put a boat to work."
+                text: "The water is calm. Launch a boat and it will get to work."
                 color: theme.dim
                 font.pixelSize: 11
             }
             HarborButton {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Start an agent"
+                text: "Launch a boat"
                 icon: "plus"
                 primary: true
                 onClicked: root.newAgentRequested()
             }
         }
     }
+    Popup {
+        id: zoneMenu
+        objectName: "zoneMenu"
+        parent: root
+        width: 300
+        height: zoneMenuColumn.implicitHeight
+        padding: 0
+        modal: false
+        focus: true
+        dim: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property string zone: ""
+
+        background: Rectangle {
+            color: theme.surface2
+            radius: 10
+            border.width: 1
+            border.color: theme.borderBright
+        }
+
+        contentItem: Column {
+            id: zoneMenuColumn
+            width: zoneMenu.availableWidth
+            spacing: 0
+
+            Item {
+                width: parent.width
+                height: 38
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+                    Rectangle {
+                        width: 5; height: 5; radius: 3
+                        color: root.zoneTone(zoneMenu.zone)
+                    }
+                    Text {
+                        text: root.zoneLabel(zoneMenu.zone)
+                        color: root.zoneTone(zoneMenu.zone)
+                        font.family: theme.mono
+                        font.pixelSize: 8
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.8
+                    }
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.boatCountText(root.zoneCount(zoneMenu.zone))
+                    color: theme.muted
+                    font.family: theme.mono
+                    font.pixelSize: 8
+                }
+            }
+
+            Rectangle { width: parent.width; height: 1; color: theme.border }
+
+            Repeater {
+                model: root.zoneMenuBoats(zoneMenu.zone)
+                delegate: Item {
+                    required property var modelData
+                    width: zoneMenuColumn.width
+                    height: 44
+                    HoverHandler { id: rowHover }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: rowHover.hovered ? theme.surface3 : "transparent"
+                    }
+                    Rectangle {
+                        width: 6; height: 6; radius: 3
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: root.statusTone(modelData.status)
+                    }
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 28
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            width: parent.width
+                            text: modelData.task || "boat"
+                            color: theme.text
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            width: parent.width
+                            text: (modelData.statusLabel || "").toUpperCase() +
+                                  (modelData.repo ? "  ·  " + modelData.repo : "")
+                            color: root.statusTone(modelData.status)
+                            font.pixelSize: 8
+                            font.family: theme.mono
+                            elide: Text.ElideRight
+                        }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            zoneMenu.close()
+                            root.inspect(modelData.boxId)
+                        }
+                    }
+                }
+            }
+
+            Text {
+                width: parent.width - 28
+                x: 14
+                height: visible ? 40 : 0
+                visible: root.zoneBoats(zoneMenu.zone).length === 0
+                verticalAlignment: Text.AlignVCenter
+                text: "No boats in this area."
+                color: theme.muted
+                font.pixelSize: 10
+            }
+
+            Item {
+                width: parent.width
+                height: visible ? 32 : 0
+                visible: root.zoneMore(zoneMenu.zone)
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Show all " + root.zoneCount(zoneMenu.zone) + " boats"
+                    color: theme.accent
+                    font.pixelSize: 10
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        zoneMenu.close()
+                        root.agentsRequested()
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: 1
+                color: theme.border
+                visible: root.hasZoneAction(zoneMenu.zone)
+            }
+
+            Item {
+                width: parent.width
+                height: root.hasZoneAction(zoneMenu.zone) ? 50 : 0
+                visible: root.hasZoneAction(zoneMenu.zone)
+
+                HarborButton {
+                    anchors.centerIn: parent
+                    width: parent.width - 28
+                    text: root.zoneActionText(zoneMenu.zone)
+                    icon: root.zoneActionIcon(zoneMenu.zone)
+                    primary: root.zoneActionPrimary(zoneMenu.zone)
+                    onClicked: root.runZoneAction()
+                }
+            }
+        }
+    }
+
     Item {
         id: inspector
         anchors.right: parent.right
@@ -854,7 +1133,7 @@ Item {
                     }
                     Text {
                         width: parent.width - 84
-                        text: (bridge.selected.harness || "agent") +
+                        text: (bridge.selected.harness || "boat") +
                               (bridge.selected.model ? "  /  " + bridge.selected.model : "")
                         color: theme.text
                         font.pixelSize: 10

@@ -47,10 +47,10 @@ Item {
         anchors.top: parent.top
         anchors.bottom: footer.top
         visible: !bridge.hasSelection
-        glyph: "⚓"
-        title: bridge.fleetLoaded ? "Select an agent" : "Loading agents"
+        glyph: ""
+        title: bridge.fleetLoaded ? "Select a boat" : "Loading boats"
         body: bridge.fleetLoaded
-              ? "Pick an agent on the left to read its results, watch its transcript, or open a console."
+              ? "Pick a boat on the left to read its results, watch its transcript, or open a console."
               : "Harbor is checking the fleet."
         actionText: ""
         onAction: root.newAgentRequested()
@@ -146,7 +146,7 @@ Item {
             HarborButton {
                 text: "Prompt"
                 icon: "message-square"
-                tooltip: "Prompt this agent (⌘↩)"
+                tooltip: "Prompt this boat (⌘↩)"
                 primary: true
                 enabled: (root.sel.agentId || "") !== ""
                 onClicked: root.promptRequested("prompt")
@@ -220,7 +220,7 @@ Item {
         MenuItem { text: "Copy sandbox id"; onTriggered: bridge.copyAgentId() }
         MenuSeparator {}
         MenuItem {
-            text: "Delete agent…"
+            text: "Delete boat…"
             enabled: bridge.hasSelection
             onTriggered: root.deleteRequested()
         }
@@ -337,7 +337,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: bridge.hasSelection
                   ? "⌘K find  ·  ⌘P commands  ·  ⌘R refresh"
-                  : "⌘N new agent  ·  ⌘K find  ·  ⌘P commands"
+                  : "⌘N new boat  ·  ⌘K find  ·  ⌘P commands"
             color: theme.muted
             font.pixelSize: 9
             font.family: theme.mono

@@ -60,7 +60,7 @@ def app_version() -> str:
     try:
         return version("harbor-tui")
     except PackageNotFoundError:
-        return "0.7.0"
+        return "0.8.0"
 
 
 class TranscriptWorker(QObject):
@@ -762,7 +762,7 @@ class Bridge(QObject):
 
     def _started(self, result) -> None:
         _box_id, _agent_id = result
-        self.toast.emit("Agent started. Its sandbox is being made.", "success")
+        self.toast.emit("Boat launched. Its sandbox is being made.", "success")
         self.agentStarted.emit("")
         QTimer.singleShot(600, lambda: self._refresh(manual=False))
 
@@ -776,7 +776,7 @@ class Bridge(QObject):
     def promptSelected(self, text: str) -> None:
         pick, text = self._pick(), text.strip()
         if not pick or not pick.agent:
-            self.toast.emit("Select an agent with a conversation first.", "warning")
+            self.toast.emit("Select a boat with a conversation first.", "warning")
             return
         if not text:
             return
@@ -789,7 +789,7 @@ class Bridge(QObject):
     def steerSelected(self, text: str) -> None:
         pick, text = self._pick(), text.strip()
         if not pick or not pick.agent or not pick.agent.running:
-            self.toast.emit("That agent isn't working right now.", "warning")
+            self.toast.emit("That boat isn't working right now.", "warning")
             return
         if not text:
             return
@@ -800,10 +800,10 @@ class Bridge(QObject):
     def interruptSelected(self) -> None:
         pick = self._pick()
         if not pick or not pick.agent or not pick.agent.running:
-            self.toast.emit("That agent isn't working right now.", "warning")
+            self.toast.emit("That boat isn't working right now.", "warning")
             return
         self._jobs.submit(lambda: self.boat.interrupt(pick.box.id, pick.agent.id),
-                          lambda _: self._said("Agent interrupted"), self._op_failed)
+                          lambda _: self._said("Boat interrupted"), self._op_failed)
 
     def _said(self, text: str) -> None:
         self.toast.emit(text, "success")
@@ -830,7 +830,7 @@ class Bridge(QObject):
             except Exception:  # noqa: BLE001 - the question still stands without the list
                 changed = []
         warning = f"\n\nUnpushed changes in: {', '.join(changed)}." if changed else ""
-        return (f"Delete this agent's sandbox {pick.box.name}? It's gone for good.{warning}")
+        return (f"Delete this boat's sandbox {pick.box.name}? It's gone for good.{warning}")
 
     @Slot()
     def deleteSelected(self) -> None:
@@ -1073,7 +1073,7 @@ class Bridge(QObject):
     def _base_built(self, snapshot) -> None:
         self._base_building = False
         self.baseBuildingChanged.emit()
-        self.toast.emit(f"{snapshot.name} is ready. New agents start from it.", "success")
+        self.toast.emit(f"{snapshot.name} is ready. New boats start from it.", "success")
         self.loadSnapshots()
         self._refresh(manual=False)
 

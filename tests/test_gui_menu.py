@@ -43,7 +43,7 @@ def test_the_native_menu_enables_agent_actions_when_one_is_selected(qapp):
     try:
         assert menu is not None
         titles = [action.text() for action in menu.bar.actions()]
-        assert "File" in titles and "Agent" in titles and "View" in titles
+        assert "File" in titles and "Boat" in titles and "View" in titles
         prompt = next(action for action, _ in menu.dynamic if action.text().startswith("Prompt"))
         delete = next(action for action, _ in menu.dynamic if action.text().startswith("Delete"))
         assert not prompt.isEnabled() and not delete.isEnabled()

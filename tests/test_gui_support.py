@@ -48,9 +48,11 @@ def test_stopped_and_empty_and_base():
     assert "stopped" in support.status_text(pick(idle, live=False), NOW)
 
     assert support.status_key(Pick(box(labels={})), NOW) == "empty"
+    assert support.status_text(Pick(box(labels={})), NOW) == "no crew"
     building = box(labels={"harbor/base": "building"})
     assert support.status_key(Pick(building), NOW) == "building"
     assert support.agent_row(Pick(building), NOW)["harness"] == "sandbox"
+    assert support.agent_row(Pick(building), NOW)["task"] == "Base image"
 
 
 def test_a_row_carries_what_the_sidebar_shows():

@@ -65,7 +65,7 @@ def application() -> QApplication:
     app.setApplicationName("Harbor")
     app.setApplicationDisplayName("Harbor")
     app.setOrganizationName("Tacoda")
-    app.setApplicationVersion("0.7.0")
+    app.setApplicationVersion("0.8.0")
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     icon = Path(__file__).parent / "assets" / "harbor.svg"
     if icon.exists():

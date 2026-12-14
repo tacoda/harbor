@@ -49,12 +49,6 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 9
 
-            BrandMark {
-                markSize: 34
-                Layout.preferredWidth: 34
-                Layout.preferredHeight: 34
-            }
-
             Text {
                 text: "HARBOR"
                 color: theme.text
@@ -116,7 +110,7 @@ Rectangle {
                 leftPadding: 32
                 rightPadding: 40
                 background: null
-                placeholderText: "Search agents"
+                placeholderText: "Search boats"
                 color: theme.text
                 font.pixelSize: 12
                 selectByMouse: true
@@ -213,7 +207,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 visible: list.count === 0
                 text: !bridge.fleetLoaded ? "Loading…"
-                      : bridge.search !== "" ? "No agents match." : "No agents yet."
+                      : bridge.search !== "" ? "No boats match." : "No boats yet."
                 color: theme.muted
                 font.pixelSize: 11
                 lineHeight: 1.4
@@ -236,7 +230,7 @@ Rectangle {
                 spacing: 8
                 Icon { name: "plus"; size: 15; color: theme.white }
                 Text {
-                    text: "New agent"
+                    text: "New boat"
                     color: theme.white
                     font.pixelSize: 12
                     font.weight: Font.DemiBold

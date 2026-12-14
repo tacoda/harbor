@@ -28,9 +28,11 @@ To run from a clone instead, use `uv run harbor`.
 
 ## The desktop app
 
-Harbor also has a desktop window. It shows the same agents and the same status
-words as the TUI, over the same Boat seam. The right side has three tabs:
-Conversation (Replies or the full transcript), Artifacts, and Console.
+Harbor also has a desktop window. It shows the same fleet and the same status
+words as the TUI, over the same Boat seam. In the window, each agent and its
+sandbox is a **boat**: one unit with one task, one repo, and one machine. The
+right side has three tabs: Conversation (Replies or the full transcript),
+Artifacts, and Console.
 
 ```bash
 uv tool install 'harbor-tui[gui]'
@@ -44,20 +46,20 @@ menu bar, and the Console tab is a real pty-backed terminal inside the app. The
 palette is PLEXUS's dark slate moved to blues and purples, with white type, a
 near-black shell, and a small warm yellow for what needs you.
 
-The left side lists every agent. `needs you` is yellow, `working` is blue,
+The left side lists every boat. `needs you` is yellow, `working` is blue,
 `done` is quiet white, an error is red, and a stopped sandbox says so. The
 right side follows the cursor and opens on Conversation. Icons are Lucide-style
 line icons, adapted from [Lucide](https://lucide.dev) (ISC), and tinted to the
 palette. Settings (`⌘,`) edits the config, including the default harness and
 model and each repo's commands.
 
-### The harbor control plane
+### The harbor view
 
-`⇧⌘H` (or the **Harbor** link in the sidebar foot) opens the control plane:
-every agent is a boat in one night harbor. The map is animated — the sea
-shimmers, working boats bob and leave a wake, mast lights pulse, and the
-lighthouse sweeps its beam. The boats are the same silhouette; a small mast
-light and the boat's berth carry its state.
+`⇧⌘H` (or the **Harbor** link in the sidebar foot) opens the harbor view: every
+boat is one agent and its sandbox in one night harbor. The map is animated —
+the sea shimmers, working boats bob and leave a wake, mast lights pulse, and
+the lighthouse sweeps its beam. The boats are the same silhouette; a small
+mast light and the boat's berth carry its state.
 
 | Berth | State | Light |
 | --- | --- | --- |
@@ -66,13 +68,13 @@ light and the boat's berth carry its state.
 | docks | done, docked | white |
 | dry dock | error, degraded health, or failed setup | red |
 | anchorage | stopped sandbox | muted |
-| shipyard | building base or no agent | purple |
+| shipyard | building base or no crew | purple |
 
 Hover a boat for a card with its task, repo, harness and model, cost, and age.
 Click it to open the inspector on the right: the boat stays highlighted, the
 map narrows, and the panel shows the full state, the latest reply, and actions
 for Prompt, Steer, Interrupt, Console, Conversation, Artifacts, and Delete.
-The **Conversation**, **Console**, and **Artifacts** buttons open that agent in
+The **Conversation**, **Console**, and **Artifacts** buttons open that boat in
 the full view.
 
 Three more things are visible on the boat itself, because they help at a
@@ -83,8 +85,14 @@ glance:
 - a small **repo pennant** at the bow, in a stable color per repo;
 - a **clock** when the sandbox will auto-stop soon.
 
-If there are no agents, the harbor is simply empty, with a **Start an agent**
-button on the water. There is no separate no-agents page.
+Each area has its own `…` action. It lists the boats in that area, and it can
+launch a boat from the open sea or the shipyard, inspect the next waiting boat
+on the quay, a docked boat, an error in the dry dock, or a stopped boat in the
+anchorage.
+
+If there are no boats, the harbor is simply empty, with a **Launch a boat**
+button on the water. There is no separate no-boats page. The TUI and CLI keep
+the word *agent* for the same pair; the desktop app calls the pair a *boat*.
 
 ### A macOS app bundle
 
@@ -149,7 +157,7 @@ out of your main `gh` login and works the same when the app is launched from
 Finder.
 
 `default_provider`, `default_model`, and `provider_choices` control the new
-agent and new order forms. The defaults are prefilled; the choices are the
+boat and new order forms. The defaults are prefilled; the choices are the
 harnesses the form offers.
 
 ## How an agent and its sandbox fit together

@@ -11,7 +11,7 @@ Sheet {
     property var selectedDeps: []
     property string scheduleMode: "none"
     title: editing ? "Edit order" : "New order"
-    message: "Each order starts its own agent and sandbox. A dependency means this order waits for that order's turn to finish."
+    message: "Each order launches its own boat: an agent and a fresh sandbox. A dependency means this order waits for that order's turn to finish."
     confirmText: editing ? "Save order" : "Add order"
     width: 760
 
@@ -125,7 +125,7 @@ Sheet {
                     id: promptField
                     width: parent.width
                     height: 84
-                    placeholderText: "What should this agent do?"
+                    placeholderText: "What should this boat do?"
                     color: theme.text
                     font.pixelSize: 12
                     wrapMode: TextArea.Wrap

@@ -22,20 +22,14 @@ Item {
     Rectangle {
         id: chrome
         anchors.fill: parent
-        radius: 8
-        color: root.primary ? "transparent"
+        radius: 7
+        color: root.primary ? (mouse.containsMouse ? theme.accent : theme.accentDark)
              : root.danger ? (mouse.containsMouse ? "#311724" : "transparent")
              : (mouse.containsMouse ? theme.surface3 : theme.surface2)
-        border.width: root.primary ? 0 : 1
-        border.color: root.danger ? "#5b2638" : theme.border
-        gradient: root.primary ? primaryGradient : null
+        border.width: 1
+        border.color: root.primary ? Qt.rgba(1, 1, 1, 0.16)
+                    : root.danger ? "#5b2638" : theme.border
         Behavior on color { ColorAnimation { duration: 120 } }
-    }
-
-    Gradient {
-        id: primaryGradient
-        GradientStop { position: 0.0; color: theme.blue }
-        GradientStop { position: 1.0; color: theme.purple }
     }
 
     Row {

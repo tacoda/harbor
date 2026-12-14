@@ -6,7 +6,7 @@ Sheet {
     id: sheet
     objectName: "snapshotsSheet"
     title: "Saved snapshots"
-    message: "New agents can start from a saved snapshot, with your tools and MCP servers already installed."
+    message: "New boats can start from a saved snapshot, with your tools and MCP servers already installed."
     confirmText: "Close"
     cancelText: ""
     width: 780
@@ -112,7 +112,7 @@ Sheet {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
                         HarborButton {
-                            text: "New agent"
+                            text: "New boat"
                             icon: "plus"
                             small: true
                             enabled: row.modelData.ready

@@ -15,6 +15,7 @@ Item {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.glyph !== ""
             text: root.glyph
             color: theme.purple
             font.pixelSize: 34

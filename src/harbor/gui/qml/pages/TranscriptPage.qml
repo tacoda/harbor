@@ -19,7 +19,7 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: 24
             anchors.verticalCenter: parent.verticalCenter
-            text: "Sandbox stopped — the history still reads. Prompt the agent to wake it."
+            text: "Sandbox stopped — the history still reads. Prompt the boat to wake it."
             color: theme.muted
             font.pixelSize: 11
         }
@@ -112,6 +112,6 @@ Item {
         visible: list.count === 0
         glyph: "⌁"
         title: "No transcript yet"
-        body: "This is everything the agent did: your prompts, its text, and one line per tool call."
+        body: "This is everything the boat did: your prompts, its text, and one line per tool call."
     }
 }

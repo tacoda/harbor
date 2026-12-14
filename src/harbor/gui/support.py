@@ -15,7 +15,7 @@ from harbor.view import Pick
 STATUS_LABEL = {
     "error": "needs attention",
     "building": "building base",
-    "empty": "no agent",
+    "empty": "no crew",
     "working": "working",
     "needs-you": "needs you",
     "done": "done",
@@ -67,7 +67,8 @@ def agent_row(pick: Pick, now: datetime | None = None) -> dict:
     labels = box.labels
     harness = (agent.harness if agent else None) or labels.get("harbor/harness") or (
         "sandbox" if not agent else "agent")
-    task = (agent.preview if agent else "") or labels.get("harbor/task") or box.name
+    task = (agent.preview if agent else "") or labels.get("harbor/task") or (
+        "Base image" if box.live and labels.get("harbor/base") == "building" else box.name)
     repo = labels.get("harbor/repo", "")
     stops_at = box.stops_at
     soon = bool(stops_at and box.live and (stops_at - now).total_seconds() < 15 * 60)

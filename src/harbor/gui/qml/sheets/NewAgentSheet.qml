@@ -5,9 +5,9 @@ import "../components"
 Sheet {
     id: sheet
     objectName: "newAgentSheet"
-    title: "New agent"
-    message: "It gets its own sandbox: the repo is cloned at ~/name, the repo's setup runs, then the agent starts."
-    confirmText: "Start agent"
+    title: "New boat"
+    message: "It gets its own sandbox: the repo is cloned at ~/name, the repo's setup runs, then the boat is launched."
+    confirmText: "Launch boat"
     width: 620
     confirmEnabled: taskField.text.trim() !== "" && providerBox.editText.trim() !== ""
 
@@ -327,7 +327,7 @@ Sheet {
             objectName: "taskField"
             width: parent.width
             height: 104
-            placeholderText: "What should the agent do?"
+            placeholderText: "What should the boat do?"
             color: theme.text
             font.pixelSize: 13
             wrapMode: TextArea.Wrap

@@ -224,7 +224,7 @@ Sheet {
             }
             Text {
                 width: parent.width
-                text: "A new order starts with the default harness and model; these are the harnesses the forms offer."
+                text: "A new boat starts with the default harness and model; these are the harnesses the forms offer."
                 color: theme.muted
                 font.pixelSize: 9
                 wrapMode: Text.Wrap
@@ -233,7 +233,7 @@ Sheet {
             Rectangle { width: parent.width; height: 1; color: theme.border }
 
             Text {
-                text: "AGENTS"
+                text: "BOATS"
                 color: theme.purple
                 font.pixelSize: 9
                 font.family: theme.mono
@@ -318,7 +318,7 @@ Sheet {
             }
             Text {
                 width: parent.width
-                text: "Setup runs in the clone before an agent starts. Serve and port are for UAT."
+                text: "Setup runs in the clone before a boat starts. Serve and port are for UAT."
                 color: theme.muted
                 font.pixelSize: 9
                 wrapMode: Text.Wrap

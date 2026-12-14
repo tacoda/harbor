@@ -65,7 +65,7 @@ class HarborMenu:
                  shortcut=QKeySequence.StandardKey.Quit, role=QAction.MenuRole.QuitRole)
 
         file_menu = self.bar.addMenu("File")
-        self.add(file_menu, "New Agent…", self.command("new"),
+        self.add(file_menu, "New Boat…", self.command("new"),
                  shortcut=QKeySequence.StandardKey.New)
         self.add(file_menu, "Saved Snapshots…", self.command("snapshots"),
                  shortcut="Ctrl+Shift+S")
@@ -74,12 +74,12 @@ class HarborMenu:
         file_menu.addSeparator()
         self.add(file_menu, "Refresh", lambda: bridge.refresh(), shortcut="Ctrl+R")
 
-        agent_menu = self.bar.addMenu("Agent")
+        agent_menu = self.bar.addMenu("Boat")
         self.add(agent_menu, "Prompt…", self.command("prompt"), shortcut="Ctrl+Return",
                  needs=agent)
         self.add(agent_menu, "Steer Running Turn…", self.command("steer"),
                  shortcut="Ctrl+Alt+Return", needs=running)
-        self.add(agent_menu, "Interrupt Agent", lambda: bridge.interruptSelected(), shortcut="Ctrl+.",
+        self.add(agent_menu, "Interrupt Boat", lambda: bridge.interruptSelected(), shortcut="Ctrl+.",
                  needs=running)
         agent_menu.addSeparator()
         self.add(agent_menu, "Console", self.command("console"), shortcut="Ctrl+T", needs=agent)
@@ -87,7 +87,7 @@ class HarborMenu:
         self.add(agent_menu, "Serve for UAT", lambda: bridge.openUat(), needs=has)
         agent_menu.addSeparator()
         self.add(agent_menu, "Copy Sandbox ID", lambda: bridge.copyAgentId(), needs=has)
-        self.add(agent_menu, "Delete Agent…", self.command("delete"),
+        self.add(agent_menu, "Delete Boat…", self.command("delete"),
                  shortcut="Ctrl+Backspace", needs=has)
 
         view_menu = self.bar.addMenu("View")
@@ -95,14 +95,14 @@ class HarborMenu:
         self.add(view_menu, "Artifacts", self.command("tab", "artifacts"), shortcut="Ctrl+2")
         self.add(view_menu, "Console Tab", self.command("tab", "console"), shortcut="Ctrl+3")
         view_menu.addSeparator()
-        self.add(view_menu, "Harbor Control Plane", self.command("harbor"),
+        self.add(view_menu, "Harbor View", self.command("harbor"),
                  shortcut="Ctrl+Shift+H")
-        self.add(view_menu, "Agents View", self.command("agents"), shortcut="Ctrl+Shift+A",
+        self.add(view_menu, "Boats View", self.command("agents"), shortcut="Ctrl+Shift+B",
                  needs=lambda: bool(bridge.property("harborBoats")))
         view_menu.addSeparator()
-        self.add(view_menu, "Search Agents", self.command("search"),
+        self.add(view_menu, "Search Boats", self.command("search"),
                  shortcut=QKeySequence.StandardKey.Find)
-        self.add(view_menu, "Find Agent or Command…", self.command("palette"),
+        self.add(view_menu, "Find Boat or Command…", self.command("palette"),
                  shortcut="Ctrl+K")
         self.add(view_menu, "Command Palette…", self.command("commands"),
                  shortcut="Ctrl+P")

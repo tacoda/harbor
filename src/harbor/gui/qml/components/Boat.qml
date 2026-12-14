@@ -193,6 +193,41 @@ Item {
                 ctx.strokeStyle = "rgba(10,12,20,0.5)"
                 ctx.lineWidth = 0.7
                 ctx.stroke()
+
+                // A soft reflection and ripple lines ground the boat in the water.
+                ctx.save()
+                ctx.translate(46, 61)
+                ctx.scale(1, 0.18)
+                ctx.beginPath()
+                ctx.arc(0, 0, 30, 0, Math.PI * 2)
+                ctx.fillStyle = "rgba(91,157,255,0.055)"
+                ctx.fill()
+                ctx.restore()
+                ctx.strokeStyle = "rgba(91,157,255,0.10)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(22, 64)
+                ctx.lineTo(70, 64)
+                ctx.moveTo(28, 68)
+                ctx.lineTo(64, 68)
+                ctx.stroke()
+
+                // Docked boats have lines to the pier; a quay boat leans on the wall.
+                ctx.strokeStyle = "rgba(148,163,184,0.22)"
+                ctx.lineWidth = 1
+                if (root.zone === "slips") {
+                    ctx.beginPath()
+                    ctx.moveTo(15, 55)
+                    ctx.lineTo(4, 62)
+                    ctx.moveTo(77, 55)
+                    ctx.lineTo(88, 62)
+                    ctx.stroke()
+                } else if (root.zone === "quay") {
+                    ctx.beginPath()
+                    ctx.moveTo(12, 55)
+                    ctx.lineTo(1, 61)
+                    ctx.stroke()
+                }
             }
 
             Component.onCompleted: requestPaint()
@@ -259,7 +294,7 @@ Item {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: root.task || "agent"
+                text: root.task || "boat"
                 color: root.selected ? theme.white : theme.text
                 font.pixelSize: 9
                 elide: Text.ElideRight
