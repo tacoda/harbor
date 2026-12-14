@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# hsprites — quick Sprites in Herdr.
+#
+# Run inside a Herdr pane to open a new tab. Outside Herdr, open runs in the
+# current terminal. SPRITE may be a sprite name or unique prefix; omit it to
+# choose with fzf.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+hsprites — quick Sprites in Herdr
+
+Usage:
+  hsprites list                 List sprites
+  hsprites open [SPRITE]        New Herdr tab with sprite console (or current terminal)
+  hsprites attach [SESSION]     Attach to a running sprite session
+  hsprites exec [SPRITE] -- CMD Run a command in a sprite
+  hsprites use [SPRITE]         Set the active sprite for this directory
+  hsprites orgs                 List Sprites organizations
+  hsprites status               Show the current Sprites organization
+
+SPRITE is a sprite name or unique prefix. Omit it to choose with fzf.
+
+Herdr tabs are created in the current workspace. Set HSPRITES_HERDR_MODE=workspace
+to create one workspace per sprite instead of a tab.
+
+Requires: sprite, fzf, and herdr (inside Herdr).
+EOF
+}
+
+die() { printf 'hsprites: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "missing $1"; }
+inside_herdr() { [[ "${HERDR_ENV:-}" == "1" ]]; }
+
+need sprite
+need jq
+
+sprite_rows() { sprite list; }
+
+pick_sprite() {
+    local want="${1:-}" rows row
+    rows=$(sprite_rows)
+    [[ -n "$rows" ]] || die "no sprites"
+    if [[ -n "$want" ]]; then
+        row=$(awk -v w="$want" '$1 == w || index($1, w) == 1 { print; exit }' <<<"$rows")
+        [[ -n "$row" ]] || die "no sprite matches $want"
+    else
+        command -v fzf >/dev/null 2>&1 || die "missing fzf; pass a sprite name"
+        row=$(printf '%s\n' "$rows" | fzf --prompt='sprite> ' --height=50%) || exit 0
+        [[ -n "$row" ]] || exit 0
+    fi
+    printf '%s\n' "$row"
+}
+
+herdr_run() {
+    local label="$1" command="$2" focus="${3:---focus}" response pane
+    if [[ "${HSPRITES_HERDR_MODE:-tab}" == "workspace" ]]; then
+        response=$(herdr workspace create --label "$label" --cwd "$PWD" "$focus")
+    else
+        response=$(herdr tab create --label "$label" --cwd "$PWD" "$focus")
+    fi
+    pane=$(jq -r '.result.root_pane.pane_id // empty' <<<"$response")
+    [[ -n "$pane" ]] || die "Herdr returned no root pane: $response"
+    herdr pane run "$pane" "$command"
+}
+
+open_sprite() {
+    local name command
+    name=$(pick_sprite "${1:-}")
+    printf -v command 'sprite console -s %q' "$name"
+    if inside_herdr; then
+        herdr_run "sprite · $name" "$command" --focus
+    else
+        exec sprite console -s "$name"
+    fi
+}
+
+exec_sprite() {
+    local name="$1"; shift
+    [[ $# -gt 0 ]] || die "write a command after --"
+    sprite exec -s "$name" -- "$@"
+}
+
+case "${1:-help}" in
+    list)    sprite list ;;
+    open)    shift; open_sprite "${1:-}" ;;
+    attach)  shift; exec sprite attach "$@" ;;
+    exec)
+        shift
+        name=""
+        if [[ "${1:-}" == "--" ]]; then
+            shift
+        elif [[ $# -gt 0 ]]; then
+            name="$1"; shift
+            [[ "${1:-}" == "--" ]] && shift
+        fi
+        if [[ -z "$name" ]]; then name=$(pick_sprite); fi
+        exec_sprite "$name" "$@" ;;
+    use)     shift; exec sprite use "$@" ;;
+    orgs|org) sprite org list ;;
+    status)  sprite org list ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 2 ;;
+esac
