@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# hboat — quick Boat agents in Herdr.
+#
+# Run inside a Herdr pane to open a new tab. Outside Herdr, open/watch run in
+# the current terminal. BOAT may be a sandbox id, name, or unique name prefix;
+# omit it to choose with fzf.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+hboat — quick Boat agents in Herdr
+
+Usage:
+  hboat list                    List sandboxes, all states
+  hboat open [BOAT]             New Herdr tab with an SSH shell (or current terminal)
+  hboat ssh [BOAT]              Same as open
+  hboat watch [BOAT]            New Herdr tab streaming boat events --follow
+  hboat prompt [--new] [--boat BOAT] TEXT...
+                                Send a prompt to the current conversation
+  hboat prompt --new --boat BOAT TEXT...
+                                Start a new conversation
+  hboat convos [BOAT]           List conversations
+  hboat status                  Boat account and API status
+
+BOAT is a sandbox id, name, or unique name prefix. Omit it to choose with fzf.
+
+Herdr tabs are created in the current workspace. Set HBOAT_HERDR_MODE=workspace
+to create one workspace per boat instead of a tab.
+
+Requires: boat, jq, fzf, and herdr (inside Herdr).
+EOF
+}
+
+die() { printf 'hboat: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "missing $1"; }
+inside_herdr() { [[ "${HERDR_ENV:-}" == "1" ]]; }
+
+need boat
+need jq
+
+boat_rows() {
+    boat list --all --json |
+        jq -r '.sandboxes[] | [.id, .name, (.state // "")] | @tsv'
+}
+
+pick_boat() {
+    local want="${1:-}" rows row
+    rows=$(boat_rows)
+    [[ -n "$rows" ]] || die "no boats; start one first"
+    if [[ -n "$want" ]]; then
+        row=$(awk -F '\t' -v w="$want" '
+            $1 == w || $2 == w || index($2, w) == 1 { print; exit }
+        ' <<<"$rows")
+        [[ -n "$row" ]] || die "no boat matches $want"
+    else
+        command -v fzf >/dev/null 2>&1 || die "missing fzf; pass a boat id or name"
+        row=$(printf '%s\n' "$rows" |
+            fzf --delimiter=$'\t' --with-nth=2,3 --prompt='boat> ' --height=50%) || exit 0
+        [[ -n "$row" ]] || exit 0
+    fi
+    printf '%s\n' "$row"
+}
+
+row_id() { cut -f1 <<<"$1"; }
+row_name() { cut -f2 <<<"$1"; }
+row_state() { cut -f3 <<<"$1"; }
+
+ensure_running() {
+    local id="$1" state="$2" name="$3"
+    case "$state" in
+        running|ready|idle) return 0 ;;
+    esac
+    printf 'hboat: resuming %s...\n' "$name" >&2
+    boat resume "$id" >/dev/null
+}
+
+herdr_run() {
+    local label="$1" command="$2" focus="${3:---focus}" response pane
+    if [[ "${HBOAT_HERDR_MODE:-tab}" == "workspace" ]]; then
+        response=$(herdr workspace create --label "$label" --cwd "$PWD" "$focus")
+    else
+        response=$(herdr tab create --label "$label" --cwd "$PWD" "$focus")
+    fi
+    pane=$(jq -r '.result.root_pane.pane_id // empty' <<<"$response")
+    [[ -n "$pane" ]] || die "Herdr returned no root pane: $response"
+    herdr pane run "$pane" "$command"
+}
+
+open_boat() {
+    local row id name state command
+    row=$(pick_boat "${1:-}")
+    id=$(row_id "$row"); name=$(row_name "$row"); state=$(row_state "$row")
+    ensure_running "$id" "$state" "$name"
+    printf -v command 'boat ssh %q' "$id"
+    if inside_herdr; then
+        herdr_run "boat · $name" "$command" --focus
+    else
+        exec boat ssh "$id"
+    fi
+}
+
+watch_boat() {
+    local row id name state command
+    row=$(pick_boat "${1:-}")
+    id=$(row_id "$row"); name=$(row_name "$row"); state=$(row_state "$row")
+    printf -v command 'boat events %q --follow' "$id"
+    if inside_herdr; then
+        herdr_run "watch · $name" "$command" --focus
+    else
+        exec boat events "$id" --follow
+    fi
+}
+
+prompt_boat() {
+    local new="" boat="" row id
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --new) new="--new"; shift ;;
+            --boat)
+                [[ $# -ge 2 ]] || die "--boat needs a value"
+                boat="$2"; shift 2 ;;
+            --) shift; break ;;
+            *) break ;;
+        esac
+    done
+    row=$(pick_boat "$boat")
+    id=$(row_id "$row")
+    [[ $# -gt 0 ]] || die "write a prompt"
+    if [[ -n "$new" ]]; then
+        boat prompt --new "$id" -- "$@"
+    else
+        boat prompt "$id" -- "$@"
+    fi
+}
+
+case "${1:-help}" in
+    list)    boat list --all ;;
+    open|ssh) shift; open_boat "${1:-}" ;;
+    watch)   shift; watch_boat "${1:-}" ;;
+    prompt)  shift; prompt_boat "$@" ;;
+    convos|conversations)
+        shift
+        row=$(pick_boat "${1:-}")
+        boat conversations "$(row_id "$row")" ;;
+    status)  boat status ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 2 ;;
+esac
