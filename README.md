@@ -126,8 +126,8 @@ repo_owners = ["tacoda"]        # where the repo list comes from
 # gh_config = "~/.config/gh-tacoda"  # a separate GH_CONFIG_DIR for gh
 # ssh_key = "~/.ssh/id_tacoda"  # override the profile's key
 # auto_stop_minutes = 30        # an idle agent's sandbox stops after this; 0 never stops
-# default_provider = "prime-agent"              # prefilled in a new order
-# default_model = "deepseek-v4.1-flash:high"    # prefilled in a new order
+# default_provider = "prime-agent"              # default harness for a new boat or order
+# default_model = ""            # optional CLI model; blank uses Boat's harness default
 # provider_choices = ["prime-agent", "opencode", "pi"]  # harnesses the forms offer
 # env = ["CS_ACCESS_TOKEN"]     # env vars copied from your shell onto every sandbox
 # snapshot = "base"             # the saved snapshot new agents start from (see "The base image")
@@ -163,9 +163,9 @@ inside the profile, `gh_user = "tacoda"`. This keeps Harbor's GitHub account
 out of your main `gh` login and works the same when the app is launched from
 Finder.
 
-`default_provider`, `default_model`, and `provider_choices` control the new
-boat and new order forms. The defaults are prefilled; the choices are the
-harnesses the form offers.
+`default_provider` and `provider_choices` control the new boat and order forms.
+The model field starts blank, so Boat uses the harness default; type a model to
+override it. `default_model` is only the CLI's fallback when `--model` is omitted.
 
 ## How an agent and its sandbox fit together
 

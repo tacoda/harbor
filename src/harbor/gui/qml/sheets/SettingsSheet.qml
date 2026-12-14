@@ -212,8 +212,8 @@ Sheet {
                 SettingsField {
                     id: defaultModelField
                     Layout.fillWidth: true
-                    label: "Default model"
-                    placeholder: "deepseek-v4.1-flash:high"
+                    label: "CLI default model"
+                    placeholder: "blank: Boat harness default"
                 }
             }
             SettingsField {
@@ -224,7 +224,7 @@ Sheet {
             }
             Text {
                 width: parent.width
-                text: "A new boat starts with the default harness and model; these are the harnesses the forms offer."
+                text: "New boats and orders start with the default harness. The model field stays blank unless you type one, so Boat uses the harness default. The CLI default model above is only for the command line."
                 color: theme.muted
                 font.pixelSize: 9
                 wrapMode: Text.Wrap

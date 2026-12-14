@@ -9,6 +9,7 @@ Sheet {
     property var orderData: ({})
     property bool editing: false
     property var selectedDeps: []
+    property var providerOptions: bridge.providerChoices
     property string scheduleMode: "none"
     title: editing ? "Edit order" : "New order"
     message: "Each order launches its own boat: an agent and a fresh sandbox. A dependency means this order waits for that order's turn to finish."
@@ -24,7 +25,13 @@ Sheet {
     function load() {
         nameField.text = orderData.name || ""
         promptField.text = orderData.prompt || ""
-        providerBox.editText = orderData.provider || ""
+        var choices = []
+        for (var i = 0; i < bridge.providerChoices.length; i++) choices.push(bridge.providerChoices[i])
+        var want = orderData.provider || bridge.defaultProvider || bridge.lastProvider
+        if (want !== "" && choices.indexOf(want) < 0) choices.unshift(want)
+        providerOptions = choices
+        providerBox.currentIndex = want !== "" && choices.indexOf(want) >= 0
+                                  ? choices.indexOf(want) : (choices.length > 0 ? 0 : -1)
         repoField.text = orderData.repo || ""
         modelField.text = orderData.model || ""
         snapshotField.text = orderData.snapshot || ""
@@ -51,7 +58,7 @@ Sheet {
         var problem = bridge.saveOrder({
             "name": nameField.text,
             "prompt": promptField.text,
-            "provider": providerBox.editText,
+            "provider": providerBox.currentText,
             "repo": repoField.text,
             "model": modelField.text,
             "snapshot": snapshotField.text,
@@ -162,9 +169,9 @@ Sheet {
                         objectName: "orderProviderBox"
                         width: parent.width
                         height: 32
-                        editable: true
+                        editable: false
                         currentIndex: -1
-                        model: bridge.providerChoices
+                        model: sheet.providerOptions
                         font.pixelSize: 12
                         palette.text: theme.text
                         palette.buttonText: theme.text
@@ -178,19 +185,14 @@ Sheet {
                             border.width: 1
                             border.color: providerBox.activeFocus ? theme.accent : theme.border
                         }
-                        contentItem: TextField {
+                        contentItem: Text {
                             leftPadding: 10
                             rightPadding: 28
-                            text: providerBox.editText
-                            color: theme.text
+                            text: providerBox.displayText || "provider (required)"
+                            color: providerBox.currentIndex >= 0 ? theme.text : theme.muted
                             font.pixelSize: 12
-                            selectByMouse: true
-                            placeholderText: "prime-agent"
-                            palette.placeholderText: theme.muted
-                            palette.highlight: theme.accent
-                            palette.highlightedText: theme.white
-                            background: null
-                            onTextEdited: providerBox.editText = text
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
                         }
                         indicator: Text {
                             x: parent.width - width - 12
@@ -232,7 +234,7 @@ Sheet {
                     id: modelField
                     Layout.fillWidth: true
                     label: "Model"
-                    placeholder: "deepseek-v4.1-flash:high"
+                    placeholder: "Boat harness default"
                 }
                 SettingsField {
                     id: snapshotField
@@ -240,6 +242,13 @@ Sheet {
                     label: "Snapshot"
                     placeholder: "base (blank: start empty)"
                 }
+            }
+            Text {
+                width: parent.width
+                text: "Leave model blank to use the harness default in Boat."
+                color: theme.muted
+                font.pixelSize: 9
+                wrapMode: Text.Wrap
             }
 
             Rectangle { width: parent.width; height: 1; color: theme.border }

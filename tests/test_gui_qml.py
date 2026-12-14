@@ -59,6 +59,10 @@ def test_the_window_loads_without_qml_warnings(qapp):
     assert roots[0].findChild(QObject, "terminal") is not None
     assert roots[0].findChild(QObject, "harborView") is not None
     assert roots[0].findChild(QObject, "zoneMenu") is not None
+    provider = roots[0].findChild(QObject, "providerBox")
+    model = roots[0].findChild(QObject, "modelField")
+    assert provider is not None and provider.property("editable") is False
+    assert model is not None and model.property("text") == ""
     del roots, engine
     bridge.shutdown()
 

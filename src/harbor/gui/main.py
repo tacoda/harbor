@@ -65,7 +65,7 @@ def application() -> QApplication:
     app.setApplicationName("Harbor")
     app.setApplicationDisplayName("Harbor")
     app.setOrganizationName("Tacoda")
-    app.setApplicationVersion("0.9.0")
+    app.setApplicationVersion("0.9.1")
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     icon = Path(__file__).parent / "assets" / "harbor.svg"
     if icon.exists():
@@ -96,10 +96,9 @@ def run_gui(settings, boat=None, exit_process: bool = False) -> int:
     if not engine.rootObjects():
         return 1
     _menu = build_menu(app, bridge)
-    app.aboutToQuit.connect(bridge.shutdown)
     code = app.exec()
-    bridge.shutdown()
     del engine  # the QML objects go before the bridge they read from
+    bridge.shutdown()
     sys.stdout.flush()
     sys.stderr.flush()
     if exit_process:

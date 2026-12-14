@@ -60,7 +60,7 @@ def app_version() -> str:
     try:
         return version("harbor-tui")
     except PackageNotFoundError:
-        return "0.9.0"
+        return "0.9.1"
 
 
 class TranscriptWorker(QObject):
@@ -565,7 +565,7 @@ class Bridge(QObject):
                 form["editing"] = True
                 return form
         return {"name": "", "prompt": "", "provider": self.settings.default_provider,
-                "repo": "", "model": self.settings.default_model,
+                "repo": "", "model": "",
                 "snapshot": self.settings.snapshot, "enabled": True, "depends_on": [],
                 "every": "", "at": "", "days": [], "editing": False}
 

@@ -9,10 +9,11 @@ Sheet {
     message: "It gets its own sandbox: the repo is cloned at ~/name, the repo's setup runs, then the boat is launched."
     confirmText: "Launch boat"
     width: 620
-    confirmEnabled: taskField.text.trim() !== "" && providerBox.editText.trim() !== ""
+    confirmEnabled: taskField.text.trim() !== "" && providerBox.currentIndex >= 0
 
     property string snapshotOverride: ""
     property var snapshotNames: ["None"]
+    property var providerOptions: bridge.providerChoices
     property bool repoPicked: false
 
     function refreshSnapshots() {
@@ -29,8 +30,14 @@ Sheet {
     function reset() {
         repoPicked = false
         repoBox.editText = ""
-        providerBox.editText = bridge.defaultProvider || bridge.lastProvider
-        modelField.text = bridge.defaultModel || bridge.lastModel
+        var choices = []
+        for (var i = 0; i < bridge.providerChoices.length; i++) choices.push(bridge.providerChoices[i])
+        var want = bridge.lastProvider || bridge.defaultProvider
+        if (want !== "" && choices.indexOf(want) < 0) choices.unshift(want)
+        providerOptions = choices
+        providerBox.currentIndex = want !== "" && choices.indexOf(want) >= 0
+                                  ? choices.indexOf(want) : (choices.length > 0 ? 0 : -1)
+        modelField.text = ""
         taskField.text = ""
         sheet.error = ""
         refreshSnapshots()
@@ -46,7 +53,7 @@ Sheet {
 
     onConfirmed: {
         var repo = repoBox.editText !== "" ? repoBox.editText : (repoBox.currentIndex >= 0 ? repoBox.textAt(repoBox.currentIndex) : "")
-        var provider = providerBox.editText.trim()
+        var provider = providerBox.currentText
         var snapshot = snapshotBox.currentIndex > 0 ? snapshotNames[snapshotBox.currentIndex] : ""
         var problem = bridge.startAgent(repo, provider, modelField.text, taskField.text, snapshot)
         if (problem !== "") {
@@ -180,9 +187,9 @@ Sheet {
             objectName: "providerBox"
             width: parent.width
             height: 34
-            editable: true
+            editable: false
             currentIndex: -1
-            model: bridge.providerChoices
+            model: sheet.providerOptions
             font.pixelSize: 12
             palette.text: theme.text
             palette.buttonText: theme.text
@@ -196,19 +203,14 @@ Sheet {
                 border.width: 1
                 border.color: providerBox.activeFocus ? theme.accent : theme.border
             }
-            contentItem: TextField {
+            contentItem: Text {
                 leftPadding: 10
                 rightPadding: 28
-                text: providerBox.editText
-                color: theme.text
+                text: providerBox.displayText || "provider (required)"
+                color: providerBox.currentIndex >= 0 ? theme.text : theme.muted
                 font.pixelSize: 12
-                selectByMouse: true
-                placeholderText: "provider (required)"
-                palette.placeholderText: theme.muted
-                palette.highlight: theme.accent
-                palette.highlightedText: theme.white
-                background: null
-                onTextEdited: providerBox.editText = text
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
             }
             indicator: Text {
                 x: parent.width - width - 12
@@ -245,7 +247,7 @@ Sheet {
             objectName: "modelField"
             width: parent.width
             height: 34
-            placeholderText: "blank: the harness default"
+            placeholderText: "Boat harness default"
             color: theme.text
             font.pixelSize: 12
             leftPadding: 10
@@ -258,6 +260,13 @@ Sheet {
                 border.width: 1
                 border.color: modelField.activeFocus ? theme.accent : theme.border
             }
+        }
+        Text {
+            width: parent.width
+            text: "Leave blank to use the harness default in Boat."
+            color: theme.muted
+            font.pixelSize: 9
+            wrapMode: Text.Wrap
         }
     }
 

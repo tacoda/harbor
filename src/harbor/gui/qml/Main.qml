@@ -192,6 +192,7 @@ ApplicationWindow {
     }
 
     HarborView {
+        id: harborView
         anchors.fill: parent
         visible: window.viewMode === "harbor"
         onAgentsRequested: {
