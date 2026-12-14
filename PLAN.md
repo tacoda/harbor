@@ -368,8 +368,9 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     one scheduler through a lock file. The CLI can list, run one, run all, and
     daemonize the same list. Settings and defaults have a GUI: `Settings…` edits
     the config, including `default_provider`, `default_model`, and
-    `provider_choices`; the new-agent and new-order forms prefill the defaults
-    and offer those choices. A separate `gh_config` keeps Harbor's GitHub
+    `provider_choices`; the new-boat and new-order forms show a provider select
+    and leave the model input blank so Boat uses the harness default.
+    `default_model` remains the CLI fallback. A separate `gh_config` keeps Harbor's GitHub
     account out of the main gh login, and a missing token names the exact
     profile login command. Icons are Lucide-style line SVGs tinted
     through one QML image provider. Verify: schedule/orderlist/config/CLI/bridge
