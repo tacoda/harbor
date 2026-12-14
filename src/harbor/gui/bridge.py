@@ -60,7 +60,7 @@ def app_version() -> str:
     try:
         return version("harbor-tui")
     except PackageNotFoundError:
-        return "0.8.0"
+        return "0.9.0"
 
 
 class TranscriptWorker(QObject):

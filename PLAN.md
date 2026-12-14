@@ -377,10 +377,12 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
 
 29. **The harbor view.** Decided 2026-12-13: the desktop app gets a whole-fleet
     harbor view. A boat is one agent and its sandbox; the window says boat
-    everywhere. The map has an open sea, a basin enclosed by land and a
-    breakwater, a quay, docks, an anchorage, a dry dock, a shipyard, and a
-    lighthouse. It is animated: water shimmer, bobbing wakes, pulsing mast
-    lights, and a sweeping light. Every boat has the same silhouette; its berth
+    everywhere. The map is a realistic chart: green shore and paved yards, a shipyard with
+    sheds, cranes, containers and a dry dock; a concrete quay with a transit
+    shed, dockmaster's office, bollards and lamps; timber slipways on finger
+    piers; a stone breakwater with a lit walkway and lighthouse; channel buoys;
+    a wooded headland and coastguard station. It is animated: water shimmer,
+    bobbing wakes, pulsing mast lights, and a sweeping light. Every boat has the same silhouette; its berth
     and mast light carry the state, a harness monogram sits on the sail, a
     stable repo pennant at the bow, and a clock appears when the sandbox will
     auto-stop soon. Hovering gives a compact card; clicking opens a right-hand
@@ -389,8 +391,8 @@ is named by its sandbox name, id, or a unique prefix of it. Status: done.
     the area's own move: launch from the open sea or shipyard, inspect a waiting
     boat on the quay, a docked boat, an error in the dry dock, or a stopped boat
     in the anchorage. The standard boats view remains one button, menu item, or
-    shortcut away. An empty fleet is just an empty harbor with a Launch a boat
-    button, not a separate no-boats page. The large anchor watermark and the
+    shortcut away. An empty fleet is just an empty harbor with a dockmaster's
+    notice on the quay and a Launch a boat button, not a separate no-boats page. The large anchor watermark and the
     Control Plane subtitle are gone; the primary buttons are solid, not
     gradient. Verify: harbor-zone support tests, bridge harborBoats/fleetLoaded
     tests, QML smoke tests, and screenshots of the populated, inspected, hovered,

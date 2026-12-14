@@ -56,10 +56,16 @@ model and each repo's commands.
 ### The harbor view
 
 `⇧⌘H` (or the **Harbor** link in the sidebar foot) opens the harbor view: every
-boat is one agent and its sandbox in one night harbor. The map is animated —
-the sea shimmers, working boats bob and leave a wake, mast lights pulse, and
-the lighthouse sweeps its beam. The boats are the same silhouette; a small
-mast light and the boat's berth carry its state.
+boat is one agent and its sandbox in one night harbor. The chart is drawn as a
+working harbor, not a set of boxes: green shore and paved yards, shipyard sheds,
+cranes, container stacks and a dry dock; a concrete quay with a transit shed,
+dockmaster's office, bollards and lamps; timber slipways on finger piers; a
+stone breakwater with a lit walkway and a lighthouse; a channel with red and
+green buoys; and a wooded headland with a coastguard station. The water has
+depth shading, ripples, glints, foam and lamp reflections. The map is animated
+— working boats bob and leave a wake, mast lights pulse, and the lighthouse
+sweeps its beam. The boats are the same silhouette; a small mast light and the
+boat's berth carry its state.
 
 | Berth | State | Light |
 | --- | --- | --- |
@@ -90,9 +96,10 @@ launch a boat from the open sea or the shipyard, inspect the next waiting boat
 on the quay, a docked boat, an error in the dry dock, or a stopped boat in the
 anchorage.
 
-If there are no boats, the harbor is simply empty, with a **Launch a boat**
-button on the water. There is no separate no-boats page. The TUI and CLI keep
-the word *agent* for the same pair; the desktop app calls the pair a *boat*.
+If there are no boats, the harbor is simply empty. A dockmaster's notice on the
+quay says so, with a **Launch a boat** button. There is no separate no-boats
+page. The TUI and CLI keep the word *agent* for the same pair; the desktop app
+calls the pair a *boat*.
 
 ### A macOS app bundle
 

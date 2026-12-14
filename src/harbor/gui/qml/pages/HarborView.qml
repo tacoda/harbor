@@ -108,12 +108,6 @@ Item {
         }
     }
 
-    function zoneFill(zone) {
-        var tone = zoneTone(zone)
-        var alpha = zone === "water" ? 0.035 : 0.028
-        return Qt.rgba(tone.r, tone.g, tone.b, alpha)
-    }
-
     function zoneCount(zone) {
         var total = 0
         var boats = bridge.harborBoats
@@ -284,41 +278,16 @@ Item {
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#08101f" }
-                GradientStop { position: 1.0; color: "#05070d" }
+                GradientStop { position: 0.0; color: "#081b2d" }
+                GradientStop { position: 0.32; color: "#0a2b42" }
+                GradientStop { position: 0.60; color: "#0c354b" }
+                GradientStop { position: 1.0; color: "#071a27" }
             }
-        }
-
-        Repeater {
-            model: root.zoneNames
-            delegate: Rectangle {
-                required property string modelData
-                readonly property var r: root.zoneRect(modelData)
-                x: r.x; y: r.y; width: r.w; height: r.h
-                radius: 10
-                color: root.zoneFill(modelData)
-                border.width: 1
-                border.color: Qt.rgba(root.zoneTone(modelData).r,
-                                      root.zoneTone(modelData).g,
-                                      root.zoneTone(modelData).b, 0.16)
-            }
-        }
-
-        Rectangle {
-            x: 0.235 * scene.width
-            y: 0.44 * scene.height
-            width: 0.64 * scene.width
-            height: 0.52 * scene.height
-            radius: 16
-            color: "#081426"
-            border.width: 1
-            border.color: Qt.rgba(0.356, 0.616, 1.0, 0.10)
         }
 
         Canvas {
-            id: scenery
+            id: waterArt
             anchors.fill: parent
-
             onWidthChanged: requestPaint()
             onHeightChanged: requestPaint()
             Component.onCompleted: requestPaint()
@@ -329,260 +298,881 @@ Item {
                 var h = height
                 ctx.clearRect(0, 0, w, h)
 
-                // Water: open sea above the harbor mouth, calmer basin below it.
-                for (var y = 0.04 * h; y < h; y += 38) {
-                    var sea = y < 0.44 * h
+                // Long swells in the open sea; short ripples in the basin.
+                for (var y = 0.02 * h; y < h; y += 27) {
+                    var openSea = y < 0.44 * h
+                    var amp = openSea ? 2.2 : 0.85
                     ctx.beginPath()
-                    for (var x = 0; x <= w; x += 48) {
-                        var yy = y + Math.sin(x * 0.011 + y * 0.019 + root.waterPhase) * (sea ? 2.5 : 1.1)
-                        if (x === 0) ctx.moveTo(x, yy)
+                    for (var x = -20; x <= w + 20; x += 34) {
+                        var yy = y + Math.sin(x * 0.012 + y * 0.021 + root.waterPhase) * amp
+                        if (x === -20) ctx.moveTo(x, yy)
                         else ctx.lineTo(x, yy)
                     }
-                    ctx.strokeStyle = sea ? "rgba(91,157,255,0.07)" : "rgba(91,157,255,0.045)"
+                    ctx.strokeStyle = openSea ? "rgba(124,196,236,0.075)"
+                                               : "rgba(124,196,236,0.045)"
+                    ctx.lineWidth = 1
+                    ctx.stroke()
+                }
+                for (var y2 = 0.06 * h; y2 < h; y2 += 53) {
+                    var sea2 = y2 < 0.44 * h
+                    ctx.beginPath()
+                    for (var x2 = -16; x2 <= w + 16; x2 += 46) {
+                        var yy2 = y2 + 9 + Math.sin(x2 * 0.008 - y2 * 0.017 + root.waterPhase * 0.8) *
+                                  (sea2 ? 3.0 : 1.2)
+                        if (x2 === -16) ctx.moveTo(x2, yy2)
+                        else ctx.lineTo(x2, yy2)
+                    }
+                    ctx.strokeStyle = sea2 ? "rgba(150,215,240,0.032)"
+                                           : "rgba(150,215,240,0.020)"
+                    ctx.lineWidth = 1.2
+                    ctx.stroke()
+                }
+
+                // Sparse glints on the water.
+                for (var i = 0; i < 78; i++) {
+                    var sx = ((i * 137.31) % (w - 36)) + 18
+                    var sy = ((i * 89.73 + 41) % (h - 28)) + 14
+                    var a = 0.028 + 0.026 * Math.sin(root.waterPhase * 0.7 + i * 1.73)
+                    if (a <= 0) continue
+                    ctx.beginPath()
+                    ctx.moveTo(sx, sy)
+                    ctx.lineTo(sx + 5 + (i % 4) * 2, sy)
+                    ctx.strokeStyle = "rgba(190,230,255," + a.toFixed(3) + ")"
                     ctx.lineWidth = 1
                     ctx.stroke()
                 }
 
-                // The left shore and the bottom shore.
-                ctx.beginPath()
-                ctx.moveTo(0, 0)
-                ctx.lineTo(0.225 * w, 0)
-                ctx.lineTo(0.238 * w, 0.15 * h)
-                ctx.lineTo(0.216 * w, 0.34 * h)
-                ctx.lineTo(0.242 * w, 0.42 * h)
-                ctx.lineTo(0.258 * w, 0.46 * h)
-                ctx.lineTo(0.240 * w, 0.60 * h)
-                ctx.lineTo(0.286 * w, 0.70 * h)
-                ctx.lineTo(0.286 * w, 0.97 * h)
-                ctx.lineTo(0, 0.97 * h)
-                ctx.closePath()
-                ctx.fillStyle = "#0a0f1b"
-                ctx.fill()
-                ctx.strokeStyle = "rgba(139,140,249,0.15)"
-                ctx.lineWidth = 1.5
-                ctx.stroke()
-
-                ctx.fillStyle = "#0a0f1b"
-                ctx.fillRect(0, 0.97 * h, w, 0.03 * h)
-                ctx.beginPath()
-                ctx.moveTo(0, 0.97 * h)
-                ctx.lineTo(w, 0.97 * h)
-                ctx.strokeStyle = "rgba(139,140,249,0.12)"
-                ctx.lineWidth = 1
-                ctx.stroke()
-
-                // The right headland and breakwater: it encloses the basin and
-                // leaves the harbor mouth open at the top.
-                ctx.beginPath()
-                ctx.moveTo(0.875 * w, 0.44 * h)
-                ctx.lineTo(w, 0.44 * h)
-                ctx.lineTo(w, h)
-                ctx.lineTo(0.88 * w, h)
-                ctx.lineTo(0.862 * w, 0.74 * h)
-                ctx.closePath()
-                ctx.fillStyle = "#0a0f1b"
-                ctx.fill()
-                ctx.strokeStyle = "rgba(139,140,249,0.15)"
-                ctx.lineWidth = 1.5
-                ctx.stroke()
-
-                // A thin foam line where the basin meets the land.
-                ctx.strokeStyle = "rgba(180,220,255,0.06)"
-                ctx.lineWidth = 3
-                ctx.beginPath()
-                ctx.moveTo(0, 0.985 * h)
-                ctx.lineTo(w, 0.985 * h)
-                ctx.stroke()
-
-                // The north breakwater arm narrows the harbor mouth.
-                ctx.beginPath()
-                ctx.moveTo(0.875 * w, 0.43 * h)
-                ctx.lineTo(0.705 * w, 0.43 * h)
-                ctx.lineTo(0.700 * w, 0.456 * h)
-                ctx.lineTo(0.875 * w, 0.456 * h)
-                ctx.closePath()
-                ctx.fillStyle = "#0a0f1b"
-                ctx.fill()
-                ctx.strokeStyle = "rgba(139,140,249,0.15)"
-                ctx.lineWidth = 1.5
-                ctx.stroke()
-                ctx.beginPath()
-                ctx.arc(0.705 * w, 0.443 * h, 7, 0, Math.PI * 2)
-                ctx.fillStyle = "#0a0f1b"
-                ctx.fill()
-                ctx.stroke()
-                for (var rx = 0.72 * w; rx < 0.87 * w; rx += 12) {
+                // Warm reflections under the quay and dock lamps.
+                var lights = [
+                    [0.246, 0.475], [0.246, 0.545], [0.246, 0.615],
+                    [0.442, 0.705], [0.505, 0.705], [0.568, 0.705],
+                    [0.631, 0.705], [0.694, 0.705], [0.757, 0.705]
+                ]
+                for (var j = 0; j < lights.length; j++) {
+                    var lx = lights[j][0] * w
+                    var ly = lights[j][1] * h
+                    var fl = 0.045 + 0.020 * Math.sin(root.waterPhase * 0.8 + j)
                     ctx.beginPath()
-                    ctx.arc(rx, 0.458 * h, 2, 0, Math.PI * 2)
-                    ctx.fillStyle = "rgba(59,68,114,0.45)"
+                    ctx.moveTo(lx - 2, ly)
+                    ctx.lineTo(lx + 2, ly)
+                    ctx.lineTo(lx + 6, ly + 30)
+                    ctx.lineTo(lx - 6, ly + 30)
+                    ctx.closePath()
+                    ctx.fillStyle = "rgba(246,211,101," + fl.toFixed(3) + ")"
                     ctx.fill()
                 }
+                // Lighthouse reflection on the basin.
+                var lr = ctx.createLinearGradient(0.662 * w, 0.452 * h, 0.662 * w, 0.560 * h)
+                lr.addColorStop(0, "rgba(246,211,101,0.10)")
+                lr.addColorStop(0.45, "rgba(246,211,101,0.045)")
+                lr.addColorStop(1, "rgba(246,211,101,0)")
+                ctx.fillStyle = lr
+                ctx.fillRect(0.662 * w - 5, 0.452 * h, 10, 0.110 * h)
+            }
+        }
 
-                // Riprap along the breakwater face.
-                for (var ry = 0.47 * h; ry < 0.965 * h; ry += 14) {
-                    var rx = 0.872 * w + Math.sin(ry * 0.09) * 3
+        Canvas {
+            id: harborArt
+            anchors.fill: parent
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            Component.onCompleted: requestPaint()
+
+            onPaint: {
+                var ctx = getContext("2d")
+                var w = width
+                var h = height
+                if (w < 10 || h < 10) return
+                ctx.clearRect(0, 0, w, h)
+
+                function dot(x, y, r, color) {
                     ctx.beginPath()
-                    ctx.arc(rx, ry, 2.2, 0, Math.PI * 2)
-                    ctx.fillStyle = "rgba(59,68,114,0.45)"
+                    ctx.arc(x, y, r, 0, Math.PI * 2)
+                    ctx.fillStyle = color
                     ctx.fill()
                 }
-
-                // Channel markers at the harbor mouth.
-                ctx.strokeStyle = "rgba(148,163,184,0.35)"
-                ctx.lineWidth = 1.2
-                ctx.beginPath()
-                ctx.moveTo(0.43 * w, 0.405 * h)
-                ctx.lineTo(0.43 * w, 0.455 * h)
-                ctx.moveTo(0.680 * w, 0.405 * h)
-                ctx.lineTo(0.680 * w, 0.455 * h)
-                ctx.stroke()
-                ctx.beginPath()
-                ctx.moveTo(0.43 * w, 0.407 * h)
-                ctx.lineTo(0.438 * w, 0.417 * h)
-                ctx.lineTo(0.422 * w, 0.417 * h)
-                ctx.closePath()
-                ctx.fillStyle = "rgba(251,113,133,0.8)"
-                ctx.fill()
-                ctx.beginPath()
-                ctx.moveTo(0.680 * w, 0.407 * h)
-                ctx.lineTo(0.688 * w, 0.417 * h)
-                ctx.lineTo(0.672 * w, 0.417 * h)
-                ctx.closePath()
-                ctx.fillStyle = "rgba(94,234,212,0.75)"
-                ctx.fill()
-
-                // Dashed channel from the mouth into the basin.
-                ctx.strokeStyle = "rgba(246,211,101,0.10)"
-                ctx.lineWidth = 1
-                for (var cy = 0.45 * h; cy < 0.61 * h; cy += 10) {
+                function box(x, y, bw, bh, fill, stroke, lw) {
                     ctx.beginPath()
-                    ctx.moveTo(0.60 * w, cy)
-                    ctx.lineTo(0.60 * w, cy + 4)
+                    ctx.rect(x, y, bw, bh)
+                    if (fill) { ctx.fillStyle = fill; ctx.fill() }
+                    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke() }
+                }
+                function glow(x, y, r, inner, outer) {
+                    var g = ctx.createRadialGradient(x, y, 0, x, y, r)
+                    g.addColorStop(0, inner)
+                    g.addColorStop(1, outer)
+                    ctx.fillStyle = g
+                    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+                }
+                function lamp(x, y) {
+                    glow(x, y, 20, "rgba(246,211,101,0.28)", "rgba(246,211,101,0)")
+                    dot(x, y, 1.7, "#f6d365")
+                }
+                function tree(x, y, r) {
+                    dot(x, y, r * 1.5, "rgba(7,16,11,0.65)")
+                    dot(x - r * 0.5, y + r * 0.2, r * 0.9, "rgba(24,50,35,0.8)")
+                    dot(x + r * 0.4, y - r * 0.2, r * 0.8, "rgba(30,62,42,0.75)")
+                }
+                function leftShore() {
+                    ctx.beginPath()
+                    ctx.moveTo(-12, -12)
+                    ctx.lineTo(0.228 * w, -12)
+                    ctx.quadraticCurveTo(0.232 * w, 0.08 * h, 0.240 * w, 0.14 * h)
+                    ctx.quadraticCurveTo(0.250 * w, 0.24 * h, 0.232 * w, 0.31 * h)
+                    ctx.quadraticCurveTo(0.218 * w, 0.37 * h, 0.242 * w, 0.42 * h)
+                    ctx.quadraticCurveTo(0.258 * w, 0.455 * h, 0.246 * w, 0.50 * h)
+                    ctx.quadraticCurveTo(0.234 * w, 0.56 * h, 0.246 * w, 0.60 * h)
+                    ctx.quadraticCurveTo(0.268 * w, 0.655 * h, 0.286 * w, 0.70 * h)
+                    ctx.lineTo(0.286 * w, 0.962 * h)
+                    ctx.quadraticCurveTo(0.15 * w, 0.972 * h, -12, 0.965 * h)
+                    ctx.closePath()
+                }
+                function rightShore() {
+                    ctx.beginPath()
+                    ctx.moveTo(0.875 * w, 0.44 * h)
+                    ctx.quadraticCurveTo(0.90 * w, 0.43 * h, 0.928 * w, 0.44 * h)
+                    ctx.lineTo(w + 12, 0.44 * h)
+                    ctx.lineTo(w + 12, h + 12)
+                    ctx.lineTo(0.858 * w, h + 12)
+                    ctx.quadraticCurveTo(0.850 * w, 0.82 * h, 0.862 * w, 0.72 * h)
+                    ctx.quadraticCurveTo(0.876 * w, 0.62 * h, 0.866 * w, 0.54 * h)
+                    ctx.quadraticCurveTo(0.864 * w, 0.48 * h, 0.875 * w, 0.44 * h)
+                    ctx.closePath()
+                }
+
+                // Broad sea and basin light.
+                var sea = ctx.createRadialGradient(0.72 * w, 0.02 * h, 0,
+                                                   0.72 * w, 0.02 * h, 0.62 * w)
+                sea.addColorStop(0, "rgba(88,168,198,0.14)")
+                sea.addColorStop(0.55, "rgba(34,96,128,0.035)")
+                sea.addColorStop(1, "rgba(0,0,0,0)")
+                ctx.fillStyle = sea
+                ctx.fillRect(0, 0, w, h)
+
+                var basin = ctx.createRadialGradient(0.55 * w, 0.68 * h, 0.02 * w,
+                                                     0.55 * w, 0.68 * h, 0.38 * w)
+                basin.addColorStop(0, "rgba(52,150,165,0.14)")
+                basin.addColorStop(1, "rgba(20,70,95,0)")
+                ctx.fillStyle = basin
+                ctx.fillRect(0, 0, w, h)
+
+                // Soft depth contours in the basin.
+                ctx.strokeStyle = "rgba(120,205,205,0.035)"
+                ctx.lineWidth = 1
+                for (var dc = 0; dc < 3; dc++) {
+                    ctx.beginPath()
+                    ctx.moveTo(0.30 * w, 0.51 * h + dc * 0.05 * h)
+                    ctx.quadraticCurveTo(0.45 * w, 0.44 * h + dc * 0.05 * h,
+                                         0.62 * w, 0.52 * h + dc * 0.05 * h)
+                    ctx.quadraticCurveTo(0.78 * w, 0.60 * h + dc * 0.05 * h,
+                                         0.84 * w, 0.72 * h + dc * 0.05 * h)
                     ctx.stroke()
                 }
 
-                // Shipyard crane and containers on the left shore.
-                var s = root.zoneRect("shipyard")
-                ctx.strokeStyle = "rgba(177,140,255,0.20)"
+                // Small rocky islet in the open water outside the berth grid.
+                var ix = 0.338 * w
+                var iy = 0.086 * h
+                var ir = 0.030 * w
+                ctx.save()
+                ctx.translate(ix, iy)
+                ctx.scale(1, 0.55)
+                ctx.beginPath()
+                ctx.arc(0, 0, ir * 1.45, 0, Math.PI * 2)
+                ctx.fillStyle = "rgba(180,225,230,0.055)"
+                ctx.fill()
+                ctx.restore()
+                ctx.beginPath()
+                ctx.moveTo(ix - ir, iy + 4)
+                ctx.quadraticCurveTo(ix - ir * 0.7, iy - ir * 0.55, ix, iy - ir * 0.5)
+                ctx.quadraticCurveTo(ix + ir * 0.8, iy - ir * 0.4, ix + ir, iy + 2)
+                ctx.quadraticCurveTo(ix + ir * 0.55, iy + ir * 0.45, ix - ir * 0.2, iy + ir * 0.35)
+                ctx.closePath()
+                ctx.fillStyle = "#18241d"
+                ctx.fill()
+                ctx.strokeStyle = "rgba(120,160,145,0.30)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                tree(ix - ir * 0.3, iy - 1, 4.2)
+                tree(ix + ir * 0.26, iy + 1, 3.0)
+                dot(ix - ir * 0.8, iy + ir * 0.22, 1.4, "rgba(130,140,135,0.5)")
+
+                function bird(x, y, s) {
+                    ctx.beginPath()
+                    ctx.moveTo(x - s, y)
+                    ctx.quadraticCurveTo(x - s * 0.45, y - s * 0.65, x, y)
+                    ctx.quadraticCurveTo(x + s * 0.45, y - s * 0.65, x + s, y)
+                    ctx.strokeStyle = "rgba(214,230,238,0.30)"
+                    ctx.lineWidth = 1
+                    ctx.stroke()
+                }
+                bird(0.420 * w, 0.125 * h, 5)
+                bird(0.468 * w, 0.098 * h, 3.5)
+                bird(0.725 * w, 0.155 * h, 5.5)
+                bird(0.780 * w, 0.118 * h, 3.5)
+
+                // Left shore, with a shallow-water halo under the land.
+                leftShore()
+                ctx.strokeStyle = "rgba(72,162,178,0.075)"
+                ctx.lineWidth = 20
+                ctx.stroke()
+                var land = ctx.createLinearGradient(0, 0, 0.30 * w, 0)
+                land.addColorStop(0, "#101b15")
+                land.addColorStop(0.55, "#17251c")
+                land.addColorStop(1, "#24331f")
+                ctx.fillStyle = land
+                ctx.fill()
+                ctx.save()
+                leftShore()
+                ctx.clip()
+                for (var i = 0; i < 65; i++) {
+                    var gx = ((i * 97.5 + 11) % (0.30 * w))
+                    var gy = ((i * 53.7 + 17) % (0.96 * h))
+                    dot(gx, gy, 0.8 + (i % 3) * 0.55, "rgba(30,56,41,0.38)")
+                }
+                // Concrete apron around the quay sheds.
+                ctx.beginPath()
+                ctx.moveTo(0.125 * w, 0.430 * h)
+                ctx.lineTo(0.246 * w, 0.430 * h)
+                ctx.lineTo(0.252 * w, 0.670 * h)
+                ctx.lineTo(0.112 * w, 0.680 * h)
+                ctx.closePath()
+                ctx.fillStyle = "rgba(51,57,54,0.58)"
+                ctx.fill()
+                ctx.strokeStyle = "rgba(160,170,160,0.16)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                ctx.beginPath()
+                ctx.moveTo(0.02 * w, 0.17 * h)
+                ctx.quadraticCurveTo(0.12 * w, 0.22 * h, 0.17 * w, 0.34 * h)
+                ctx.quadraticCurveTo(0.21 * w, 0.43 * h, 0.19 * w, 0.52 * h)
+                ctx.quadraticCurveTo(0.18 * w, 0.62 * h, 0.12 * w, 0.68 * h)
+                ctx.quadraticCurveTo(0.07 * w, 0.72 * h, 0.05 * w, 0.78 * h)
+                ctx.strokeStyle = "rgba(96,102,98,0.42)"
+                ctx.lineWidth = 13
+                ctx.lineCap = "round"
+                ctx.stroke()
+                ctx.strokeStyle = "#24282a"
+                ctx.lineWidth = 10
+                ctx.stroke()
+                ctx.strokeStyle = "rgba(214,204,165,0.22)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                ctx.restore()
+                leftShore()
+                ctx.strokeStyle = "rgba(170,225,235,0.10)"
+                ctx.lineWidth = 9
+                ctx.stroke()
+                leftShore()
+                ctx.strokeStyle = "rgba(165,150,105,0.34)"
+                ctx.lineWidth = 3
+                ctx.stroke()
+                leftShore()
+                ctx.strokeStyle = "rgba(155,190,165,0.45)"
+                ctx.lineWidth = 1.2
+                ctx.stroke()
+
+                // Right headland, with the same shallow-water halo.
+                rightShore()
+                ctx.strokeStyle = "rgba(72,162,178,0.070)"
+                ctx.lineWidth = 20
+                ctx.stroke()
+                var rightLand = ctx.createLinearGradient(0.86 * w, 0, w, h)
+                rightLand.addColorStop(0, "#16231b")
+                rightLand.addColorStop(0.55, "#111d17")
+                rightLand.addColorStop(1, "#20301f")
+                ctx.fillStyle = rightLand
+                ctx.fill()
+                ctx.save()
+                rightShore()
+                ctx.clip()
+                for (var j = 0; j < 32; j++) {
+                    var rx = 0.89 * w + ((j * 37.1) % (0.11 * w))
+                    var ry = 0.50 * h + ((j * 43.7) % (0.44 * h))
+                    dot(rx, ry, 1.0 + (j % 3) * 0.5, "rgba(32,58,42,0.35)")
+                }
+                ctx.restore()
+                rightShore()
+                ctx.strokeStyle = "rgba(170,225,235,0.09)"
+                ctx.lineWidth = 8
+                ctx.stroke()
+                rightShore()
+                ctx.strokeStyle = "rgba(165,150,105,0.32)"
+                ctx.lineWidth = 3
+                ctx.stroke()
+                rightShore()
+                ctx.strokeStyle = "rgba(155,190,165,0.42)"
+                ctx.lineWidth = 1.2
+                ctx.stroke()
+
+                // Right headland path, keeper's house and a small stone jetty.
+                ctx.beginPath()
+                ctx.moveTo(0.888 * w, 0.455 * h)
+                ctx.quadraticCurveTo(0.910 * w, 0.485 * h, 0.930 * w, 0.545 * h)
+                ctx.quadraticCurveTo(0.942 * w, 0.580 * h, 0.950 * w, 0.610 * h)
+                ctx.strokeStyle = "rgba(78,84,80,0.44)"
+                ctx.lineWidth = 7
+                ctx.lineCap = "round"
+                ctx.stroke()
+                ctx.strokeStyle = "rgba(214,204,165,0.16)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                var kx = 0.898 * w
+                var ky = 0.462 * h
+                var kw = 0.034 * w
+                var kh = 0.030 * h
+                box(kx + 2, ky + 2, kw, kh, "rgba(0,0,0,0.24)", null, 0)
+                box(kx, ky, kw, kh, "#1d2930", "rgba(145,160,155,0.24)", 1)
+                ctx.beginPath()
+                ctx.moveTo(kx, ky)
+                ctx.lineTo(kx + kw * 0.5, ky - kh * 0.30)
+                ctx.lineTo(kx + kw, ky)
+                ctx.closePath()
+                ctx.fillStyle = "#2c393d"
+                ctx.fill()
+                dot(kx + kw * 0.72, ky + kh * 0.58, 1.2, "#f6d365")
+                // Short stone jetty into the basin.
+                box(0.866 * w, 0.525 * h, 0.030 * w, 5, "#30383a",
+                    "rgba(165,175,170,0.22)", 1)
+                for (var jt = 0; jt < 3; jt++) {
+                    dot(0.868 * w + jt * 0.010 * w, 0.525 * h + 6,
+                        1.2, "rgba(150,160,155,0.38)")
+                }
+                lamp(0.895 * w, 0.532 * h)
+                // A small beach and a parked vehicle by the station.
+                ctx.beginPath()
+                ctx.moveTo(0.866 * w, 0.560 * h)
+                ctx.quadraticCurveTo(0.878 * w, 0.600 * h, 0.876 * w, 0.640 * h)
+                ctx.lineTo(0.884 * w, 0.655 * h)
+                ctx.lineTo(0.868 * w, 0.655 * h)
+                ctx.quadraticCurveTo(0.862 * w, 0.610 * h, 0.866 * w, 0.560 * h)
+                ctx.closePath()
+                ctx.fillStyle = "rgba(166,150,104,0.16)"
+                ctx.fill()
+                box(0.924 * w, 0.638 * h, 0.018 * w, 0.010 * h,
+                    "#3b4d66", "rgba(180,195,200,0.20)", 1)
+                dot(0.927 * w, 0.640 * h, 0.7, "rgba(190,215,225,0.45)")
+                lamp(0.905 * w, 0.650 * h)
+
+                // Bottom waterfront.
+                box(0.286 * w, 0.960 * h, w, 0.045 * h, "#121d16", "rgba(155,175,155,0.22)", 1)
+                box(0.286 * w, 0.956 * h, w, 3, "rgba(190,205,195,0.22)", null, 0)
+                box(0.286 * w, 0.946 * h, w, 0.012 * h,
+                    "#2d3531", "rgba(180,190,180,0.22)", 1)
+                box(0.286 * w, 0.946 * h, w, 2,
+                    "rgba(190,200,190,0.20)", null, 0)
+                for (var pl = 0; pl < 6; pl++) {
+                    lamp(0.322 * w + pl * 0.094 * w, 0.949 * h)
+                }
+                for (var bw2 = 0; bw2 < 5; bw2++) {
+                    var bwx = 0.300 * w + bw2 * 0.135 * w
+                    box(bwx, 0.964 * h, 0.092 * w, 0.030 * h,
+                        "#1b272c", "rgba(135,150,145,0.18)", 1)
+                    ctx.beginPath()
+                    ctx.moveTo(bwx, 0.964 * h)
+                    ctx.lineTo(bwx + 0.046 * w, 0.956 * h)
+                    ctx.lineTo(bwx + 0.092 * w, 0.964 * h)
+                    ctx.closePath()
+                    ctx.fillStyle = "#2a3639"
+                    ctx.fill()
+                    dot(bwx + 0.018 * w, 0.970 * h, 1.1, "#f6d365")
+                    dot(bwx + 0.074 * w, 0.970 * h, 1.1, "#f6d365")
+                }
+
+
+                // Shipyard: warehouses, cranes, containers and a slipway.
+                var sy = root.zoneRect("shipyard")
+                ctx.beginPath()
+                ctx.moveTo(sy.x + 0.02 * sy.w, sy.y + 0.18 * sy.h)
+                ctx.lineTo(sy.x + 0.86 * sy.w, sy.y + 0.10 * sy.h)
+                ctx.lineTo(sy.x + 0.96 * sy.w, sy.y + 0.82 * sy.h)
+                ctx.lineTo(sy.x + 0.10 * sy.w, sy.y + 0.88 * sy.h)
+                ctx.closePath()
+                ctx.fillStyle = "rgba(45,54,50,0.54)"
+                ctx.fill()
+                ctx.strokeStyle = "rgba(150,160,150,0.16)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+
+                var bx = sy.x + 0.06 * sy.w
+                var by = sy.y + 0.27 * sy.h
+                var bw = 0.38 * sy.w
+                var bh = 0.19 * sy.h
+                box(bx + 4, by + 4, bw, bh, "rgba(0,0,0,0.26)", null, 0)
+                box(bx, by, bw, bh, "#1b2730", "rgba(120,140,140,0.25)", 1)
+                ctx.beginPath()
+                ctx.moveTo(bx, by)
+                ctx.lineTo(bx + bw * 0.5, by - bh * 0.30)
+                ctx.lineTo(bx + bw, by)
+                ctx.closePath()
+                ctx.fillStyle = "#26343b"
+                ctx.fill()
+                ctx.strokeStyle = "rgba(150,165,160,0.25)"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                for (var k = 0; k < 3; k++) {
+                    box(bx + bw * (0.12 + k * 0.27), by + bh * 0.34,
+                        bw * 0.16, bh * 0.56, "#0c1216", null, 0)
+                }
+                dot(bx + bw * 0.05, by + bh * 0.14, 1.2, "#f6d365")
+                dot(bx + bw * 0.95, by + bh * 0.14, 1.2, "#f6d365")
+
+                var cx = sy.x + 0.63 * sy.w
+                var cy = sy.y + 0.07 * sy.h
+                var cw = 0.30 * sy.w
+                var ch = 0.36 * sy.h
+                ctx.strokeStyle = "rgba(100,112,140,0.72)"
+                ctx.lineWidth = 2.4
+                ctx.beginPath()
+                ctx.moveTo(cx, cy + ch)
+                ctx.lineTo(cx, cy)
+                ctx.lineTo(cx + cw, cy)
+                ctx.lineTo(cx + cw, cy + ch * 0.55)
+                ctx.moveTo(cx, cy + ch * 0.50)
+                ctx.lineTo(cx + cw, cy + ch * 0.50)
+                ctx.moveTo(cx + 6, cy + ch)
+                ctx.lineTo(cx + 18, cy + ch * 0.60)
+                ctx.moveTo(cx + cw - 6, cy + ch)
+                ctx.lineTo(cx + cw - 18, cy + ch * 0.60)
+                ctx.stroke()
+                box(cx + cw * 0.53, cy - 4, 13, 6, "#2b3448", null, 0)
+                ctx.strokeStyle = "rgba(100,112,140,0.70)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(cx + cw * 0.53 + 6, cy + 2)
+                ctx.lineTo(cx + cw * 0.53 + 6, cy + ch * 0.45)
+                ctx.stroke()
+                dot(cx + cw * 0.53 + 6, cy + ch * 0.45, 1.8, "#f6d365")
+
+                var qx = sy.x + 0.44 * sy.w
+                var qy = sy.y + 0.62 * sy.h
+                var colors = ["#5a3a2e", "#23565a", "#263b5c", "#5d5231"]
+                for (var row = 0; row < 2; row++) {
+                    for (var col = 0; col < 3; col++) {
+                        var cw2 = sy.w * 0.075
+                        var ch2 = sy.h * 0.038
+                        var qxx = qx + col * cw2 * 1.08
+                        var qyy = qy + row * ch2 * 1.10
+                        box(qxx + 2, qyy + 2, cw2, ch2, "rgba(0,0,0,0.30)", null, 0)
+                        box(qxx, qyy, cw2, ch2, colors[(row * 3 + col) % colors.length], null, 0)
+                        ctx.beginPath()
+                        ctx.moveTo(qxx + 2, qyy + ch2 * 0.30)
+                        ctx.lineTo(qxx + cw2 - 2, qyy + ch2 * 0.30)
+                        ctx.strokeStyle = "rgba(255,255,255,0.07)"
+                        ctx.lineWidth = 1
+                        ctx.stroke()
+                    }
+                }
+                ctx.strokeStyle = "rgba(160,170,175,0.22)"
                 ctx.lineWidth = 2
                 ctx.beginPath()
-                ctx.moveTo(s.x + 24, s.y + s.h - 20)
-                ctx.lineTo(s.x + 24, s.y + 18)
-                ctx.lineTo(s.x + s.w - 18, s.y + 18)
+                ctx.moveTo(sy.x + 0.78 * sy.w, sy.y + 0.82 * sy.h)
+                ctx.lineTo(sy.x + 0.94 * sy.w, sy.y + 0.99 * sy.h)
+                ctx.moveTo(sy.x + 0.84 * sy.w, sy.y + 0.80 * sy.h)
+                ctx.lineTo(sy.x + 0.99 * sy.w, sy.y + 0.96 * sy.h)
                 ctx.stroke()
-                ctx.beginPath()
-                ctx.moveTo(s.x + s.w - 32, s.y + 18)
-                ctx.lineTo(s.x + s.w - 32, s.y + 52)
-                ctx.stroke()
-                ctx.fillStyle = "rgba(28,35,64,0.55)"
-                ctx.fillRect(s.x + s.w - 66, s.y + s.h - 62, 30, 14)
-                ctx.fillRect(s.x + s.w - 62, s.y + s.h - 78, 22, 14)
+                // A few yard vehicles and a small parking apron.
+                box(sy.x + 0.05 * sy.w, sy.y + 0.52 * sy.h,
+                    0.16 * sy.w, 0.045 * sy.h, "rgba(38,43,44,0.72)",
+                    "rgba(150,160,155,0.16)", 1)
+                var carTones = ["#3b4d66", "#5b3c33", "#42584a", "#4a4a56"]
+                for (var cv = 0; cv < 4; cv++) {
+                    var carx = sy.x + 0.065 * sy.w + cv * 0.035 * sy.w
+                    var cary = sy.y + 0.532 * sy.h
+                    box(carx, cary, 0.024 * sy.w, 0.014 * sy.h,
+                        carTones[cv], null, 0)
+                    dot(carx + 0.006 * sy.w, cary + 0.004 * sy.h,
+                        0.7, "rgba(190,215,225,0.45)")
+                }
+                lamp(sy.x + 0.15 * sy.w, sy.y + 0.55 * sy.h)
+                lamp(sy.x + 0.70 * sy.w, sy.y + 0.80 * sy.h)
 
-                // Dry dock hatch on the lower left shore.
-                var d = root.zoneRect("drydock")
+                // Transit shed and two small tanks between the shipyard and quay.
+                box(0.016 * w, 0.338 * h, 0.172 * w, 0.078 * h,
+                    "rgba(46,53,50,0.54)", "rgba(150,160,150,0.14)", 1)
+                var tbx = 0.026 * w
+                var tby = 0.345 * h
+                var tbw = 0.095 * w
+                var tbh = 0.045 * h
+                box(tbx + 3, tby + 3, tbw, tbh, "rgba(0,0,0,0.24)", null, 0)
+                box(tbx, tby, tbw, tbh, "#1c2830", "rgba(135,150,145,0.22)", 1)
+                ctx.beginPath()
+                ctx.moveTo(tbx, tby)
+                ctx.lineTo(tbx + tbw * 0.5, tby - tbh * 0.28)
+                ctx.lineTo(tbx + tbw, tby)
+                ctx.closePath()
+                ctx.fillStyle = "#2a373b"
+                ctx.fill()
+                for (var td = 0; td < 3; td++) {
+                    box(tbx + tbw * (0.12 + td * 0.27), tby + tbh * 0.36,
+                        tbw * 0.16, tbh * 0.52, "#0c1216", null, 0)
+                }
+                dot(tbx + tbw * 0.05, tby + tbh * 0.14, 1.1, "#f6d365")
+                dot(tbx + tbw * 0.95, tby + tbh * 0.14, 1.1, "#f6d365")
+                var tankx = 0.157 * w
+                var tanky = 0.365 * h
+                for (var tk = 0; tk < 2; tk++) {
+                    var tx = tankx + tk * 0.024 * w
+                    dot(tx + 2, tanky + 2, 8.5, "rgba(0,0,0,0.28)")
+                    dot(tx, tanky, 8.0, "#3b4448")
+                    dot(tx, tanky, 6.0, "#242d31")
+                    dot(tx - 2, tanky - 2, 2.0, "rgba(180,195,195,0.25)")
+                }
+                lamp(0.145 * w, 0.405 * h)
+
+                // Dry dock: a cut stone basin with a gantry over it.
+                var dd = root.zoneRect("drydock")
+                box(dd.x + 0.02 * dd.w, dd.y + 0.06 * dd.h,
+                    0.92 * dd.w, 0.88 * dd.h, "rgba(52,58,56,0.62)",
+                    "rgba(160,170,160,0.18)", 1)
+                var dx = dd.x + 0.13 * dd.w
+                var dy = dd.y + 0.24 * dd.h
+                var dw = 0.68 * dd.w
+                var dh = 0.48 * dd.h
+                box(dx, dy, dw, dh, "#070d10", "rgba(95,110,115,0.62)", 5)
+                box(dx + 4, dy + 4, dw - 8, dh - 8, null, "rgba(160,175,175,0.20)", 1)
                 ctx.save()
                 ctx.beginPath()
-                ctx.rect(d.x, d.y, d.w, d.h)
+                ctx.rect(dx + 4, dy + 4, dw - 8, dh - 8)
                 ctx.clip()
-                ctx.strokeStyle = "rgba(251,113,133,0.12)"
+                ctx.strokeStyle = "rgba(251,113,133,0.10)"
                 ctx.lineWidth = 1
-                for (var x = d.x - d.h; x < d.x + d.w; x += 20) {
+                for (var hx = dx - dh; hx < dx + dw; hx += 18) {
                     ctx.beginPath()
-                    ctx.moveTo(x, d.y + d.h)
-                    ctx.lineTo(x + d.h, d.y)
+                    ctx.moveTo(hx, dy + dh)
+                    ctx.lineTo(hx + dh, dy)
                     ctx.stroke()
                 }
                 ctx.restore()
+                ctx.strokeStyle = "rgba(140,150,155,0.20)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(dx + dw * 0.15, dy + dh * 0.50)
+                ctx.lineTo(dx + dw * 0.85, dy + dh * 0.50)
+                ctx.stroke()
+                for (var b = 0; b < 5; b++) {
+                    box(dx + dw * 0.26 + b * dw * 0.10, dy + dh * 0.46, 8, 3,
+                        "rgba(170,180,180,0.22)", null, 0)
+                }
+                ctx.strokeStyle = "rgba(110,120,140,0.72)"
+                ctx.lineWidth = 2
+                ctx.beginPath()
+                ctx.moveTo(dx + 4, dy - 8)
+                ctx.lineTo(dx + 4, dy - 30)
+                ctx.lineTo(dx + dw - 4, dy - 30)
+                ctx.lineTo(dx + dw - 4, dy - 8)
+                ctx.moveTo(dx + dw * 0.50, dy - 30)
+                ctx.lineTo(dx + dw * 0.50, dy - 12)
+                ctx.stroke()
+                box(dx + dw * 0.42, dy - 34, 14, 6, "#2b3448", null, 0)
+                box(dd.x + 0.03 * dd.w, dd.y + 0.07 * dd.h,
+                    0.16 * dd.w, 0.10 * dd.h, "#1a252c",
+                    "rgba(140,150,150,0.25)", 1)
+                dot(dd.x + 0.06 * dd.w, dd.y + 0.10 * dd.h, 1.3, "#f6d365")
+                lamp(dx - 6, dy - 16)
+                lamp(dx + dw + 6, dy - 16)
 
-                // Quay wall, pilings and a few warm dock lamps.
+                // Quay wall, walkway, warehouse, office and lamps.
                 var q = root.zoneRect("quay")
-                ctx.strokeStyle = "rgba(148,163,184,0.28)"
+                box(q.x - 0.040 * w, q.y + 0.02 * h, 0.034 * w, q.h * 0.92,
+                    "rgba(42,45,46,0.72)", "rgba(140,150,150,0.16)", 1)
+                box(q.x - 3, q.y + 8, 9, q.h - 16, "#2b3338",
+                    "rgba(150,160,165,0.35)", 1)
+                ctx.strokeStyle = "rgba(170,180,180,0.16)"
+                ctx.lineWidth = 1
+                for (var jy = q.y + 20; jy < q.y + q.h - 12; jy += 13) {
+                    ctx.beginPath()
+                    ctx.moveTo(q.x - 3, jy)
+                    ctx.lineTo(q.x + 6, jy)
+                    ctx.stroke()
+                }
+                for (var fy = q.y + 24; fy < q.y + q.h - 14; fy += 26) {
+                    box(q.x + 6, fy, 3, 7, "rgba(12,16,18,0.75)", null, 0)
+                    dot(q.x + 2, fy - 8, 1.5, "rgba(170,180,180,0.45)")
+                }
+                for (var ly = q.y + 40; ly < q.y + q.h - 12; ly += 48) {
+                    lamp(q.x - 12, ly)
+                }
+                var wx = q.x - 0.098 * w
+                var wy = q.y + 0.03 * h
+                var ww = 0.065 * w
+                var wh = q.h * 0.26
+                box(wx + 3, wy + 3, ww, wh, "rgba(0,0,0,0.26)", null, 0)
+                box(wx, wy, ww, wh, "#1b2630", "rgba(140,155,155,0.25)", 1)
+                ctx.beginPath()
+                ctx.moveTo(wx, wy)
+                ctx.lineTo(wx + ww * 0.5, wy - wh * 0.26)
+                ctx.lineTo(wx + ww, wy)
+                ctx.closePath()
+                ctx.fillStyle = "#26343b"
+                ctx.fill()
+                for (var k = 0; k < 3; k++) {
+                    box(wx + ww * (0.12 + k * 0.27), wy + wh * 0.36,
+                        ww * 0.16, wh * 0.54, "#0c1216", null, 0)
+                }
+                dot(wx + ww * 0.05, wy + wh * 0.13, 1.1, "#f6d365")
+                dot(wx + ww * 0.95, wy + wh * 0.13, 1.1, "#f6d365")
+                var ox = q.x - 0.075 * w
+                var oy = q.y + 0.17 * h
+                var ow = 0.035 * w
+                var oh = q.h * 0.13
+                box(ox + 2, oy + 2, ow, oh, "rgba(0,0,0,0.24)", null, 0)
+                box(ox, oy, ow, oh, "#1a252c", "rgba(150,160,160,0.22)", 1)
+                ctx.beginPath()
+                ctx.moveTo(ox, oy)
+                ctx.lineTo(ox + ow * 0.5, oy - oh * 0.30)
+                ctx.lineTo(ox + ow, oy)
+                ctx.closePath()
+                ctx.fillStyle = "#26343b"
+                ctx.fill()
+                dot(ox + ow * 0.7, oy + oh * 0.55, 1.3, "#f6d365")
+                // A small quay crane reaching over the berth.
+                var qmx = q.x - 0.055 * w
+                var qmy = q.y + 0.055 * h
+                ctx.strokeStyle = "rgba(110,122,140,0.70)"
                 ctx.lineWidth = 2
                 ctx.beginPath()
-                ctx.moveTo(q.x + 8, q.y + 12)
-                ctx.lineTo(q.x + 8, q.y + q.h - 10)
+                ctx.moveTo(qmx, qmy + 30)
+                ctx.lineTo(qmx, qmy)
+                ctx.lineTo(qmx + 0.035 * w, qmy - 4)
                 ctx.stroke()
-                for (var py = q.y + 22; py < q.y + q.h - 14; py += 22) {
-                    ctx.beginPath()
-                    ctx.moveTo(q.x + 8, py)
-                    ctx.lineTo(q.x, py)
-                    ctx.strokeStyle = "rgba(148,163,184,0.22)"
-                    ctx.lineWidth = 1.2
-                    ctx.stroke()
-                    ctx.beginPath()
-                    ctx.arc(q.x + 3, py, 1.6, 0, Math.PI * 2)
-                    ctx.fillStyle = "rgba(246,211,101,0.45)"
-                    ctx.fill()
-                }
+                ctx.strokeStyle = "rgba(110,122,140,0.55)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(qmx + 0.032 * w, qmy - 3)
+                ctx.lineTo(qmx + 0.032 * w, qmy + 16)
+                ctx.stroke()
+                dot(qmx + 0.032 * w, qmy + 17, 1.8, "#f6d365")
 
-                // Finger piers in the docks, with a warm timber edge and cleats.
+                // Finger piers and the main dock walkway.
                 var sl = root.zoneRect("slips")
-                ctx.strokeStyle = "rgba(202,168,120,0.22)"
-                ctx.lineWidth = 2
-                ctx.beginPath()
-                ctx.moveTo(sl.x + 12, sl.y + 12)
-                ctx.lineTo(sl.x + sl.w - 12, sl.y + 12)
-                ctx.stroke()
-                ctx.strokeStyle = "rgba(226,232,240,0.11)"
-                ctx.lineWidth = 1.2
-                for (var sx = sl.x + 34; sx < sl.x + sl.w - 20; sx += 64) {
+                var wy2 = sl.y + 0.012 * h
+                box(sl.x + 0.02 * w, wy2 + 7, sl.w - 0.04 * w, 15, "rgba(0,0,0,0.28)", null, 0)
+                box(sl.x - 0.012 * w, wy2, sl.w + 0.024 * w, 14, "#3b2e22",
+                    "rgba(235,205,160,0.22)", 1)
+                box(sl.x - 0.012 * w, wy2, sl.w + 0.024 * w, 2, "#7c5b3d", null, 0)
+                ctx.strokeStyle = "rgba(235,205,160,0.14)"
+                ctx.lineWidth = 1
+                for (var px = sl.x - 0.012 * w; px < sl.x + sl.w + 0.012 * w; px += 13) {
                     ctx.beginPath()
-                    ctx.moveTo(sx, sl.y + 12)
-                    ctx.lineTo(sx, sl.y + sl.h - 8)
+                    ctx.moveTo(px, wy2 + 2)
+                    ctx.lineTo(px, wy2 + 13)
                     ctx.stroke()
-                    ctx.beginPath()
-                    ctx.arc(sx + 2, sl.y + 18, 1.6, 0, Math.PI * 2)
-                    ctx.fillStyle = "rgba(202,168,120,0.35)"
-                    ctx.fill()
                 }
+                for (var f = 0; f < 7; f++) {
+                    var fx = sl.x + sl.w * (0.06 + f * 0.13)
+                    var fy = wy2 + 12
+                    var fh = sl.h - 0.026 * h
+                    box(fx - 2, fy + 3, 11, fh, "rgba(0,0,0,0.28)", null, 0)
+                    box(fx, fy, 9, fh, "#33271e", "rgba(235,205,160,0.24)", 1)
+                    box(fx, fy, 9, 2, "#805f3f", null, 0)
+                    ctx.strokeStyle = "rgba(235,205,160,0.12)"
+                    ctx.lineWidth = 1
+                    for (var pp = fy + 12; pp < fy + fh - 4; pp += 10) {
+                        ctx.beginPath()
+                        ctx.moveTo(fx + 1, pp)
+                        ctx.lineTo(fx + 8, pp)
+                        ctx.stroke()
+                    }
+                    if (f % 2 === 0) {
+                        box(fx - 3, fy + 7, 15, 8, "#434b4c", "rgba(185,195,190,0.22)", 1)
+                        dot(fx + 4.5, fy + 11, 1.3, "rgba(190,205,205,0.45)")
+                    }
+                    dot(fx + 4.5, fy + fh - 4, 2.0, "rgba(185,195,200,0.55)")
+                    dot(fx + 4.5, fy + fh + 1, 3.0, "rgba(200,225,230,0.10)")
+                    if (f % 2 === 0) lamp(fx + 4.5, wy2 + 5)
+                }
+                // Pilings, railings and the dock entrance.
+                for (var dp = sl.x; dp < sl.x + sl.w; dp += 0.042 * w) {
+                    dot(dp, wy2 + 17, 2.4, "rgba(24,30,30,0.65)")
+                    dot(dp, wy2 + 17, 1.0, "rgba(180,200,205,0.18)")
+                }
+                ctx.strokeStyle = "rgba(205,190,155,0.18)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(sl.x - 0.012 * w, wy2 + 2)
+                ctx.lineTo(sl.x + sl.w + 0.012 * w, wy2 + 2)
+                ctx.stroke()
+                box(sl.x - 0.018 * w, wy2 - 12, 3, 15, "#3b3b38", null, 0)
+                box(sl.x + sl.w + 0.015 * w, wy2 - 12, 3, 15, "#3b3b38", null, 0)
+                lamp(sl.x - 0.016 * w, wy2 - 13)
+                lamp(sl.x + sl.w + 0.017 * w, wy2 - 13)
+                box(0.286 * w, 0.958 * h, w, 3, "rgba(150,165,155,0.18)", null, 0)
 
-                // Anchorage buoys.
+                // Anchorage buoys and a faint swinging circle.
                 var a = root.zoneRect("anchorage")
-                ctx.strokeStyle = "rgba(148,163,184,0.20)"
-                ctx.fillStyle = "rgba(148,163,184,0.20)"
-                for (var i = 0; i < 3; i++) {
-                    var ax = a.x + 18 + i * 34
-                    var ay = a.y + 18 + (i % 2) * 16
+                ctx.strokeStyle = "rgba(160,170,185,0.10)"
+                ctx.lineWidth = 1
+                for (var t = 0; t < 28; t++) {
+                    var aa = t / 28 * Math.PI * 2
                     ctx.beginPath()
-                    ctx.arc(ax, ay, 2.4, 0, Math.PI * 2)
-                    ctx.fill()
+                    ctx.arc(a.x + a.w * 0.5, a.y + a.h * 0.5,
+                            Math.min(a.w, a.h) * 0.45, aa, aa + 0.10)
+                    ctx.stroke()
+                }
+                for (var ab = 0; ab < 3; ab++) {
+                    var ax = a.x + 0.18 * a.w + ab * 0.24 * a.w
+                    var ay = a.y + 0.22 * a.h + (ab % 2) * 0.18 * a.h
+                    ctx.strokeStyle = "rgba(150,165,175,0.22)"
+                    ctx.lineWidth = 1
                     ctx.beginPath()
                     ctx.moveTo(ax, ay + 2)
-                    ctx.lineTo(ax - 6, ay + 12)
+                    ctx.lineTo(ax - 6, ay + 14)
                     ctx.stroke()
+                    dot(ax, ay, 3.2, "rgba(220,225,230,0.45)")
+                    dot(ax, ay, 1.2, "#f6d365")
+                    ctx.save()
+                    ctx.translate(ax, ay)
+                    ctx.scale(1, 0.45)
+                    ctx.beginPath()
+                    ctx.arc(0, 0, 9, 0, Math.PI * 2)
+                    ctx.strokeStyle = "rgba(190,220,225,0.12)"
+                    ctx.lineWidth = 1
+                    ctx.stroke()
+                    ctx.restore()
                 }
 
-                // Lighthouse at the breakwater tip. Its beam is a separate
-                // rotating item so the light sweeps across the harbor.
-                var lx = 0.928 * w
-                var ly = 0.475 * h
+                // Channel centreline and buoys.
+                ctx.strokeStyle = "rgba(246,211,101,0.13)"
+                ctx.lineWidth = 1
+                for (var c = 0; c < 9; c++) {
+                    var tt = c / 9
+                    var chx = 0.60 * w - Math.sin(tt * Math.PI) * 0.035 * w
+                    var chy = 0.41 * h + tt * 0.19 * h
+                    ctx.beginPath()
+                    ctx.moveTo(chx, chy)
+                    ctx.lineTo(chx, chy + 4)
+                    ctx.stroke()
+                }
+                glow(0.43 * w, 0.412 * h, 16, "rgba(251,113,133,0.24)", "rgba(251,113,133,0)")
+                dot(0.43 * w, 0.412 * h, 2.4, "rgba(251,113,133,0.95)")
+                glow(0.70 * w, 0.408 * h, 16, "rgba(94,234,212,0.22)", "rgba(94,234,212,0)")
+                dot(0.70 * w, 0.408 * h, 2.4, "rgba(94,234,212,0.9)")
 
+                // Breakwater: stone body, walkway, railings and the lighthouse.
                 ctx.beginPath()
-                ctx.moveTo(lx - 10, ly + 54)
-                ctx.lineTo(lx + 10, ly + 54)
-                ctx.lineTo(lx + 6, ly + 16)
-                ctx.lineTo(lx - 6, ly + 16)
+                ctx.moveTo(0.882 * w, 0.424 * h)
+                ctx.lineTo(0.680 * w, 0.424 * h)
+                ctx.quadraticCurveTo(0.660 * w, 0.424 * h, 0.658 * w, 0.443 * h)
+                ctx.quadraticCurveTo(0.660 * w, 0.462 * h, 0.680 * w, 0.462 * h)
+                ctx.lineTo(0.882 * w, 0.462 * h)
                 ctx.closePath()
-                ctx.fillStyle = "#121a2e"
+                ctx.fillStyle = "rgba(0,0,0,0.30)"
+                ctx.save()
+                ctx.translate(0, 4)
                 ctx.fill()
-                ctx.strokeStyle = "#3b4472"
-                ctx.lineWidth = 1.2
+                ctx.restore()
+                ctx.fillStyle = "#2b3335"
+                ctx.fill()
+                ctx.strokeStyle = "rgba(145,158,155,0.30)"
+                ctx.lineWidth = 1
                 ctx.stroke()
-
+                for (var sx = 0.682 * w; sx < 0.878 * w; sx += 7) {
+                    dot(sx + Math.sin(sx * 0.05) * 2, 0.427 * h, 1.3, "rgba(135,145,140,0.34)")
+                    dot(sx + Math.cos(sx * 0.04) * 2, 0.453 * h, 1.7, "rgba(125,135,130,0.30)")
+                }
+                box(0.680 * w, 0.431 * h, 0.200 * w, 0.009 * h,
+                    "#555a56", "rgba(205,205,195,0.25)", 1)
+                ctx.strokeStyle = "rgba(210,210,200,0.20)"
+                ctx.lineWidth = 1
                 ctx.beginPath()
-                ctx.arc(lx, ly + 13, 3.2, 0, Math.PI * 2)
-                ctx.fillStyle = "#f6d365"
+                ctx.moveTo(0.681 * w, 0.430 * h)
+                ctx.lineTo(0.879 * w, 0.430 * h)
+                ctx.moveTo(0.681 * w, 0.441 * h)
+                ctx.lineTo(0.879 * w, 0.441 * h)
+                ctx.stroke()
+                for (var bl = 0; bl < 5; bl++) {
+                    var blx = 0.700 * w + bl * 0.042 * w
+                    glow(blx, 0.431 * h, 11, "rgba(246,211,101,0.16)", "rgba(246,211,101,0)")
+                    dot(blx, 0.431 * h, 1.2, "#f6d365")
+                }
+                for (var rx = 0.682 * w; rx < 0.878 * w; rx += 9) {
+                    dot(rx, 0.423 * h, 1.4, "rgba(170,180,175,0.30)")
+                    dot(rx + 3, 0.463 * h, 1.7, "rgba(180,195,190,0.24)")
+                }
+                // Foam where the breakwater meets the basin.
+                ctx.strokeStyle = "rgba(190,225,230,0.10)"
+                ctx.lineWidth = 3
+                ctx.beginPath()
+                ctx.moveTo(0.680 * w, 0.464 * h)
+                ctx.lineTo(0.880 * w, 0.464 * h)
+                ctx.stroke()
+                var lx = 0.660 * w
+                var ly = 0.443 * h
+                glow(lx, ly, 36, "rgba(246,211,101,0.36)", "rgba(246,211,101,0)")
+                dot(lx, ly, 11, "rgba(28,36,40,0.95)")
+                dot(lx, ly, 7.2, "#dfe5e6")
+                ctx.strokeStyle = "rgba(251,113,133,0.70)"
+                ctx.lineWidth = 2
+                ctx.beginPath()
+                ctx.arc(lx, ly, 8.0, 0, Math.PI * 2)
+                ctx.stroke()
+                dot(lx, ly, 3.0, "#f6d365")
+                dot(lx - 1, ly - 1, 1.0, "#fff6cf")
+
+                // Right headland trees, rocks and coastguard station.
+                for (var tr = 0; tr < 11; tr++) {
+                    tree(0.892 * w + (tr % 4) * 0.021 * w,
+                         0.655 * h + Math.floor(tr / 4) * 0.038 * h,
+                         3.4 + (tr % 3) * 1.1)
+                }
+                for (var rr = 0; rr < 24; rr++) {
+                    dot(0.866 * w + Math.sin(rr * 1.7) * 3.5,
+                        0.50 * h + rr * 0.019 * h,
+                        1.2 + (rr % 3) * 0.5, "rgba(134,143,135,0.46)")
+                }
+                // Trees and shrubs on the left shore.
+                tree(0.022 * w, 0.385 * h, 5.2)
+                tree(0.048 * w, 0.408 * h, 3.8)
+                tree(0.012 * w, 0.560 * h, 4.6)
+                tree(0.036 * w, 0.588 * h, 3.4)
+                tree(0.014 * w, 0.900 * h, 4.8)
+                tree(0.008 * w, 0.938 * h, 3.2)
+                for (var lr = 0; lr < 16; lr++) {
+                    dot(0.238 * w + Math.sin(lr * 2.1) * 3,
+                        0.12 * h + lr * 0.052 * h,
+                        1.0 + (lr % 3) * 0.4, "rgba(135,142,132,0.34)")
+                }
+                box(0.906 * w, 0.548 * h, 0.072 * w, 0.100 * h,
+                    "rgba(49,56,53,0.54)", "rgba(150,160,150,0.14)", 1)
+                var cgx = 0.916 * w
+                var cgy = 0.575 * h
+                var cgw = 0.052 * w
+                var cgh = 0.055 * h
+                box(cgx + 3, cgy + 3, cgw, cgh, "rgba(0,0,0,0.24)", null, 0)
+                box(cgx, cgy, cgw, cgh, "#1a252c", "rgba(140,155,150,0.24)", 1)
+                ctx.beginPath()
+                ctx.moveTo(cgx, cgy)
+                ctx.lineTo(cgx + cgw * 0.5, cgy - cgh * 0.28)
+                ctx.lineTo(cgx + cgw, cgy)
+                ctx.closePath()
+                ctx.fillStyle = "#29363b"
                 ctx.fill()
+                dot(cgx + cgw * 0.7, cgy + cgh * 0.55, 1.4, "#f6d365")
+                ctx.strokeStyle = "rgba(160,175,170,0.35)"
+                ctx.lineWidth = 1
+                ctx.beginPath()
+                ctx.moveTo(cgx + cgw * 0.5, cgy - cgh * 0.28)
+                ctx.lineTo(cgx + cgw * 0.5, cgy - cgh * 0.7)
+                ctx.stroke()
+                lamp(cgx + cgw * 0.5, cgy + cgh * 0.1)
+
+                // A soft vignette gives the chart depth at the edges.
+                var vig = ctx.createRadialGradient(0.50 * w, 0.50 * h, 0.30 * w,
+                                                   0.50 * w, 0.50 * h, 0.82 * w)
+                vig.addColorStop(0, "rgba(0,0,0,0)")
+                vig.addColorStop(1, "rgba(0,0,0,0.28)")
+                ctx.fillStyle = vig
+                ctx.fillRect(0, 0, w, h)
             }
         }
 
         Item {
             id: beam
             visible: root.visible && scene.width > 0
-            width: 240
-            height: 240
-            x: 0.928 * scene.width - 120
-            y: 0.475 * scene.height + 13 - 120
+            width: 280
+            height: 280
+            x: 0.662 * scene.width - 140
+            y: 0.443 * scene.height - 140
             z: 1
 
             Canvas {
@@ -591,12 +1181,15 @@ Item {
                     var ctx = getContext("2d")
                     var c = width / 2
                     ctx.clearRect(0, 0, width, height)
+                    var g = ctx.createLinearGradient(c, c, 6, c)
+                    g.addColorStop(0, "rgba(246,211,101,0.10)")
+                    g.addColorStop(1, "rgba(246,211,101,0.0)")
                     ctx.beginPath()
                     ctx.moveTo(c, c)
-                    ctx.lineTo(8, c - 24)
-                    ctx.lineTo(8, c + 24)
+                    ctx.lineTo(6, c - 30)
+                    ctx.lineTo(6, c + 30)
                     ctx.closePath()
-                    ctx.fillStyle = "rgba(246,211,101,0.045)"
+                    ctx.fillStyle = g
                     ctx.fill()
                 }
             }
@@ -616,7 +1209,7 @@ Item {
             running: root.visible && scene.width > 0
             onTriggered: {
                 root.waterPhase += 0.16
-                scenery.requestPaint()
+                waterArt.requestPaint()
             }
         }
 
@@ -676,12 +1269,15 @@ Item {
                     Text {
                         width: parent.width - 12
                         text: root.zoneLabel(modelData)
-                        color: root.zoneTone(modelData)
+                        color: modelData === "quay" ? theme.yellow
+                             : modelData === "drydock" ? theme.red : theme.dim
                         font.family: theme.mono
                         font.pixelSize: 8
                         font.weight: Font.DemiBold
                         font.letterSpacing: 0.8
                         elide: Text.ElideRight
+                        style: Text.Outline
+                        styleColor: "#04080f"
                     }
                 }
 
@@ -722,6 +1318,8 @@ Item {
                         color: theme.muted
                         font.family: theme.mono
                         font.pixelSize: 8
+                        style: Text.Outline
+                        styleColor: "#04080f"
                     }
                 }
             }
@@ -825,30 +1423,82 @@ Item {
             }
         }
 
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height * 0.56 - height / 2
-            spacing: 8
+        Rectangle {
             visible: bridge.harborBoats.length === 0
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "The harbor is quiet"
-                color: theme.white
-                font.pixelSize: 17
-                font.weight: Font.DemiBold
-            }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "The water is calm. Launch a boat and it will get to work."
-                color: theme.dim
-                font.pixelSize: 11
-            }
-            HarborButton {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Launch a boat"
-                icon: "plus"
-                primary: true
-                onClicked: root.newAgentRequested()
+            x: scene.width * 0.245 - 1
+            y: emptyNotice.y + 20
+            width: 2
+            height: 34
+            color: Qt.rgba(0.66, 0.58, 0.42, 0.46)
+            z: 29
+        }
+
+        Rectangle {
+            visible: bridge.harborBoats.length === 0
+            x: scene.width * 0.245
+            y: emptyNotice.y + 35
+            width: Math.max(0, emptyNotice.x - x - 2)
+            height: 1
+            color: Qt.rgba(0.66, 0.58, 0.42, 0.34)
+            z: 29
+        }
+
+        Rectangle {
+            id: emptyNotice
+            visible: bridge.harborBoats.length === 0
+            x: Math.max(18, scene.width * 0.268)
+            y: Math.max(18, scene.height * 0.470)
+            width: 300
+            height: noticeColumn.implicitHeight + 26
+            radius: 9
+            color: Qt.rgba(0.018, 0.032, 0.050, 0.90)
+            border.width: 1
+            border.color: Qt.rgba(0.72, 0.62, 0.42, 0.38)
+            z: 30
+
+            Column {
+                id: noticeColumn
+                x: 16
+                y: 13
+                width: parent.width - 32
+                spacing: 7
+
+                Row {
+                    spacing: 6
+                    Rectangle {
+                        width: 5; height: 5; radius: 3
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: theme.yellow
+                    }
+                    Text {
+                        text: "DOCKMASTER"
+                        color: theme.muted
+                        font.family: theme.mono
+                        font.pixelSize: 8
+                        font.letterSpacing: 1.0
+                    }
+                }
+                Text {
+                    width: parent.width
+                    text: "The harbor is quiet"
+                    color: theme.white
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width
+                    text: "The water is calm. Launch a boat and it will get to work."
+                    color: theme.dim
+                    font.pixelSize: 10
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.3
+                }
+                HarborButton {
+                    text: "Launch a boat"
+                    icon: "plus"
+                    primary: true
+                    onClicked: root.newAgentRequested()
+                }
             }
         }
     }
