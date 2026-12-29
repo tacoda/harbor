@@ -1,0 +1,14 @@
+baseURL = "https://harbor.tacoda.dev/"
+title = "Harbor · a terminal UI for coding agents on Boat"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap", "robotsTXT"]
+disableHugoGeneratorInject = true
+
+[module]
+  [[module.imports]]
+    path = "github.com/tacoda/tacoda-hugo-theme"
+
+[params]
+  style = "seafoam"
+
+[security]
+  allowContent = ['^text/html$']
